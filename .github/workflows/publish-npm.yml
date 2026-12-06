@@ -171,13 +171,13 @@ jobs:
           set -euo pipefail
           version="$(jq -r .version package.json)"
           url="https://registry.npmjs.org/@ffschrattenecker%2Ftm1-mcp-server/${version}"
-          for i in $(seq 1 12); do
+          for i in $(seq 1 30); do
             if curl --fail --silent "$url" | jq -e '.mcpName != null' >/dev/null 2>&1; then
               echo "npm metadata for ${version} is live"
               exit 0
             fi
-            echo "waiting for npm registry metadata (${i}/12)..."
-            sleep 5
+            echo "waiting for npm registry metadata (${i}/30)..."
+            sleep 10
           done
           echo "timed out waiting for npm metadata at ${url}" >&2
           exit 1
