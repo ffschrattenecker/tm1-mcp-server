@@ -1,6 +1,7 @@
 {
   "name": "@ffschrattenecker/tm1-mcp-server",
   "version": "11.3.0",
+  "mcpName": "io.github.ffschrattenecker/tm1-mcp-server",
   "description": "Personal testing fork of flameY3T1/tm1-mcp-server (npm: tm1-mcp-server). Use the original.",
   "repository": {
     "type": "git",
@@ -36,6 +37,7 @@
     "prepare": "npm run build",
     "prepack": "rm -rf dist && npm run build",
     "prepublishOnly": "npm run verify",
+    "version": "node scripts/sync-server-json.mjs && prettier --write server.json && git add server.json",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "test": "vitest run",
@@ -51,10 +53,11 @@
     "lint:output-schema-budget": "node scripts/check-output-schema-budget.mjs",
     "lint:conventions": "node scripts/check-conventions.mjs",
     "lint:model-names": "node scripts/check-no-model-names.mjs",
+    "lint:mcp-manifest": "node scripts/sync-server-json.mjs --check",
     "lint:format": "prettier --check .",
     "format": "prettier --write .",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "verify": "npm run audit:prod && npm run typecheck && npm run typecheck:tests && npm run lint:output-schema-budget && npm run lint:conventions && npm run lint:model-names && npm run lint:tool-docs && npm run lint:format && npm run lint:eslint && npm test",
+    "verify": "npm run audit:prod && npm run typecheck && npm run typecheck:tests && npm run lint:output-schema-budget && npm run lint:conventions && npm run lint:model-names && npm run lint:mcp-manifest && npm run lint:tool-docs && npm run lint:format && npm run lint:eslint && npm test",
     "tools:list": "node scripts/gen-tool-list.mjs",
     "tools:update-readme": "node scripts/gen-tool-list.mjs --write-readme",
     "lint:tool-docs": "node scripts/gen-tool-list.mjs --check",

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.3.2] - 2026-12-06
+
+_(11.3.1 was skipped: tag pushed before Dependabot commits on `main` were pulled.)_
+
+### Added
+
+- **Official MCP Registry publishing**: added `mcpName` (`io.github.ffschrattenecker/tm1-mcp-server`) to `package.json`, `server.json` manifest (`2025-12-11` schema), automatic version sync (`scripts/sync-server-json.mjs` + `lint:mcp-manifest`), and an OIDC-authenticated `publish-mcp` job in `.github/workflows/publish-npm.yml`.
+
 ## [11.3.0] - 2026-11-27
 
 ### Added
@@ -573,7 +581,8 @@ response-size guard, the per-connection caches) are unchanged.
 Older history (before 8.0.0): see the git tags and the upstream repository,
 https://github.com/flameY3T1/tm1-mcp-server.
 
-[Unreleased]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.0...HEAD
+[Unreleased]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.2...HEAD
+[11.3.2]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.0...v11.3.2
 [11.3.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.2.0...v11.3.0
 [11.2.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.1.0...v11.2.0
 [11.1.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.0.0...v11.1.0
