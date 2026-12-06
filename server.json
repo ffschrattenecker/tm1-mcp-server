@@ -7,12 +7,12 @@
     "url": "https://github.com/ffschrattenecker/tm1-mcp-server",
     "source": "github"
   },
-  "version": "11.3.0",
+  "version": "11.3.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@ffschrattenecker/tm1-mcp-server",
-      "version": "11.3.0",
+      "version": "11.3.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
