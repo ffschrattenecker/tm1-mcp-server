@@ -1,0 +1,61 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ffschrattenecker/tm1-mcp-server",
+  "title": "TM1 MCP Server",
+  "description": "MCP server for IBM Planning Analytics / TM1 — cubes, dimensions, cells, TI, rules & audits.",
+  "repository": {
+    "url": "https://github.com/ffschrattenecker/tm1-mcp-server",
+    "source": "github"
+  },
+  "version": "11.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@ffschrattenecker/tm1-mcp-server",
+      "version": "11.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "TM1_BASE_URL",
+          "description": "TM1 REST API base URL (e.g. https://your-tm1-server:8010)",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_USER",
+          "description": "TM1 username for native or CAM authentication",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_PASSWORD",
+          "description": "TM1 password for native or CAM authentication",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "TM1_MODE",
+          "description": "Tool exposure mode: readonly (default), sandbox, or readwrite",
+          "format": "string",
+          "default": "readonly",
+          "choices": ["readonly", "sandbox", "readwrite"],
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_VERSION",
+          "description": "TM1 server version (e.g. 11.8 or 12.5)",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

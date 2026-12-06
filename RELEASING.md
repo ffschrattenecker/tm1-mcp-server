@@ -47,15 +47,18 @@ tag publishes.
    **dry-run** checked on `main` (Actions → Publish to npm → Run workflow): a
    broken workflow otherwise costs a version number.
 6. **Bump + tag atomically:** `npm version <patch|minor|major>` — this bumps
-   `package.json`, commits, and creates the `vX.Y.Z` tag in one step (no manual
-   tagging, no `git tag -f`).
+   `package.json`, syncs `server.json` via the `version` lifecycle script,
+   commits both, and creates the `vX.Y.Z` tag in one step (no manual tagging,
+   no `git tag -f`).
 7. **Push — this publishes:** `git push --follow-tags origin main` runs
    `.github/workflows/publish-npm.yml`. Its `build` job checks the tag against
    `package.json` and that the tagged commit is on `main`, runs `verify` and
-   the smoke test, and packs the tarball; its `publish` job (the only
-   one holding `id-token`) publishes that tarball with provenance, authenticated
-   via npm trusted publishing (OIDC — no token; configured under the package's
-   Settings → Trusted Publisher on npmjs.com).
+   the smoke test, and packs the tarball; its `publish` job publishes that
+   tarball with provenance via npm trusted publishing (OIDC — no token;
+   configured under the package's Settings → Trusted Publisher on npmjs.com);
+   its `publish-mcp` job validates `server.json` and publishes the metadata to
+   the official MCP Registry (`registry.modelcontextprotocol.io`) via GitHub
+   OIDC.
 8. **Confirm it published:** a run for the tag must appear under Actions, and
    `npm view @ffschrattenecker/tm1-mcp-server dist-tags` must show the new
    version. If the tag push never triggered a run, start the workflow manually
