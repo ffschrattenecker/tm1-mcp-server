@@ -118,7 +118,7 @@ describe("tm1_delete_elements", () => {
     }>;
   }
 
-  it("confirms on the dimension name and summarises the failures", async () => {
+  it("deletes elements and summarises the failures", async () => {
     const calls: unknown[][] = [];
     const client = {
       elements: {
@@ -136,7 +136,7 @@ describe("tm1_delete_elements", () => {
       },
     };
     const res = await call(
-      { dimensionName: "Region", elementNames: ["A", "X"], confirm: "Region" },
+      { dimensionName: "Region", elementNames: ["A", "X"] },
       client,
     );
     expect(calls).toEqual([["Region", "Region", ["A", "X"]]]);
@@ -146,14 +146,5 @@ describe("tm1_delete_elements", () => {
       failed: 1,
       failures: [{ elementName: "X" }],
     });
-  });
-
-  it("rejects a confirm that is not the dimension name", async () => {
-    await expect(
-      call(
-        { dimensionName: "Region", elementNames: ["A"], confirm: "A" },
-        { elements: {} },
-      ),
-    ).rejects.toThrow(/confirm mismatch/);
   });
 });

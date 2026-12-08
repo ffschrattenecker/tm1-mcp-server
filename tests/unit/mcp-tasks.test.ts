@@ -183,7 +183,7 @@ describe("io.modelcontextprotocol/tasks over stateless HTTP", () => {
       method: "tools/call",
       params: {
         name: "tm1_execute_process",
-        arguments: { processName: "P.Sync", confirm: "P.Sync" },
+        arguments: { processName: "P.Sync" },
         _meta: BASE_META,
       },
     });
@@ -202,7 +202,7 @@ describe("io.modelcontextprotocol/tasks over stateless HTTP", () => {
       method: "tools/call",
       params: {
         name: "tm1_execute_process",
-        arguments: { processName: "P.Async", confirm: "P.Async" },
+        arguments: { processName: "P.Async" },
         _meta: TASK_CAP_META,
       },
     });
@@ -248,7 +248,7 @@ describe("io.modelcontextprotocol/tasks over stateless HTTP", () => {
       method: "tools/call",
       params: {
         name: "tm1_execute_chore",
-        arguments: { choreName: "C.Run", confirm: "C.Run" },
+        arguments: { choreName: "C.Run" },
         _meta: TASK_CAP_META,
       },
     });
@@ -270,7 +270,7 @@ describe("io.modelcontextprotocol/tasks over stateless HTTP", () => {
       method: "tools/call",
       params: {
         name: "tm1_execute_process",
-        arguments: { processName: "P.FailCancel", confirm: "P.FailCancel" },
+        arguments: { processName: "P.FailCancel" },
         _meta: TASK_CAP_META,
       },
     });

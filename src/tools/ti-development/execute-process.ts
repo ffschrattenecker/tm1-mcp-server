@@ -2,7 +2,6 @@ import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { jsonResult } from "../format.js";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { DESTRUCTIVE } from "../annotations.js";
 import { ProcessResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
@@ -101,18 +100,8 @@ export const registerExecuteProcess = defineTool({
       .describe(
         "Cap on the wait for this run (ms, 1000–3600000; default 3600000). The run is polled, so long runs need no raise. Reaching it stops the waiting, not the run — LOCK_TIMEOUT means still running.",
       ),
-    ...CONFIRM_SCHEMA,
   },
-  handler: async (
-    { processName, parameters, timeoutMs, confirm },
-    tm1Client,
-    extra,
-  ) => {
-    // A TI run writes through to cubes, and undoing the call does not undo
-    // its effects. Guards against an auto-approve client firing it
-    // speculatively — NOT a security control: whatever can call the tool can
-    // also supply `confirm`.
-    requireConfirm(confirm, processName, "process");
+  handler: async ({ processName, parameters, timeoutMs }, tm1Client, extra) => {
     const signal = extraSignal(extra);
     const stopHeartbeat = startHeartbeat(extra, processName);
     try {

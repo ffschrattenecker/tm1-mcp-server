@@ -289,7 +289,7 @@ describe("TM1_TOOL_DISCOVERY=search", () => {
       name: "tm1_call_read_tool",
       arguments: {
         toolName: "tm1_clear_cube",
-        arguments: { connection: "dev", cubeName: "Sales", confirm: "Sales" },
+        arguments: { connection: "dev", cubeName: "Sales" },
       },
     })) as { isError?: boolean; content: Array<{ text: string }> };
     expect(writeViaRead.isError).toBe(true);
@@ -311,7 +311,7 @@ describe("TM1_TOOL_DISCOVERY=search", () => {
       name: "tm1_call_write_tool",
       arguments: {
         toolName: "tm1_clear_cube",
-        arguments: { connection: "dev", cubeName: "Sales", confirm: "Sales" },
+        arguments: { connection: "dev", cubeName: "Sales" },
       },
     })) as { isError?: boolean; structuredContent: { success: boolean } };
     expect(writeRes.isError).toBeUndefined();
@@ -459,7 +459,7 @@ describe("MCP Tasks preserved in TM1_TOOL_DISCOVERY=search over HTTP", () => {
         method: "tools/call",
         params: {
           name: "tm1_execute_process",
-          arguments: { processName: "P.Search", confirm: "P.Search" },
+          arguments: { processName: "P.Search" },
           _meta: {
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
             "io.modelcontextprotocol/clientCapabilities": {

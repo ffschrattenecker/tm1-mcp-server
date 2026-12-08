@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { actionResponse } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
 import { MutationResultSchema } from "../schemas/items.js";
@@ -10,7 +9,7 @@ export const registerDeleteElements = defineTool({
   name: "tm1_delete_elements",
   description: [
     "Delete many elements from one TM1 dimension hierarchy in a single call ($batch where the server supports it).",
-    "Not all-or-nothing: each element reports deleted or its error, and success is true only when every one was deleted. Irreversible — pass confirm=<dimension name verbatim>.",
+    "Not all-or-nothing: each element reports deleted or its error, and success is true only when every one was deleted. Irreversible.",
     "Data loss: a leaf that exists in no other hierarchy of the dimension takes its cell values in every cube that uses the dimension, and its attribute values, with it.",
   ],
   annotations: DESTRUCTIVE,
@@ -23,13 +22,11 @@ export const registerDeleteElements = defineTool({
       .min(1)
       .max(5000)
       .describe("Elements to delete"),
-    ...CONFIRM_SCHEMA,
   },
   handler: async (
-    { dimensionName, hierarchyName, elementNames, confirm },
+    { dimensionName, hierarchyName, elementNames },
     tm1Client,
   ) => {
-    requireConfirm(confirm, dimensionName, "dimension");
     const hierarchy = resolveHierarchy(dimensionName, hierarchyName);
     const results = await tm1Client.elements.deleteMany(
       dimensionName,

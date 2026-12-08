@@ -60,7 +60,7 @@ Export, import, and diff `.pro` files or split `{name}.json` + `{name}.ti` pairs
 |---|---|
 | `readonly` *(default)* | Read tools only — safe to connect out of the box. |
 | `sandbox` | Reads + cell writes confined to `mcp-*` sandboxes; preview diffs with `tm1_compare_sandbox`. |
-| `readwrite` | Full access. Destructive calls require passing the target name verbatim via `confirm`. |
+| `readwrite` | Full unrestricted access. |
 
 Tagging a connection `TM1_ENVIRONMENT=prod` locks it to read-only even under `readwrite` (unless `TM1_ALLOW_PROD_WRITES=true`). One process can serve multiple TM1 servers via separate `.env` folders, runs under one TM1 identity per connection, and defaults to **stdio** (set `TM1_MCP_TRANSPORT=http` for Streamable HTTP).
 

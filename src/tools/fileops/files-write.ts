@@ -3,7 +3,6 @@ import { promises as fs } from "node:fs";
 import { z } from "zod";
 import { withToolHint } from "../error-format.js";
 import { actionResponse, jsonError } from "../format.js";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { DESTRUCTIVE } from "../annotations.js";
 import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
@@ -27,7 +26,6 @@ export const registerFilesWrite = defineTool({
     "op='delete': remove fileName, or a folder only when it is empty (one holding entries is refused). Irreversible; NOT_FOUND if missing in both containers.",
     "op='create_folder': create the folder fileName, one level per call; an existing folder answers created=false. 'files' nests on v12 only (v11: UNSUPPORTED_OPERATION); 'applications' on both.",
     "The parent folder must already exist; container='applications' takes no document directly under its root.",
-    "Every op needs confirm (upload replaces a same-named file).",
   ],
   annotations: DESTRUCTIVE,
   output: MutationResultSchema,
@@ -63,19 +61,9 @@ export const registerFilesWrite = defineTool({
       .describe(
         "upload, container='applications' only: replace a document that already exists (default false refuses it). The 'files' container always replaces.",
       ),
-    ...CONFIRM_SCHEMA,
   },
   handler: async (
-    {
-      op,
-      fileName,
-      content,
-      sourcePath,
-      encoding,
-      container,
-      overwrite,
-      confirm,
-    },
+    { op, fileName, content, sourcePath, encoding, container, overwrite },
     tm1Client,
     extra,
   ) => {
@@ -94,7 +82,6 @@ export const registerFilesWrite = defineTool({
       }
     }
     if (op === "create_folder") {
-      requireConfirm(confirm, fileName, "folder");
       const { created } = await withToolHint(
         tm1Client.files.createFolder(fileName, container),
         'One level per call: the parent folder must exist, and the name must not be taken by a file. List a level with tm1_files_read op="list" and the same container.',
@@ -107,7 +94,6 @@ export const registerFilesWrite = defineTool({
       });
     }
     if (op === "delete") {
-      requireConfirm(confirm, fileName, "file");
       await withToolHint(
         tm1Client.files.delete(fileName, container),
         'Verify the name with tm1_files_read op="list" or op="search". Case does not matter; the path does.',
@@ -122,9 +108,6 @@ export const registerFilesWrite = defineTool({
         "Pass content as text (or base64 with encoding='base64'), or sourcePath for a file on the MCP host.",
       );
     }
-    // Silently replaces an existing server file of the same name. Guards
-    // against accidental invocation — not a security control.
-    requireConfirm(confirm, fileName, "file");
     const tooLarge = (size: number) =>
       jsonError({
         code: "VALIDATION_ERROR",

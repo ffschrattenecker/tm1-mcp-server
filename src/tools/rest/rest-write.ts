@@ -1,15 +1,11 @@
-// tm1_rest_write: guarded generic POST/PATCH/PUT/DELETE against /api/v1/.
+// tm1_rest_write: generic POST/PATCH/PUT/DELETE against /api/v1/.
 //
-// ./guard.ts refuses whatever a dedicated tool owns (process writes,
-// execution, rules, cells, files,
-// $batch, SaveData/Clear) and names that tool; DELETE and cancel/close
-// actions need confirm = the key of the object they hit. Non-GET requests are
-// never retried by the transport, so a dropped call is not replayed — and its
-// outcome is unknown, which the error hint says instead of "retry".
+// Non-GET requests are never retried by the transport, so a dropped call is
+// not replayed — and its outcome is unknown, which the error hint says instead
+// of "retry".
 import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { requireConfirm } from "../confirm.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { actionResponse } from "../format.js";
@@ -29,9 +25,7 @@ const OUTCOME_UNKNOWN = new Set<TM1ErrorCode>([
 export const registerRestWrite = defineTool({
   name: "tm1_rest_write",
   description: [
-    "POST/PATCH/PUT/DELETE a TM1 REST path (relative to /api/v1/), e.g. POST Dimensions, PATCH Chores('X') {Active}, POST Cubes('C')/tm1.Unload, DELETE Cubes('C')/Views('V').",
-    "DELETE and tm1.Cancel/CancelOperation need confirm = the last key in the path (the $id key for …?$id=…).",
-    "Refused, with the tool to use: process writes, Execute*, Rules, Cellsets/tm1.Update, SaveData/Clear, Contents/Files/Blobs, $batch.",
+    "POST/PATCH/PUT/DELETE any TM1 REST path (relative to /api/v1/), e.g. POST Dimensions, PATCH Chores('X') {Active}, POST Cubes('C')/tm1.Unload, DELETE Cubes('C')/Views('V').",
     "Not retried: after a timeout the outcome is unknown; check with tm1_rest_read before re-sending.",
   ],
   annotations: DESTRUCTIVE,
@@ -50,12 +44,6 @@ export const registerRestWrite = defineTool({
       ])
       .optional()
       .describe("JSON request body (not for DELETE); a JSON string is parsed."),
-    confirm: z
-      .string()
-      .optional()
-      .describe(
-        "DELETE / cancel only: repeat the target key verbatim, e.g. 'Region' for Dimensions('Region').",
-      ),
     timeoutMs: z
       .number()
       .int()
@@ -64,15 +52,8 @@ export const registerRestWrite = defineTool({
       .optional()
       .describe("Request timeout override."),
   },
-  handler: async (
-    { method, path, body, confirm, timeoutMs },
-    tm1Client,
-    extra,
-  ) => {
+  handler: async ({ method, path, body, timeoutMs }, tm1Client, extra) => {
     const plan = planWrite(method, path, body);
-    if (plan.confirmTarget !== undefined) {
-      requireConfirm(confirm, plan.confirmTarget, "object");
-    }
     let res;
     try {
       res = await tm1Client.rest.send(method, plan.path, plan.body, {

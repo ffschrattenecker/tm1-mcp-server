@@ -4,7 +4,6 @@ import { normalizeText } from "../../lib/line-diff.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { actionResponse } from "../format.js";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
@@ -28,7 +27,6 @@ export const registerSetCubeRules = defineTool({
   input: {
     cubeName: z.string().describe("Cube name (case-sensitive)"),
     ...RULES_SOURCE_SCHEMA,
-    ...CONFIRM_SCHEMA,
     preflight: z
       .boolean()
       .optional()
@@ -38,13 +36,9 @@ export const registerSetCubeRules = defineTool({
       ),
   },
   handler: async (
-    { cubeName, rules, edits, filePath, confirm, preflight },
+    { cubeName, rules, edits, filePath, preflight },
     tm1Client,
   ) => {
-    // Replaces the cube's ENTIRE rule file; the previous text is not
-    // recoverable through this API. Guards against accidental invocation —
-    // not a security control.
-    requireConfirm(confirm, cubeName, "cube");
     const { text, mode } = await resolveRulesText(tm1Client, cubeName, {
       rules,
       edits,

@@ -4,7 +4,12 @@ import { z } from "zod";
 import { supportsCredentialExport } from "../../lib/credential-format.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { resolveLocalPath } from "../local-file.js";
-import { parseProcessFromGit } from "../../lib/git-process.js";
+import {
+  EMPTY_CODE_BLOB,
+  parseProcessFromGit,
+  serializeProcessToGit,
+} from "../../lib/git-process.js";
+import type { TM1Client } from "../../tm1-client.js";
 import {
   MASK_SECRETS_DESCRIPTION,
   maskCode,
@@ -14,8 +19,43 @@ import {
 import { ExportProcessToGitResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
-import { readProcessAsGit } from "./process-backup.js";
 import { jsonResult } from "../format.js";
+
+interface GitPair {
+  json: string;
+  ti: string;
+  credentialsOmitted: boolean;
+  parameterCount: number;
+  variableCount: number;
+  dataSourceType: string;
+  hasSecurityAccess: boolean;
+}
+
+/** Read an installed process as the tm1-git pair. Code is returned as stored. */
+async function readProcessAsGit(
+  tm1Client: TM1Client,
+  processName: string,
+  opts?: { includePassword?: boolean },
+): Promise<GitPair> {
+  const includePassword = opts?.includePassword === true;
+  const [codeBlob, header] = await Promise.all([
+    tm1Client.processes.getCodeBlob(processName),
+    tm1Client.processes.getGitHeader(processName),
+  ]);
+  const { json, credentialsOmitted } = serializeProcessToGit(header, {
+    includePassword,
+  });
+  return {
+    json,
+    // An empty blob would not re-import: the parser rejects an empty .ti.
+    ti: codeBlob === "" ? EMPTY_CODE_BLOB : codeBlob,
+    credentialsOmitted,
+    parameterCount: header.Parameters.length,
+    variableCount: header.Variables.length,
+    dataSourceType: header.DataSource.Type,
+    hasSecurityAccess: header.HasSecurityAccess === true,
+  };
+}
 
 export const registerExportProcessToGit = defineTool({
   name: "tm1_export_process_to_git",

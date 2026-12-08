@@ -92,15 +92,6 @@ describe("tm1_upsert_process dryRun", () => {
     expect(writes).toEqual([]);
   });
 
-  it("is not a confirmation: the real overwrite still needs confirm", async () => {
-    const { c, writes } = client({ installed: { prolog: "x = 1;" } });
-    await call(c, { processName: "P", prolog: "x = 2;", dryRun: true });
-    await expect(
-      call(c, { processName: "P", prolog: "x = 2;" }),
-    ).rejects.toThrow();
-    expect(writes).toEqual([]);
-  });
-
   it("a datasource-only change is not identical", async () => {
     const { c } = client({ installed: { prolog: "x = 1;" } });
     const out = JSON.parse(

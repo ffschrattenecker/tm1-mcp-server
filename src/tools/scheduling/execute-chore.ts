@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { DESTRUCTIVE } from "../annotations.js";
 import { ChoreResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
@@ -42,12 +41,8 @@ export const registerExecuteChore = defineTool({
       .describe(
         "Cap on the wait for this run (ms, 1000–3600000; default 3600000). Reaching it stops the waiting, not the chore — LOCK_TIMEOUT means still running. Cancelling the call cancels the chore; steps already committed under MultipleCommit stay.",
       ),
-    ...CONFIRM_SCHEMA,
   },
-  handler: async ({ choreName, timeoutMs, confirm }, tm1Client, extra) => {
-    // Runs every chained process; undoing the call does not undo the writes.
-    // Guards against accidental invocation — not a security control.
-    requireConfirm(confirm, choreName, "chore");
+  handler: async ({ choreName, timeoutMs }, tm1Client, extra) => {
     const stopHeartbeat = startHeartbeat(extra, choreName);
     let result;
     try {

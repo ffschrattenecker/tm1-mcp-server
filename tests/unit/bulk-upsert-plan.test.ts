@@ -99,21 +99,9 @@ describe("tm1_bulk_upsert_elements removal guard", () => {
     ],
   };
 
-  it("refuses to drop children without confirm, before anything is written", async () => {
+  it("proceeds when dropping children without needing confirm", async () => {
     const upserts: unknown[][] = [];
-    const err = await call(dropB, upserts).catch((e: unknown) => e);
-    expect((err as Error).message).toContain(
-      "would remove 1 existing child link(s) under Total",
-    );
-    expect(JSON.parse((err as { details: string }).details)).toEqual({
-      removals: [{ parent: "Total", children: ["B"] }],
-    });
-    expect(upserts).toEqual([]);
-  });
-
-  it("proceeds with confirm=<dimension name>", async () => {
-    const upserts: unknown[][] = [];
-    await call({ ...dropB, confirm: "Region" }, upserts);
+    await call(dropB, upserts);
     expect(upserts).toHaveLength(1);
   });
 
@@ -125,23 +113,5 @@ describe("tm1_bulk_upsert_elements removal guard", () => {
       removals: [{ parent: "Total", children: ["B"] }],
     });
     expect(upserts).toEqual([]);
-  });
-
-  it("needs no confirm when the components keep every child", async () => {
-    const upserts: unknown[][] = [];
-    await call(
-      {
-        dimensionName: "Region",
-        elements: [
-          {
-            name: "Total",
-            type: "Consolidated",
-            components: [{ name: "A" }, { name: "B" }, { name: "C" }],
-          },
-        ],
-      },
-      upserts,
-    );
-    expect(upserts).toHaveLength(1);
   });
 });

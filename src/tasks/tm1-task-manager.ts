@@ -17,7 +17,6 @@ import {
   traceLogBindings,
   type TraceContext,
 } from "../lib/trace-context.js";
-import { requireConfirm } from "../tools/confirm.js";
 import {
   formatTm1ErrorResult,
   type McpToolResult,
@@ -230,8 +229,6 @@ export class Tm1TaskManager {
           const processName = args.processName as string;
           const parameters = args.parameters as
             Record<string, string | number> | undefined;
-          const confirm = args.confirm as string;
-          requireConfirm(confirm, processName, "process");
 
           const started = await client.processes.startExecute(
             processName,
@@ -258,8 +255,6 @@ export class Tm1TaskManager {
 
         // tm1_execute_chore
         const choreName = args.choreName as string;
-        const confirm = args.confirm as string;
-        requireConfirm(confirm, choreName, "chore");
 
         const started = await client.chores.startExecute(choreName);
         if (started.kind === "completed") {

@@ -7,16 +7,11 @@ import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { ImportProcessFromGitResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
-  OVERWRITE_CONFIRM_SCHEMA,
-  requireOverwriteConfirm,
-} from "../confirm.js";
-import {
   deployModeError,
   installHints,
   runPreflight,
   writeInstall,
 } from "./preflight.js";
-import { backupProcess } from "./process-backup.js";
 import { jsonError, jsonResult } from "../format.js";
 
 export const registerImportProcessFromGit = defineTool({
@@ -60,7 +55,6 @@ export const registerImportProcessFromGit = defineTool({
       .describe(
         "ODBC password to re-inject, in clear text; the target server encrypts it. Overrides whatever the .json carries. Export omits the password unless includeDataSourcePassword was set, which is possible on v12 only — so on v11 this is the only way to deploy a working ODBC process. Ignored for non-ODBC datasources.",
       ),
-    ...OVERWRITE_CONFIRM_SCHEMA,
     preflight: z
       .boolean()
       .optional()
@@ -79,7 +73,6 @@ export const registerImportProcessFromGit = defineTool({
       mode,
       dataSourcePassword,
       preflight,
-      confirm,
     },
     tm1Client,
   ) => {
@@ -138,11 +131,6 @@ export const registerImportProcessFromGit = defineTool({
     const modeError = deployModeError(mode, exists, processName);
     if (modeError) throw modeError;
 
-    // Replacing an installed process is not undoable through the API.
-    if (exists) requireOverwriteConfirm(confirm, processName, "process");
-    // Last step before the first write: a failed backup throws, nothing is written.
-    const backup = exists ? await backupProcess(tm1Client, processName) : null;
-
     // Write code via TM1's native Code property and let the server split it
     // into the four tabs. This is a full replace — tabs whose region is absent
     // are cleared. toCodeBlob sends the .ti as is (CRLF, as TM1 expects) and
@@ -157,7 +145,6 @@ export const registerImportProcessFromGit = defineTool({
     return jsonResult({
       action: exists ? "updated" : "created",
       processName,
-      ...(backup ? { backup } : {}),
       ...(parsed.hasSecurityAccess !== undefined
         ? { hasSecurityAccess: parsed.hasSecurityAccess }
         : {}),

@@ -227,48 +227,6 @@ describe("tm1_publish_sandbox", () => {
   });
 });
 
-describe("confirm is required on the destructive sandbox tools", () => {
-  const CONFIRMED = [
-    {
-      label: "tm1_discard_sandbox",
-      register: registerDiscardSandbox,
-      method: "discardChanges" as const,
-    },
-    {
-      label: "tm1_delete_sandbox",
-      register: registerDeleteSandbox,
-      method: "delete" as const,
-    },
-    {
-      label: "tm1_publish_sandbox",
-      register: registerPublishSandbox,
-      method: "publish" as const,
-    },
-  ];
-
-  it.each(CONFIRMED)(
-    "$label input rejects a missing confirm",
-    ({ register }) => {
-      const f = fakeTm1("readwrite");
-      const { schema } = captureTool(register, f.tm1);
-      const parser = z.object(schema);
-      expect(parser.safeParse({ sandboxName: "mcp-a" }).success).toBe(false);
-    },
-  );
-
-  it.each(CONFIRMED)(
-    "$label refuses a mismatched confirm and changes nothing",
-    async ({ register, method }) => {
-      const f = fakeTm1("readwrite");
-      const call = toolOn(register, f.tm1, "readwrite");
-      await expect(
-        call({ sandboxName: "mcp-a", confirm: "mcp-b" }),
-      ).rejects.toMatchObject({ code: TM1ErrorCode.VALIDATION_ERROR });
-      expect(f.sandboxes[method]).not.toHaveBeenCalled();
-    },
-  );
-});
-
 // ── DisableSandboxing ───────────────────────────────────────────────────────
 
 describe("every sandbox tool follows TM1's DisableSandboxing", () => {

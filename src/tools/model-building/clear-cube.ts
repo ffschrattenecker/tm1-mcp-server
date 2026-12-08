@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { DESTRUCTIVE } from "../annotations.js";
 import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
@@ -17,7 +16,6 @@ export const registerClearCube = defineTool({
   output: MutationResultSchema,
   input: {
     cubeName: z.string().describe("Cube to empty completely"),
-    ...CONFIRM_SCHEMA,
     timeoutMs: z
       .number()
       .int()
@@ -28,8 +26,7 @@ export const registerClearCube = defineTool({
         "Override the default 30s request timeout (ms, 1000–3600000). A clear that outlasts it keeps running on the server and still empties the cube; the call then reports a timeout instead of success.",
       ),
   },
-  handler: async ({ cubeName, confirm, timeoutMs }, tm1Client) => {
-    requireConfirm(confirm, cubeName, "cube");
+  handler: async ({ cubeName, timeoutMs }, tm1Client) => {
     await tm1Client.cubes.clear(
       cubeName,
       timeoutMs !== undefined ? { timeoutMs } : undefined,

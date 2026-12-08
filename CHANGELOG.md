@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.4.0] - 2026-12-08
+
+### Changed
+
+- **Unrestricted `TM1_MODE=readwrite`**: removed `confirm` / overwrite-confirmation parameters and checks across all mutating and destructive tools so `readwrite` imposes no extra confirmation friction.
+- **Unrestricted `tm1_rest_write` / simplified `tm1_rest_read`**: removed opinionated path refusals from `src/tools/rest/guard.ts`, keeping path validation, read-only enforcement on `tm1_rest_read`, and secret/TI-code masking.
+- **Removed automatic TI process backups**: stopped silently writing local `.json`/`.ti` backup files on process overwrites and removed `TM1_PROCESS_BACKUP_DIR`.
+
 ## [11.3.3] - 2026-12-08
 
 ### Changed
@@ -587,7 +595,8 @@ response-size guard, the per-connection caches) are unchanged.
 Older history (before 8.0.0): see the git tags and the upstream repository,
 https://github.com/flameY3T1/tm1-mcp-server.
 
-[Unreleased]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.3...HEAD
+[Unreleased]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.4.0...HEAD
+[11.4.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.3...v11.4.0
 [11.3.3]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.2...v11.3.3
 [11.3.2]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.0...v11.3.2
 [11.3.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.2.0...v11.3.0

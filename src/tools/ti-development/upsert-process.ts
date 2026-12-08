@@ -10,10 +10,6 @@ import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { UpsertProcessResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
-  OVERWRITE_CONFIRM_SCHEMA,
-  requireOverwriteConfirm,
-} from "../confirm.js";
-import {
   deployModeError,
   runChecks,
   runPreflight,
@@ -23,7 +19,6 @@ import { diffDs, diffParams, diffVars } from "./diff-processes.js";
 import { normalizeText, tabCodeDiff } from "../../lib/line-diff.js";
 import type { DataSource } from "../../types.js";
 import { maskCode } from "../../lib/mask-secrets.js";
-import { backupProcess } from "./process-backup.js";
 import { jsonError, jsonResult } from "../format.js";
 
 export const registerUpsertProcess = defineTool({
@@ -60,7 +55,6 @@ export const registerUpsertProcess = defineTool({
         "When set, applies the process's HasSecurityAccess flag via a dedicated PATCH after the other steps.",
       ),
     mode: z.enum(["create", "update", "upsert"]).optional().default("upsert"),
-    ...OVERWRITE_CONFIRM_SCHEMA,
     preflight: z
       .boolean()
       .optional()
@@ -80,7 +74,7 @@ export const registerUpsertProcess = defineTool({
       .optional()
       .default(false)
       .describe(
-        "Write nothing. Run the syntax AND reference check on the process as it would be after this call (both reported, neither stops the other) and diff it against the installed version (credentials masked). Needs no confirm and is not one: the real call still needs it.",
+        "Write nothing. Run the syntax AND reference check on the process as it would be after this call (both reported, neither stops the other) and diff it against the installed version (credentials masked).",
       ),
   },
   handler: async (
@@ -99,7 +93,6 @@ export const registerUpsertProcess = defineTool({
       preflight,
       autoCompile,
       dryRun,
-      confirm,
     },
     tm1Client,
   ) => {
@@ -134,8 +127,6 @@ export const registerUpsertProcess = defineTool({
     };
 
     if (dryRun) {
-      // Deliberately before the confirm gate: a dry run writes nothing, and
-      // it is what the risk assessment is built from.
       const payload = await resolve();
       const [checks, installed, installedParams] = await Promise.all([
         runChecks(tm1Client, payload),
@@ -197,16 +188,10 @@ export const registerUpsertProcess = defineTool({
       });
     }
 
-    // Replacing an installed process is not undoable through the API.
-    if (exists) requireOverwriteConfirm(confirm, processName, "process");
-
     if (preflight) {
       const failure = await runPreflight(tm1Client, await resolve());
       if (failure) return jsonError(failure);
     }
-
-    // Last step before the first write: a failed backup throws, nothing is written.
-    const backup = exists ? await backupProcess(tm1Client, processName) : null;
 
     if (!exists) {
       await tm1Client.processes.create(processName);
@@ -301,7 +286,6 @@ export const registerUpsertProcess = defineTool({
       action: exists ? "updated" : "created",
       appliedSteps: trail,
       callgraphEntriesCleared,
-      ...(backup ? { backup } : {}),
       ...(verified !== undefined ? { verified } : {}),
       ...(compile !== undefined ? { compile } : {}),
       ...(warning !== undefined ? { warning } : {}),

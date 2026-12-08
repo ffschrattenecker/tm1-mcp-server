@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { TM1Error, TM1ErrorCode } from "../../types.js";
+import { TM1Error } from "../../types.js";
 import { compileUserRegex } from "../../lib/safe-regex.js";
 import { parseProFile } from "../../lib/pro-parser.js";
 import { resolveLocalPath } from "../local-file.js";
@@ -14,7 +14,6 @@ import {
   writeInstall,
   type PreflightFailure,
 } from "./preflight.js";
-import { backupProcess, type ProcessBackup } from "./process-backup.js";
 import { jsonResult } from "../format.js";
 import { extraMeta, extraNotify } from "../context.js";
 
@@ -26,8 +25,6 @@ interface FileResult {
   preflightErrors?: PreflightFailure["errors"];
   /** Unresolved cube/dimension references found by the preflight. */
   preflightIssues?: PreflightFailure["issues"];
-  /** Where the replaced version was saved, on an overwrite. */
-  backup?: ProcessBackup;
 }
 
 export const registerInstallProBundle = defineTool({
@@ -70,12 +67,6 @@ export const registerInstallProBundle = defineTool({
       .describe(
         "Continue installing remaining files after a failure. Default false (stop on first error).",
       ),
-    confirm: z
-      .string()
-      .optional()
-      .describe(
-        "Required when any file would overwrite an installed process: the directory's last path segment, verbatim. dryRun lists the overwrites without needing it. Each replaced process is saved first; its result entry names the backup .json/.ti pair.",
-      ),
     dryRun: z
       .boolean()
       .optional()
@@ -85,16 +76,7 @@ export const registerInstallProBundle = defineTool({
       ),
   },
   handler: async (
-    {
-      directory,
-      recursive,
-      pattern,
-      mode,
-      preflight,
-      continueOnError,
-      dryRun,
-      confirm,
-    },
+    { directory, recursive, pattern, mode, preflight, continueOnError, dryRun },
     tm1Client,
     extra,
   ) => {
@@ -147,9 +129,7 @@ export const registerInstallProBundle = defineTool({
       installed.map((p: { name: string }) => p.name),
     );
 
-    // Which files would replace an installed process. Worked out before the
-    // first write so a missing confirm stops the bundle with nothing
-    // installed, and a dryRun can show the list to the user.
+    // Which files would replace an installed process (reported in summary / dryRun).
     const overwrites: string[] = [];
     if (mode !== "create") {
       for (const file of files) {
@@ -160,15 +140,6 @@ export const registerInstallProBundle = defineTool({
           /* unreadable or unparseable — reported per file below */
         }
       }
-    }
-    const bundle = path.basename(safeDir);
-    if (!dryRun && overwrites.length > 0 && confirm !== bundle) {
-      throw new TM1Error({
-        code: TM1ErrorCode.VALIDATION_ERROR,
-        message: `${overwrites.length} file(s) would overwrite installed processes (${overwrites.slice(0, 20).join(", ")}${overwrites.length > 20 ? ", …" : ""}). Nothing was installed.`,
-        hint: `Show the user the overwrite list (dryRun=true returns it), then re-issue with confirm="${bundle}". mode="create" installs only processes that do not exist yet.`,
-        details: JSON.stringify({ overwrites }),
-      });
     }
 
     const results: FileResult[] = [];
@@ -243,11 +214,6 @@ export const registerInstallProBundle = defineTool({
           continue;
         }
 
-        // A failed backup throws into the catch below: this file is not
-        // installed, and without continueOnError the run stops.
-        const backup = exists
-          ? await backupProcess(tm1Client, processName)
-          : null;
         await writeInstall(tm1Client.processes, processName, parsed, {
           exists,
           skipEmptyIfNew: true,
@@ -257,7 +223,6 @@ export const registerInstallProBundle = defineTool({
           file,
           processName,
           status: exists ? "updated" : "created",
-          ...(backup ? { backup } : {}),
         });
       } catch (err) {
         const msg =

@@ -79,9 +79,9 @@ describe("a call on a server with sandboxing off says why", () => {
   it.each([
     ["tm1_list_sandboxes", {}],
     ["tm1_create_sandbox", { sandboxName: "mcp-a" }],
-    ["tm1_discard_sandbox", { sandboxName: "mcp-a", confirm: "mcp-a" }],
-    ["tm1_delete_sandbox", { sandboxName: "mcp-a", confirm: "mcp-a" }],
-    ["tm1_publish_sandbox", { sandboxName: "mcp-a", confirm: "mcp-a" }],
+    ["tm1_discard_sandbox", { sandboxName: "mcp-a" }],
+    ["tm1_delete_sandbox", { sandboxName: "mcp-a" }],
+    ["tm1_publish_sandbox", { sandboxName: "mcp-a" }],
     [
       "tm1_compare_sandbox",
       { sandboxName: "mcp-a", mdx: "SELECT {} ON 0 FROM [Sales]" },

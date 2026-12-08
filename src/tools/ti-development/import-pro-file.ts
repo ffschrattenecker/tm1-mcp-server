@@ -4,16 +4,11 @@ import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { ImportProFileResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
-  OVERWRITE_CONFIRM_SCHEMA,
-  requireOverwriteConfirm,
-} from "../confirm.js";
-import {
   deployModeError,
   installHints,
   runPreflight,
   writeInstall,
 } from "./preflight.js";
-import { backupProcess } from "./process-backup.js";
 import { loadProSource, PRO_SOURCE_SCHEMA } from "./pro-source.js";
 import { jsonError, jsonResult } from "../format.js";
 
@@ -43,7 +38,6 @@ export const registerImportProFile = defineTool({
       .describe(
         "Run the syntax check (tm1_check_process_code) AND the reference check (tm1_validate_process_refs) on the exact payload before applying; abort on either. Default true. false skips both.",
       ),
-    ...OVERWRITE_CONFIRM_SCHEMA,
     dataSourcePassword: z
       .string()
       .optional()
@@ -59,7 +53,6 @@ export const registerImportProFile = defineTool({
       mode,
       preflight,
       dataSourcePassword,
-      confirm,
     },
     tm1Client,
   ) => {
@@ -90,11 +83,6 @@ export const registerImportProFile = defineTool({
     const modeError = deployModeError(mode, exists, processName);
     if (modeError) throw modeError;
 
-    // Replacing an installed process is not undoable through the API.
-    if (exists) requireOverwriteConfirm(confirm, processName, "process");
-    // Last step before the first write: a failed backup throws, nothing is written.
-    const backup = exists ? await backupProcess(tm1Client, processName) : null;
-
     await writeInstall(tm1Client.processes, processName, parsed, {
       exists,
       hints: installHints(processName, exists, parsed.dataSource.type),
@@ -103,7 +91,6 @@ export const registerImportProFile = defineTool({
     return jsonResult({
       action: exists ? "updated" : "created",
       processName,
-      ...(backup ? { backup } : {}),
       parsed: {
         prologLines: parsed.prolog.split("\n").length,
         metadataLines: parsed.metadata.split("\n").length,

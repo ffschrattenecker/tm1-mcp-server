@@ -355,14 +355,6 @@ describe("tm1_files_write op=upload", () => {
     });
   });
 
-  it("refuses without a matching confirm and writes nothing", async () => {
-    const { call, files } = setup(registerFilesWrite);
-    await expect(
-      call({ op: "upload", fileName: "a.csv", content: "x", confirm: "b.csv" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    expect(files.upload).not.toHaveBeenCalled();
-  });
-
   it("refuses a missing content", async () => {
     const { call, files } = setup(registerFilesWrite);
     await expect(
@@ -389,12 +381,11 @@ describe("tm1_files_write op=upload", () => {
 });
 
 describe("tm1_files_write op=delete", () => {
-  it("deletes with a matching confirm", async () => {
+  it("deletes the file", async () => {
     const { call, files } = setup(registerFilesWrite);
     const res = await call({
       op: "delete",
       fileName: "old.csv",
-      confirm: "old.csv",
     });
     expect(files.delete).toHaveBeenCalledWith("old.csv", "files");
     expect(res.structuredContent).toEqual({
@@ -402,17 +393,6 @@ describe("tm1_files_write op=delete", () => {
       fileName: "old.csv",
       deleted: true,
     });
-  });
-
-  it("refuses a missing confirm at parse time and a mismatch at run time", async () => {
-    const { call, files, parser } = setup(registerFilesWrite);
-    expect(parser.safeParse({ op: "delete", fileName: "a" }).success).toBe(
-      false,
-    );
-    await expect(
-      call({ op: "delete", fileName: "a.csv", confirm: "A.csv" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    expect(files.delete).not.toHaveBeenCalled();
   });
 
   it("refuses content on delete", async () => {
@@ -448,13 +428,10 @@ describe("tm1_files_write op=create_folder", () => {
     });
   });
 
-  it("refuses content and a confirm mismatch", async () => {
+  it("refuses content on create_folder", async () => {
     const { call, files } = setup(registerFilesWrite);
     await expect(
-      call({ op: "create_folder", fileName: "a", content: "x", confirm: "a" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    await expect(
-      call({ op: "create_folder", fileName: "a", confirm: "b" }),
+      call({ op: "create_folder", fileName: "a", content: "x" }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(files.createFolder).not.toHaveBeenCalled();
   });
