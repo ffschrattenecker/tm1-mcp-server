@@ -2,7 +2,7 @@
   "name": "@ffschrattenecker/tm1-mcp-server",
   "version": "11.3.2",
   "mcpName": "io.github.ffschrattenecker/tm1-mcp-server",
-  "description": "Personal testing fork of flameY3T1/tm1-mcp-server (npm: tm1-mcp-server). Use the original.",
+  "description": "MCP server for IBM Planning Analytics / TM1 — cubes, dimensions, cells, TI, rules, and model audits.",
   "repository": {
     "type": "git",
     "url": "https://github.com/ffschrattenecker/tm1-mcp-server.git"
