@@ -3,12 +3,11 @@
 // markdown list.
 //
 //   npm run tools:list           -> print the full list to stdout
-//   npm run tools:update-readme  -> write BOTH generated blocks in one run:
-//                                     docs/TOOLS.md  full list, grouped
-//                                     README.md      compact category table
-//   npm run lint:tool-docs       -> --check: fail if either block is stale
+//   npm run tools:update-readme  -> update docs/TOOLS.md (full list, grouped)
+//                                   and keep the prose tool count in README.md in sync
+//   npm run lint:tool-docs       -> --check: fail if either file is stale
 //
-// Both files carry the same sentinels; only the text between them is replaced,
+// docs/TOOLS.md carries sentinels; only the text between them is replaced,
 // so hand-written prose around the block survives:
 //   <!-- TOOLS-AUTOGEN:START -->
 //   <!-- TOOLS-AUTOGEN:END -->
@@ -91,22 +90,6 @@ function render(headingLevel = "#") {
   return lines.join("\n");
 }
 
-/** Compact table for the README: category, count, total, link to the detail. */
-function renderCompact() {
-  const lines = [];
-  lines.push(`## Tools (${total})`, "");
-  lines.push(
-    "Names and one-line descriptions: [docs/TOOLS.md](docs/TOOLS.md).",
-    "",
-  );
-  lines.push("| Category | Tools |", "|---|---|");
-  for (const [group, tools] of sorted) {
-    lines.push(`| ${group} | ${tools.length} |`);
-  }
-  lines.push(`| **Total** | **${total}** |`, "");
-  return lines.join("\n");
-}
-
 const writeFiles = process.argv.includes("--write-readme");
 const checkOnly = process.argv.includes("--check");
 
@@ -150,19 +133,27 @@ function writeBlock(path, label, block, extra = (s) => s) {
   console.log(`${label} updated (${total} tools).`);
 }
 
+/** Keep the prose tool/category count in README.md in sync with the scan. */
+function syncProseCount(path, label) {
+  const before = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+  const next = before.replace(
+    /\b\d+ tools across \d+ categories\b/g,
+    `${total} tools across ${sorted.length} categories`,
+  );
+  if (next === before) {
+    console.log(`${label} already in sync.`);
+    return;
+  }
+  if (checkOnly) {
+    stale.push(label);
+    return;
+  }
+  writeFileSync(path, next);
+  console.log(`${label} updated (${total} tools).`);
+}
+
 writeBlock(join(root, "docs", "TOOLS.md"), "docs/TOOLS.md", render("##"));
-writeBlock(
-  join(root, "README.md"),
-  "README.md tool table",
-  renderCompact(),
-  // Keep the prose tool count (outside the sentinels) in sync; the category
-  // count is derived from the same scan.
-  (s) =>
-    s.replace(
-      /\b\d+ tools across \d+ categories\b/g,
-      `${total} tools across ${sorted.length} categories`,
-    ),
-);
+syncProseCount(join(root, "README.md"), "README.md tool count");
 
 if (stale.length > 0) {
   console.error(
