@@ -1,30 +1,19 @@
 // Single-site tool definition.
 //
-// A tool's metadata (title, annotations, output schema, markdown support) lives
-// in one defineTool() literal next to its handler. defineTool stores the spec
-// and then registers through `server.tool(name, description, input, cb)`, the
-// call the Proxy in ./with-annotations.ts intercepts. The Proxy reads the spec
-// with `specFor`.
-//
-// Derived from the shapes, so they cannot drift:
-//   - markdown capability: an input shape carrying `format` (i.e. one that
-//     spread FORMAT_SCHEMA) gets `markdownCapable()` applied to its output
-//     schema automatically.
-//   - passthrough handling: a full ZodObject output is routed through
-//     `asOutputSchema()`, so `.passthrough()` / `.catchall()` schemas keep
-//     `additionalProperties: true` without the caller remembering the helper.
+// A tool's metadata (title, annotations, gating, keywords) lives in one
+// defineTool() literal next to its handler. defineTool stores the spec and then
+// registers through `server.registerTool(name, config, cb)`, the call the Proxy
+// in ./with-annotations.ts intercepts. The Proxy reads the spec with `specFor`.
 import type {
   McpServer,
   ToolCallback,
   ServerContext,
 } from "@modelcontextprotocol/server";
-import { z, type ZodObject, type ZodRawShape, type ZodTypeAny } from "zod";
+import { z, type ZodRawShape } from "zod";
 import type { TM1Client } from "../tm1-client.js";
 import { ConnectionRegistry } from "../connections.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
 import type { Tm1ToolAnnotations } from "./annotations.js";
-import { asOutputSchema } from "./schemas/output-schema.js";
-import { markdownCapable } from "./schemas/markdown-capable.js";
 import type { McpToolResult } from "./error-format.js";
 
 /**
@@ -70,12 +59,6 @@ interface ToolSpecBase<I extends ZodRawShape> {
   description: string | readonly string[];
   /** Zod raw shape for the tool's arguments. */
   input: I;
-  /**
-   * Output payload schema, pre-widening. Pass the plain schema or raw shape;
-   * `asOutputSchema()` and `markdownCapable()` are applied here as needed.
-   * Omit for tools that answer with unstructured text.
-   */
-  output?: ZodObject<ZodRawShape> | ZodRawShape;
   /** MCP behavior hints — one of the presets in ./annotations.js. */
   annotations: Tm1ToolAnnotations;
   /**
@@ -177,8 +160,6 @@ export type ToolSpec<I extends ZodRawShape> =
 export interface ResolvedSpec {
   name: string;
   annotations: Tm1ToolAnnotations;
-  /** Already widened — hand straight to the SDK. */
-  outputSchema?: ZodRawShape | ZodTypeAny;
   /** See ToolSpecBase.sandboxScoped. */
   sandboxScoped: boolean;
   /** See ToolSpecBase.taskSupport. */
@@ -199,21 +180,6 @@ export function specFor(name: string): ResolvedSpec | undefined {
 /** Every spec defined so far. Used by the lint gates and by tests. */
 export function allSpecs(): ReadonlyMap<string, ResolvedSpec> {
   return SPECS;
-}
-
-function isZodObject(
-  output: ZodObject<ZodRawShape> | ZodRawShape,
-): output is ZodObject<ZodRawShape> {
-  return "_def" in output;
-}
-
-function resolveOutput(
-  output: ZodObject<ZodRawShape> | ZodRawShape | undefined,
-  formatCapable: boolean,
-): ZodRawShape | ZodTypeAny | undefined {
-  if (output === undefined) return undefined;
-  const normalized = isZodObject(output) ? asOutputSchema(output) : output;
-  return formatCapable ? markdownCapable(normalized) : normalized;
 }
 
 export function defineTool<I extends ZodRawShape>(
@@ -238,7 +204,6 @@ export function defineTool<I extends ZodRawShape>(
     );
   }
 
-  const outputSchema = resolveOutput(spec.output, "format" in spec.input);
   SPECS.set(spec.name, {
     name: spec.name,
     annotations: spec.annotations,
@@ -247,9 +212,6 @@ export function defineTool<I extends ZodRawShape>(
       ? { taskSupport: spec.taskSupport }
       : {}),
     ...(spec.keywords !== undefined ? { keywords: spec.keywords } : {}),
-    // Built conditionally: exactOptionalPropertyTypes rejects an explicit
-    // `outputSchema: undefined` for an optional property.
-    ...(outputSchema === undefined ? {} : { outputSchema }),
   });
 
   return (server, source) => {

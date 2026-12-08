@@ -24,7 +24,6 @@ import { registerDiscardSandbox } from "../../src/tools/sandboxes/discard-sandbo
 import { registerDeleteSandbox } from "../../src/tools/sandboxes/delete-sandbox.js";
 import { registerPublishSandbox } from "../../src/tools/sandboxes/publish-sandbox.js";
 import { captureTool } from "../helpers/client-harness.js";
-import { contractCheckedClient } from "../helpers/service-contract.js";
 import { TM1Error, TM1ErrorCode, type MdxResult } from "../../src/types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 import type { ClientSource } from "../../src/tools/define-tool.js";
@@ -107,7 +106,7 @@ function fakeTm1(
     cells,
   };
   return {
-    tm1: contractCheckedClient(raw) as unknown as TM1Client,
+    tm1: raw as unknown as TM1Client,
     sandboxes,
     cells,
   };

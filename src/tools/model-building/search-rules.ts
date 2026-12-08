@@ -3,7 +3,6 @@ import { compileUserRegex } from "../../lib/safe-regex.js";
 import { FORMAT_SCHEMA, wrappedPageResponse, columnsOf } from "../format.js";
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
 import { READ_ONLY } from "../annotations.js";
-import { SearchRulesResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 interface Match {
@@ -21,7 +20,6 @@ export const registerSearchRules = defineTool({
     "Use tm1_get_cube_rules on a hit to inspect the full rules.",
   ],
   annotations: READ_ONLY,
-  output: SearchRulesResultSchema,
   input: {
     pattern: z
       .string()

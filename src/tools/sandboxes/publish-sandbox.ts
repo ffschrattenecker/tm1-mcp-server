@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { sandboxingOff } from "../../lib/sandbox-policy.js";
 import { defineTool } from "../define-tool.js";
 
@@ -18,7 +17,6 @@ export const registerPublishSandbox = defineTool({
   ],
   annotations: DESTRUCTIVE,
   unavailable: sandboxingOff,
-  output: MutationResultSchema,
   input: {
     sandboxName: z.string().describe("Sandbox to publish"),
   },

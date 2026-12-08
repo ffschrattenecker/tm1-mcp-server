@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { contractCheckedHttp } from "../helpers/contract-http.js";
 import { ElementService } from "../../src/tm1-client/services/element-service.js";
 import {
   BatchService,
@@ -63,7 +62,7 @@ const cells = {} as unknown as CellService;
 // Per-request path: no BatchService wired. "Already exists" arrives as a 409.
 function perRequestHarness(opts: HarnessOpts = {}): Harness {
   const requests: Req[] = [];
-  const http = contractCheckedHttp({
+  const http = {
     async request<T>(method: string, path: string, body?: unknown): Promise<T> {
       const r = { method, url: path, body };
       requests.push(r);
@@ -86,7 +85,7 @@ function perRequestHarness(opts: HarnessOpts = {}): Harness {
       }
       return o.body as T;
     },
-  } as unknown as TM1HttpClient);
+  } as unknown as TM1HttpClient;
   return { svc: new ElementService(http, cells), requests: () => requests };
 }
 
@@ -107,7 +106,7 @@ function makeBatchService(opts: BatchFakeOpts = {}): {
 } {
   const batches: SubRequest[][] = [];
   const perRequest: Array<{ method: string; path: string }> = [];
-  const http = contractCheckedHttp({
+  const http = {
     async request<T>(method: string, path: string, body?: unknown): Promise<T> {
       if (path === "/api/v1/$batch") {
         if (opts.throwOnBatch) throw opts.throwOnBatch;
@@ -122,7 +121,7 @@ function makeBatchService(opts: BatchFakeOpts = {}): {
       perRequest.push({ method, path });
       return undefined as T;
     },
-  } as unknown as TM1HttpClient);
+  } as unknown as TM1HttpClient;
   const batch = new BatchService(http);
   return { svc: new ElementService(http, cells, batch), batches, perRequest };
 }
@@ -305,14 +304,14 @@ describe("ElementService.bulkUpsert — per-request path", () => {
       message: "Invalid element type",
       httpStatus: 400,
     });
-    const http = contractCheckedHttp({
+    const http = {
       async request<T>(method: string, _path: string, body?: unknown) {
         if (method === "POST" && (body as { Name?: string }).Name === "L2") {
           throw boom;
         }
         return undefined as T;
       },
-    } as unknown as TM1HttpClient);
+    } as unknown as TM1HttpClient;
     await expect(
       new ElementService(http, cells).bulkUpsert("Dim", "Dim", [
         { name: "L1", type: "Numeric" },

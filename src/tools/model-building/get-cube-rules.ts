@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CubeRulesSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
@@ -17,7 +16,6 @@ export const registerGetCubeRules = defineTool({
     "Large rule files: outline=true lists the section markers (SKIPCHECK, FEEDERS, comment headers) with line numbers and lineCount; then lineRange=[from, to] reads just that slice.",
   ],
   annotations: READ_ONLY,
-  output: CubeRulesSchema,
   input: {
     cubeName: z.string().describe("Cube name (case-sensitive)"),
     outline: z

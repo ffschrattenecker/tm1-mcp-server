@@ -9,7 +9,6 @@ import { DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { actionResponse } from "../format.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { planWrite } from "./guard.js";
 import { dataBudget, ENVELOPE_CHARS, shapeBody } from "./shape.js";
 
@@ -29,7 +28,6 @@ export const registerRestWrite = defineTool({
     "Not retried: after a timeout the outcome is unknown; check with tm1_rest_read before re-sending.",
   ],
   annotations: DESTRUCTIVE,
-  output: MutationResultSchema,
   input: {
     method: z.enum(["POST", "PATCH", "PUT", "DELETE"]),
     path: z

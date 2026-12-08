@@ -9,10 +9,8 @@
 // tests/live/chore-exit-status.live.test.ts, because a step that aborts
 // COMMITS inside a chore and rolls back outside one.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
-import { ChoreResultSchema } from "../../src/tools/schemas/items-scheduling.js";
 import { classifyChoreExecution } from "../../src/tm1-client/services/chore-status.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
 import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
@@ -78,22 +76,6 @@ describe("classifyChoreExecution — the measured chore table", () => {
     expect(r.outcome).toBe("indeterminate");
     expect(r.choreErrorStatus).toContain("SomeFutureCode");
   });
-
-  it("produces payloads the published output schema accepts", () => {
-    for (const code of [
-      "CompletedSuccessfully",
-      "CompletedWithMessages",
-      "ProcessRollbackCalled",
-      "Aborted",
-      undefined,
-    ]) {
-      expect(() =>
-        ChoreResultSchema.parse(
-          classifyChoreExecution(code, "ChoreLog_1.jsonl"),
-        ),
-      ).not.toThrow();
-    }
-  });
 });
 
 describe("ChoreService.execute — reporting status where the server has it", () => {
@@ -102,7 +84,7 @@ describe("ChoreService.execute — reporting status where the server has it", ()
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
     const config = makeTestConfig({ requestTimeoutMs: 5000 });
     client = stubbedClient(config);
   });

@@ -262,12 +262,6 @@ describe("TM1_TOOL_DISCOVERY=search", () => {
     );
     expect(descRes.structuredContent.outputSchema).toBeUndefined();
 
-    const descWithOut = (await mcp.callTool({
-      name: "tm1_describe_tool",
-      arguments: { toolName: "tm1_get_cube_rules", includeOutputSchema: true },
-    })) as { structuredContent: { outputSchema?: unknown } };
-    expect(descWithOut.structuredContent.outputSchema).toBeDefined();
-
     // 3. Call read tool via tm1_call_read_tool
     const readRes = (await mcp.callTool({
       name: "tm1_call_read_tool",

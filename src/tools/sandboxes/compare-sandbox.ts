@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { CellValue, MdxAxis, MdxResult } from "../../types.js";
 import type { SandboxDifference } from "../../schemas/sandboxes.js";
-import { SandboxCompareSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
@@ -78,7 +77,6 @@ export const registerCompareSandbox = defineTool({
   ],
   annotations: READ_ONLY,
   unavailable: sandboxingOff,
-  output: SandboxCompareSchema,
   input: {
     sandboxName: z.string().describe("Sandbox to compare with base data"),
     mdx: z

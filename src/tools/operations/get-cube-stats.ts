@@ -14,7 +14,6 @@ import {
   type CubeStatsItem,
 } from "../../lib/cube-stats/fetcher.js";
 import { storageMatchesDisplayOrder } from "../../lib/cube-stats/dimension-order-helper.js";
-import { CubeStatsResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 
@@ -27,7 +26,6 @@ export const registerGetCubeStats = defineTool({
     "}Stats* cubes are absent on v12, and on v11 unless statistics collection is on. Then, or when the account may not read them, return `statsUnavailable` {reason: absent|denied} instead of a raw error.",
   ],
   annotations: READ_ONLY,
-  output: CubeStatsResultSchema,
   input: {
     cubeName: z
       .string()

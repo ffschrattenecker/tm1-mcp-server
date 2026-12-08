@@ -5,7 +5,6 @@
 // POST, 202 while working, then HTTP 200 with the real status in `asyncresult`,
 // DELETE to cancel or free.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { SessionManager } from "../../src/session-manager.js";
@@ -71,7 +70,7 @@ function setup(
       return answer(call, calls.length);
     },
   );
-  stubContractCheckedFetch(fetchSpy);
+  vi.stubGlobal("fetch", fetchSpy);
   return { client: new TM1HttpClient(cfg, sm, mockLogger), calls };
 }
 

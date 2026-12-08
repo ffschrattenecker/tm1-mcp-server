@@ -2,7 +2,6 @@ import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { rethrowIfSystemic } from "../../tm1-client/services/fallback.js";
 import { READ_ONLY } from "../annotations.js";
-import { WritableCoordsResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { memberRef } from "./member-ref.js";
 import { dimensionCountMismatch } from "../../lib/coordinate-error.js";
@@ -25,7 +24,6 @@ export const registerCheckWritableCoords = defineTool({
   description:
     "Pre-flight check before CellPutN/CellPutS. Verifies (1) every coord element exists, (2) every element is N-Level (whether the server accepts a write to a Consolidated element depends on the account's rights; tm1_write_cells refuses one either way), and (3) whether the target cube has rules that may overlap the coord. Returns per-coord status + a rule-overlap warning. Use before writing cells in a TI process or via tm1_write_cells; pass the same dimensions list as the write to check exactly the cell it will address.",
   annotations: READ_ONLY,
-  output: WritableCoordsResultSchema,
   input: {
     cubeName: z.string().describe("Target cube name"),
     coords: z

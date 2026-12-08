@@ -1,7 +1,7 @@
 // Live test harness — drives the REAL MCP tool layer against a running TM1
 // server, exactly as an MCP client would: each call goes through the tool's
 // zod input schema (defaults + validation), the withAnnotations wrapper
-// (annotation injection, error normalization, outputSchema attach), and the
+// (annotation injection, error normalization, structuredContent attach), and the
 // real handler → real TM1Client → real OData. This is end-to-end coverage of
 // the tool surface, not unit mocks.
 //
@@ -19,8 +19,6 @@ import { SessionManager } from "../../src/session-manager.js";
 import { TM1Client } from "../../src/tm1-client.js";
 import { createLogger } from "../../src/logger.js";
 import { withAnnotations } from "../../src/tools/with-annotations.js";
-import { RECORDING } from "./contract-mode.js";
-import { recordingClient } from "./service-recorder.js";
 import { registerAllTools } from "../../src/tools/index.js";
 import type { McpToolResult } from "../../src/tools/error-format.js";
 import { shapeOf } from "../helpers/client-harness.js";
@@ -115,12 +113,8 @@ async function build(options: HarnessOptions = {}): Promise<LiveHarness> {
   };
   const logger = createLogger({ logLevel: "error" });
   const sessionManager = new SessionManager(config, logger);
-  const realClient = new TM1Client(config, sessionManager, logger);
-  await realClient.connect();
-  // While recording, tools run against a transparent proxy that notes the
-  // shape each service method returns — the layer the client-level unit fakes
-  // stand in for. Identical behaviour otherwise.
-  const client = RECORDING ? recordingClient(realClient) : realClient;
+  const client = new TM1Client(config, sessionManager, logger);
+  await client.connect();
 
   // Fake McpServer: capture the fully-wrapped (annotation + error-normalized)
   // handlers that withAnnotations registers via registerTool.

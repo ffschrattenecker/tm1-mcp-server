@@ -24,7 +24,6 @@ import {
   type StatsUnavailableReason,
 } from "../../lib/cube-stats/fetcher.js";
 import { isControlName } from "../../lib/control-name.js";
-import { AuditFeedersResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -80,7 +79,6 @@ export const registerAuditFeeders = defineTool({
     "mode='runtime' returns StatsByCube fed/populated ratio + memory stats; mode='both' runs both and escalates static findings with runtime evidence. " +
     "Where }StatsByCube is absent (TM1 v12) or unreadable, runtime evidence is reported as `runtimeUnavailable` and the static half still runs.",
   annotations: READ_ONLY,
-  output: AuditFeedersResultSchema,
   input: {
     cubes: z
       .array(z.string())

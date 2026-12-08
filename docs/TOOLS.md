@@ -95,7 +95,7 @@ datasource (562-589).
 ### model-building (8)
 
 - `tm1_check_all_cube_rules` — Run tm1_check_cube_rule's checks on the stored rules of every cube; returns only the cubes with errors
-- `tm1_check_cube_rule` — Validate the syntax of a TM1 cube rule WITHOUT applying it
+- `tm1_check_cube_rule` — Validate the syntax of a TM1 cube rule WITHOUT applying it via TM1's native tm1.CheckRules
 - `tm1_clear_cube` — Wipe every cell in a cube
 - `tm1_get_all_cube_rules` — Bulk-load rules text for every cube in one call
 - `tm1_get_cube_rules` — Get the current rules text for a TM1 cube

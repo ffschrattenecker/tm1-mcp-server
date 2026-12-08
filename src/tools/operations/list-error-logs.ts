@@ -6,10 +6,8 @@ import {
   columnsOf,
 } from "../format.js";
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
-import { ErrorLogFileSchema, ErrorLogGroupSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
-import { pageShapeFor } from "../schemas/common.js";
 
 // Best-effort extraction of {process, ts} from an error-log filename.
 // Two known patterns (see server-service.listErrorLogFiles):
@@ -86,27 +84,6 @@ export const registerListErrorLogs = defineTool({
     "groupBy='process' returns a per-process audit summary instead of individual files.",
   ],
   annotations: READ_ONLY,
-  output: {
-    // Set only on the groupBy='process' branch, which wraps the page in the
-    // filters it applied and the totals before paging.
-    groupBy: z.literal("process").optional().describe("Echoes groupBy"),
-    processName: z
-      .string()
-      .optional()
-      .describe("Echoes the processName filter"),
-    since: z.string().optional().describe("Echoes the since filter"),
-    totalFiles: z
-      .number()
-      .int()
-      .optional()
-      .describe("Log files aggregated into the groups"),
-    groupCount: z
-      .number()
-      .int()
-      .optional()
-      .describe("Distinct processes before paging"),
-    ...pageShapeFor(z.union([ErrorLogFileSchema, ErrorLogGroupSchema])),
-  },
   input: {
     processName: z
       .string()

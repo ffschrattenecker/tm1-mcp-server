@@ -2,7 +2,6 @@ import { z } from "zod";
 import { withToolHint } from "../error-format.js";
 import { actionResponse } from "../format.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { HIERARCHY_NAME_OPTIONAL, resolveHierarchy } from "../hierarchy.js";
 
@@ -37,7 +36,6 @@ export const registerBulkUpsertElements = defineTool({
     "Pass dryRun=true to preview the plan (creates, updates, typeChanges, removals) without writing.",
   ],
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: MutationResultSchema,
   input: {
     dimensionName: z.string().describe("Dimension name"),
     ...HIERARCHY_NAME_OPTIONAL,

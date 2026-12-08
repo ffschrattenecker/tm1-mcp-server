@@ -2,7 +2,6 @@ import { z } from "zod";
 import { TM1Error } from "../../types.js";
 import { actionResponse } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { memberRef } from "./member-ref.js";
 import { dimensionCountMismatch } from "../../lib/coordinate-error.js";
@@ -34,7 +33,6 @@ export const registerWriteCells = defineTool({
   ],
   annotations: DESTRUCTIVE,
   sandboxScoped: true,
-  output: MutationResultSchema,
   input: {
     cubeName: z.string().describe("Name of the TM1 cube"),
     dimensions: z

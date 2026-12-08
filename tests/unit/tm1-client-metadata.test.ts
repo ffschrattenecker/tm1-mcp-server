@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
 
@@ -14,7 +13,7 @@ describe("TM1Client – Metadata Methods", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
 
     const config = makeTestConfig({ requestTimeoutMs: 5000 });
     client = stubbedClient(config);

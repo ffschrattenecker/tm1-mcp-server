@@ -8,7 +8,6 @@ import {
   type Column,
   columnsOf,
 } from "../format.js";
-import { ProcessesGroupedResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 
@@ -21,7 +20,6 @@ export const registerListProcessesGrouped = defineTool({
     "Set includeNames=true to get the full process list per group for targeted follow-up.",
   ],
   annotations: READ_ONLY,
-  output: ProcessesGroupedResultSchema,
   input: {
     ...FORMAT_SCHEMA,
     includeControl: z

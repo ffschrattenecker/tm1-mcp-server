@@ -12,7 +12,7 @@
 // (no hang, no crash), so a first connection can be added without a restart.
 //
 // Not part of `npm run verify` (it packs, builds and hits the npm registry);
-// CI and the publish workflow run it, and RELEASING.md lists it.
+// CI and the publish workflow run it.
 //
 //   npm run smoke:tarball
 //

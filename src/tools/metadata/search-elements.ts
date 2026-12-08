@@ -9,7 +9,6 @@ import {
   renderTable,
   columnsOf,
 } from "../format.js";
-import { SearchElementsResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 
@@ -24,7 +23,6 @@ export const registerSearchElements = defineTool({
     "With cubeName, dimensions without hits are omitted; narrow the term when truncated.",
   ],
   annotations: READ_ONLY,
-  output: SearchElementsResultSchema,
   input: {
     searchTerm: z
       .string()

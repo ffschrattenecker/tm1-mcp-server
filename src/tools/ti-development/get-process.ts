@@ -8,7 +8,6 @@ import {
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
 import { TI_TABS, type TiTab } from "../../schemas/processes.js";
-import { GetProcessResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -27,7 +26,6 @@ export const registerGetProcess = defineTool({
     "include-flag (all default true); set a flag false to skip that part's REST call. For git " +
     "persistence use tm1_export_process_to_git instead.",
   annotations: READ_ONLY,
-  output: GetProcessResultSchema,
   input: {
     processName: z.string().describe("Name of the TI process"),
     includeCode: z

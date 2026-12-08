@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { DESTRUCTIVE } from "../annotations.js";
-import { ChoreResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { jsonResult } from "../format.js";
@@ -29,7 +28,6 @@ export const registerExecuteChore = defineTool({
   ],
   annotations: DESTRUCTIVE,
   taskSupport: "optional",
-  output: ChoreResultSchema,
   input: {
     choreName: z.string().describe("Chore name (case-sensitive)"),
     timeoutMs: z

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { McpServer } from "@modelcontextprotocol/server";
-import { z } from "zod";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY } from "../../src/tools/annotations.js";
@@ -23,7 +22,6 @@ const register = defineTool({
   name: "tm1_spec_size_guard",
   description: "fixture",
   annotations: READ_ONLY,
-  output: z.object({ items: z.array(z.string()) }),
   input: { ...PAGINATION_SCHEMA },
   handler: async ({ limit }) => ({
     content: [

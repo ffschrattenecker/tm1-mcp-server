@@ -7,7 +7,6 @@ import {
   TI_TABS,
 } from "../../schemas/processes.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { UpsertProcessResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   deployModeError,
@@ -26,7 +25,6 @@ export const registerUpsertProcess = defineTool({
   description:
     "Create-or-update for a TI process: createProcess (if missing), then code, parameters, variables and datasource. TM1 has no transaction: on partial failure the steps that already succeeded are not rolled back, and the tool reports which step failed.",
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: UpsertProcessResultSchema,
   input: {
     processName: z.string(),
     prolog: z.string().optional(),
@@ -58,9 +56,9 @@ export const registerUpsertProcess = defineTool({
     preflight: z
       .boolean()
       .optional()
-      .default(true)
+      .default(false)
       .describe(
-        "Before writing, run the syntax check AND the reference check on the process as it will be after this call (omitted tabs, parameters and variables keep their installed values). Abort on either. Default true. false skips both.",
+        "Before writing, run TM1's native syntax check (tm1.CompileProcess) on the process as it will be after this call (omitted tabs, parameters and variables keep their installed values) and abort on syntax error. Default false.",
       ),
     autoCompile: z
       .boolean()
@@ -74,7 +72,7 @@ export const registerUpsertProcess = defineTool({
       .optional()
       .default(false)
       .describe(
-        "Write nothing. Run the syntax AND reference check on the process as it would be after this call (both reported, neither stops the other) and diff it against the installed version (credentials masked).",
+        "Write nothing. Run TM1's native syntax check on the process as it would be after this call and diff it against the installed version (credentials masked).",
       ),
   },
   handler: async (

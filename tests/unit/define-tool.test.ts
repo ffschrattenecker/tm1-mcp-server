@@ -1,10 +1,6 @@
-// defineTool() is the single-site replacement for the name-keyed metadata maps.
-// What matters here is what it DERIVES — the two things the maps needed spelled
-// out by hand, and which a lint gate used to police:
-//   - markdownCapable() from `format` in the input shape
-//   - asOutputSchema() routing so a passthrough schema keeps its catchall
-// Plus the wiring: a spec must reach the registration Proxy in place of a map
-// entry, including the readonly-mode filter.
+// defineTool() is the single-site tool definition: metadata (annotations,
+// gating, peer/connectionless wiring) lives next to the handler and reaches
+// the registration Proxy via specFor().
 import { describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -12,10 +8,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TM1Client } from "../../src/tm1-client.js";
-import { defineTool, specFor } from "../../src/tools/define-tool.js";
+import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY, DESTRUCTIVE } from "../../src/tools/annotations.js";
-import { strictVariants } from "../../src/tools/schemas/markdown-capable.js";
-import { FORMAT_SCHEMA } from "../../src/tools/format.js";
 import { withAnnotations } from "../../src/tools/with-annotations.js";
 import { ConnectionRegistry } from "../../src/connections.js";
 import { mockLogger, shapeOf } from "../helpers/client-harness.js";
@@ -24,65 +18,7 @@ const fakeClient = {} as TM1Client;
 const ok = () => ({ content: [{ type: "text" as const, text: "{}" }] });
 
 describe("defineTool", () => {
-  it("derives markdown capability from `format` in the input shape", () => {
-    defineTool({
-      name: "tm1_spec_markdown",
-      description: "fixture",
-      annotations: READ_ONLY,
-      output: z.object({ value: z.string() }),
-      input: { ...FORMAT_SCHEMA },
-      handler: ok,
-    });
-
-    const schema = specFor("tm1_spec_markdown")?.outputSchema;
-    const variants = strictVariants(schema);
-    expect(
-      variants,
-      "output was not widened by markdownCapable()",
-    ).toBeDefined();
-    // Widened: a markdown-only payload validates, and so does the full one.
-    expect(
-      (schema as z.ZodTypeAny).safeParse({ markdown: "| a |" }).success,
-    ).toBe(true);
-    // The strict JSON variant is kept for the per-response guard.
-    expect(variants?.json.safeParse({ value: "x" }).success).toBe(true);
-    expect(variants?.json.safeParse({}).success).toBe(false);
-  });
-
-  it("leaves the output schema strict when the tool offers no format param", () => {
-    defineTool({
-      name: "tm1_spec_json_only",
-      description: "fixture",
-      annotations: READ_ONLY,
-      output: z.object({ value: z.string() }),
-      input: { cubeName: z.string() },
-      handler: ok,
-    });
-
-    const schema = specFor("tm1_spec_json_only")?.outputSchema;
-    expect(strictVariants(schema as object)).toBeUndefined();
-    // Plain object → published as a raw shape, per SDK convention.
-    expect(z.object(schema as z.ZodRawShape).safeParse({}).success).toBe(false);
-  });
-
-  it("keeps a passthrough schema whole instead of dropping its catchall", () => {
-    defineTool({
-      name: "tm1_spec_passthrough",
-      description: "fixture",
-      annotations: READ_ONLY,
-      output: z.object({ success: z.boolean() }).passthrough(),
-      input: { cubeName: z.string() },
-      handler: ok,
-    });
-
-    const schema = specFor("tm1_spec_passthrough")
-      ?.outputSchema as z.ZodTypeAny;
-    // A raw shape would have lost `additionalProperties: true`, and this extra
-    // key would fail to parse.
-    expect(schema.safeParse({ success: true, extra: 1 }).success).toBe(true);
-  });
-
-  it("supplies annotations and outputSchema to the registration Proxy", () => {
+  it("supplies annotations and title to the registration Proxy", () => {
     const server = new McpServer({ name: "t", version: "0.0.0" });
     let config: Record<string, unknown> | undefined;
     server.registerTool = (...args: unknown[]) => {
@@ -94,14 +30,13 @@ describe("defineTool", () => {
       name: "tm1_spec_wired",
       description: "fixture",
       annotations: DESTRUCTIVE,
-      output: z.object({ success: z.boolean() }),
       input: { cubeName: z.string() },
       handler: ok,
     });
     register(withAnnotations(server, mockLogger, "readwrite"), fakeClient);
 
     expect(config?.annotations).toEqual(DESTRUCTIVE);
-    expect(config?.outputSchema).toBeDefined();
+    expect(config?.outputSchema).toBeUndefined();
     expect(config?.title).toBe("Spec Wired");
   });
 

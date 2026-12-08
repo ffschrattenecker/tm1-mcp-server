@@ -8,7 +8,6 @@ import {
 import { tm1NameEquals } from "../../lib/tm1-name.js";
 import { actionResponse } from "../format.js";
 import { IDEMPOTENT_WRITE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 
@@ -23,7 +22,6 @@ export const registerReorderCubeDimensions = defineTool({
     "Set dryRun=false with dimensionOrder to apply the reorder and report percentMemoryChange (and before/after }StatsByCube memory when available).",
   ],
   annotations: IDEMPOTENT_WRITE,
-  output: MutationResultSchema,
   input: {
     cubeName: z.string().min(1).describe("Name of the TM1 cube."),
     dimensionOrder: z

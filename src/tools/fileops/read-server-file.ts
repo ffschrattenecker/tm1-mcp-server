@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ServerFileReadResultSchema } from "../schemas/items.js";
 import { IDEMPOTENT_WRITE, withVersion } from "../annotations.js";
 import { jsonResult } from "../format.js";
 import { defineTool } from "../define-tool.js";
@@ -20,7 +19,6 @@ export const registerReadServerFile = defineTool({
   // changes no model object and deletes its own temp copy, like tm1_save_data.
   annotations: withVersion(IDEMPOTENT_WRITE, "v11"),
   version: 11,
-  output: ServerFileReadResultSchema,
   input: {
     path: z
       .string()

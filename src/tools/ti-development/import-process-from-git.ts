@@ -4,7 +4,6 @@ import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { resolveLocalPath } from "../local-file.js";
 import { parseProcessFromGit, toCodeBlob } from "../../lib/git-process.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { ImportProcessFromGitResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   deployModeError,
@@ -22,7 +21,6 @@ export const registerImportProcessFromGit = defineTool({
     "If the source datasource is ODBC, pass dataSourcePassword to re-inject the credential that export strips.",
   ],
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: ImportProcessFromGitResultSchema,
   input: {
     jsonContent: z
       .string()
@@ -58,9 +56,9 @@ export const registerImportProcessFromGit = defineTool({
     preflight: z
       .boolean()
       .optional()
-      .default(true)
+      .default(false)
       .describe(
-        "Run the syntax check (tm1_check_process_code) AND the reference check (tm1_validate_process_refs) on the exact payload before applying; abort on either. Default true. false skips both.",
+        "Run TM1's native syntax check (tm1.CompileProcess) on the payload before applying; abort on syntax error. Default false.",
       ),
   },
   handler: async (

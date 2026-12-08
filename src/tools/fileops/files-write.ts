@@ -4,7 +4,6 @@ import { z } from "zod";
 import { withToolHint } from "../error-format.js";
 import { actionResponse, jsonError } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { CONTAINER_SCHEMA } from "./container.js";
@@ -28,7 +27,6 @@ export const registerFilesWrite = defineTool({
     "The parent folder must already exist; container='applications' takes no document directly under its root.",
   ],
   annotations: DESTRUCTIVE,
-  output: MutationResultSchema,
   input: {
     op: z.enum(["upload", "delete", "create_folder"]),
     fileName: z

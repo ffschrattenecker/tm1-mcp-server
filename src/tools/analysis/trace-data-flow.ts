@@ -6,7 +6,6 @@ import {
   type DatasourceMembership,
 } from "../../lib/callgraph/datasourceMembership.js";
 import { membersFromAxis } from "../../lib/callgraph/mdxMembers.js";
-import { DataFlowResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -27,7 +26,6 @@ export const registerTraceDataFlow = defineTool({
     "With resolveComputed=true, computed native-view axis selectors are resolved to exact members (via 'view-native-computed'); otherwise they stay flagged in computedInProcesses.",
   ],
   annotations: READ_ONLY,
-  output: DataFlowResultSchema,
   input: {
     cubeName: z.string().describe("Cube to trace (case-insensitive)"),
     direction: z

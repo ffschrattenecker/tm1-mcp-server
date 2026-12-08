@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { ImportProFileResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   deployModeError,
@@ -17,7 +16,6 @@ export const registerImportProFile = defineTool({
   description:
     "Parse a TM1 .pro file (Tabs / Parameters / Variables / DataSource) and deploy the process in one call. Provide either filePath (absolute path on the MCP host) or content (the .pro file body as string). Modes: 'create' (fail if exists), 'update' (fail if missing), 'upsert' (default — create or update). Only a .pro exported by tm1_export_process_to_pro from v12 carries the ODBC password (in clear); pass dataSourcePassword for any other ODBC process.",
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: ImportProFileResultSchema,
   input: {
     ...PRO_SOURCE_SCHEMA,
     processName: z
@@ -34,9 +32,9 @@ export const registerImportProFile = defineTool({
     preflight: z
       .boolean()
       .optional()
-      .default(true)
+      .default(false)
       .describe(
-        "Run the syntax check (tm1_check_process_code) AND the reference check (tm1_validate_process_refs) on the exact payload before applying; abort on either. Default true. false skips both.",
+        "Run TM1's native syntax check (tm1.CompileProcess) on the payload before applying; abort on syntax error. Default false.",
       ),
     dataSourcePassword: z
       .string()

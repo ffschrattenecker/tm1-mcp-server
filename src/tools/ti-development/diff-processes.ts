@@ -12,7 +12,6 @@ import {
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
-import { DiffProcessesResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { tabCodeDiff } from "../../lib/line-diff.js";
@@ -167,7 +166,6 @@ export const registerDiffProcesses = defineTool({
   ],
   annotations: READ_ONLY,
   peer: true,
-  output: DiffProcessesResultSchema,
   input: {
     processA: z.string().describe("First process name (case-sensitive)"),
     processB: z

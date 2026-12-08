@@ -3,7 +3,7 @@
 // Exposes a small pinned set of top-level tools (including taskSupport tools so
 // clients can negotiate io.modelcontextprotocol/tasks) plus meta-tools:
 //   - tm1_search_tools    (field-weighted BM25F + 70% relative score cutoff)
-//   - tm1_describe_tool   (returns full inputSchema / optional outputSchema)
+//   - tm1_describe_tool   (returns full description, annotations, inputSchema)
 //   - tm1_call_read_tool  (readOnlyHint=true  — dispatches READ_ONLY tools)
 //   - tm1_call_write_tool (destructiveHint=true — dispatches mutating tools;
 //                          omitted completely when no write tools are registered)
@@ -16,10 +16,7 @@ import type {
   Tool,
   ToolAnnotations,
 } from "@modelcontextprotocol/server";
-import {
-  slimJsonSchema,
-  withSlimJsonSchema,
-} from "../../lib/slim-json-schema.js";
+import { withSlimJsonSchema } from "../../lib/slim-json-schema.js";
 import {
   runWithTraceContext,
   type TraceContext,
@@ -57,7 +54,6 @@ export interface BaseCompiledTool {
 export interface CompiledMetaTool {
   toolDef: Tool;
   strictInput: ZodTypeAny;
-  outputSchemaJson?: Record<string, unknown>;
   invoke: (
     args: Record<string, unknown>,
     ctx: ServerContext,
@@ -107,60 +103,12 @@ const SEARCH_INPUT_SHAPE: ZodRawShape = {
     ),
 };
 
-const SEARCH_OUTPUT_SCHEMA = z.object({
-  query: z.string().optional(),
-  mode: z.enum(["search", "browse", "overview"]),
-  totalIndexed: z.number().int(),
-  returned: z.number().int(),
-  matches: z.array(
-    z.object({
-      name: z.string(),
-      title: z.string(),
-      toolset: z.string(),
-      summary: z.string(),
-      readOnly: z.boolean(),
-      destructive: z.boolean(),
-      pinned: z.boolean(),
-      callVia: z.enum(["direct", "tm1_call_read_tool", "tm1_call_write_tool"]),
-      score: z.number().optional(),
-      requiresVersion: z.string().optional(),
-    }),
-  ),
-  availableToolsets: z
-    .array(
-      z.object({
-        toolset: z.string(),
-        count: z.number().int(),
-      }),
-    )
-    .optional(),
-  hint: z.string().optional(),
-});
-
 const DESCRIBE_INPUT_SHAPE: ZodRawShape = {
   toolName: z
     .string()
     .min(1)
     .describe("Exact TM1 tool name (e.g. 'tm1_get_cube_rules')."),
-  includeOutputSchema: z
-    .boolean()
-    .optional()
-    .default(false)
-    .describe("Include the tool's outputSchema JSON when true."),
 };
-
-const DESCRIBE_OUTPUT_SCHEMA = z.object({
-  name: z.string(),
-  title: z.string(),
-  toolset: z.string(),
-  description: z.string(),
-  annotations: z.record(z.string(), z.unknown()),
-  pinned: z.boolean(),
-  callVia: z.enum(["direct", "tm1_call_read_tool", "tm1_call_write_tool"]),
-  taskSupport: z.enum(["optional", "required"]).optional(),
-  inputSchema: z.record(z.string(), z.unknown()),
-  outputSchema: z.record(z.string(), z.unknown()).optional(),
-});
 
 const CALL_TOOL_INPUT_SHAPE: ZodRawShape = {
   toolName: z
@@ -173,15 +121,6 @@ const CALL_TOOL_INPUT_SHAPE: ZodRawShape = {
     .default({})
     .describe("Tool arguments matching tm1_describe_tool inputSchema."),
 };
-
-function buildOutputSchemaJson(schema: ZodTypeAny): Record<string, unknown> {
-  const slim = withSlimJsonSchema(schema);
-  return slimJsonSchema(
-    slim["~standard"].jsonSchema.output({
-      target: "draft-2020-12",
-    }),
-  ) as Record<string, unknown>;
-}
 
 function buildInputSchemaJson(strictInput: ZodTypeAny): Tool["inputSchema"] {
   const slim = withSlimJsonSchema(strictInput);
@@ -267,7 +206,6 @@ export function buildSearchSurfaceProjection(opts: {
   // 1. tm1_search_tools
   {
     const strictInput = strictInputSchema(SEARCH_INPUT_SHAPE);
-    const outputSchemaJson = buildOutputSchemaJson(SEARCH_OUTPUT_SCHEMA);
     const toolDef: Tool = {
       name: "tm1_search_tools",
       title: "Search Tools",
@@ -275,13 +213,11 @@ export function buildSearchSurfaceProjection(opts: {
         "Search all enabled TM1 tools by task, TM1 term, toolset, or read/write access. Returns top matches with callVia routing.",
       inputSchema: buildInputSchemaJson(strictInput),
       annotations: SEARCH_META_ANNOTATIONS,
-      outputSchema: outputSchemaJson,
     };
 
     metaTools.set("tm1_search_tools", {
       toolDef,
       strictInput,
-      outputSchemaJson,
       invoke: (args, _ctx, lowLevel) => {
         const query =
           typeof args.query === "string" ? args.query.trim() : undefined;
@@ -340,7 +276,6 @@ export function buildSearchSurfaceProjection(opts: {
           content: [{ type: "text", text: JSON.stringify(payload) }],
         };
         const processed = postProcessToolResult("tm1_search_tools", rawResult, {
-          outputSchema: SEARCH_OUTPUT_SCHEMA,
           responseMode: opts.responseMode,
           maxResponseChars: opts.maxResponseChars,
           sizeHint: "Narrow with toolset, access, or a smaller limit.",
@@ -349,7 +284,7 @@ export function buildSearchSurfaceProjection(opts: {
         return Promise.resolve(
           lowLevel.projectCallToolResult(
             processed as CallToolResult,
-            outputSchemaJson,
+            undefined,
           ),
         );
       },
@@ -359,7 +294,6 @@ export function buildSearchSurfaceProjection(opts: {
   // 2. tm1_describe_tool
   {
     const strictInput = strictInputSchema(DESCRIBE_INPUT_SHAPE);
-    const outputSchemaJson = buildOutputSchemaJson(DESCRIBE_OUTPUT_SCHEMA);
     const toolDef: Tool = {
       name: "tm1_describe_tool",
       title: "Describe Tool",
@@ -367,16 +301,13 @@ export function buildSearchSurfaceProjection(opts: {
         "Inspect a TM1 tool's full description, annotations, callVia routing, and JSON inputSchema before calling it.",
       inputSchema: buildInputSchemaJson(strictInput),
       annotations: SEARCH_META_ANNOTATIONS,
-      outputSchema: outputSchemaJson,
     };
 
     metaTools.set("tm1_describe_tool", {
       toolDef,
       strictInput,
-      outputSchemaJson,
       invoke: (args, _ctx, lowLevel) => {
         const toolName = String(args.toolName);
-        const includeOutputSchema = args.includeOutputSchema === true;
         const entry = opts.toolsByName.get(toolName);
         if (!entry) {
           const suggestions = index
@@ -412,9 +343,6 @@ export function buildSearchSurfaceProjection(opts: {
             ? { taskSupport: prepared.taskSupport }
             : {}),
           inputSchema: baseDef.inputSchema,
-          ...(includeOutputSchema && prepared.outputSchemaJson !== undefined
-            ? { outputSchema: prepared.outputSchemaJson }
-            : {}),
         };
 
         const rawResult: McpToolResult = {
@@ -424,17 +352,16 @@ export function buildSearchSurfaceProjection(opts: {
           "tm1_describe_tool",
           rawResult,
           {
-            outputSchema: DESCRIBE_OUTPUT_SCHEMA,
             responseMode: opts.responseMode,
             maxResponseChars: opts.maxResponseChars,
-            sizeHint: "Omit includeOutputSchema to keep the response compact.",
+            sizeHint: "Raise TM1_MAX_RESPONSE_CHARS if needed.",
             logger: opts.logger,
           },
         );
         return Promise.resolve(
           lowLevel.projectCallToolResult(
             processed as CallToolResult,
-            outputSchemaJson,
+            undefined,
           ),
         );
       },
@@ -519,10 +446,7 @@ export function buildSearchSurfaceProjection(opts: {
         const result = (await runWithTraceContext(trace, () =>
           entry.prepared.wrappedCb(validatedArgs, ctx),
         )) as CallToolResult;
-        return lowLevel.projectCallToolResult(
-          result,
-          entry.prepared.outputSchemaJson,
-        );
+        return lowLevel.projectCallToolResult(result, undefined);
       },
     };
   };

@@ -16,7 +16,6 @@ import {
 } from "./diff-processes.js";
 import { TI_TABS } from "../../schemas/processes.js";
 import { loadProSource, PRO_SOURCE_SCHEMA } from "./pro-source.js";
-import { DiffProcessResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -35,7 +34,6 @@ export const registerDiffProcessWithFile = defineTool({
   description:
     "Compare an installed TI process on the server against a local .pro file. Returns per-tab identical flags, line counts and unified diff hunks, parameter diff (added/removed/changed), variable diff, and datasource diff. Use before tm1_import_pro_file to preview what will change.",
   annotations: READ_ONLY,
-  output: DiffProcessResultSchema,
   input: {
     ...PRO_SOURCE_SCHEMA,
     processName: z

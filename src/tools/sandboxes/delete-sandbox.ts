@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   requireManagedSandbox,
@@ -17,7 +16,6 @@ export const registerDeleteSandbox = defineTool({
   annotations: DESTRUCTIVE,
   unavailable: sandboxingOff,
   sandboxScoped: true,
-  output: MutationResultSchema,
   input: {
     sandboxName: z.string().describe("Sandbox to delete"),
   },

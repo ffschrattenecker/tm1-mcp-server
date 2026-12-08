@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { tabCodeDiff } from "../../lib/line-diff.js";
 import { tm1NameEquals, withoutSandboxes } from "../../lib/tm1-name.js";
-import { DiffCubeRulesResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -15,7 +14,6 @@ export const registerDiffCubeRules = defineTool({
   ],
   annotations: READ_ONLY,
   peer: true,
-  output: DiffCubeRulesResultSchema,
   input: {
     cube: z.string().describe("Cube name (case-sensitive)."),
     cubeB: z

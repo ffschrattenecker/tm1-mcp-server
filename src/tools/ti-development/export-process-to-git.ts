@@ -16,7 +16,6 @@ import {
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
-import { ExportProcessToGitResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -66,7 +65,6 @@ export const registerExportProcessToGit = defineTool({
     "Security: the ODBC datasource password is stripped unless includeDataSourcePassword is set (which also requires writeToDir); credentialsOmitted=true flags when one was stripped.",
   ],
   annotations: READ_ONLY,
-  output: ExportProcessToGitResultSchema,
   input: {
     processName: z.string().describe("Name of the TI process to export"),
     writeToDir: z

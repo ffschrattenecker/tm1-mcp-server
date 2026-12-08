@@ -1,6 +1,5 @@
 import { FORMAT_SCHEMA, payloadResponse, renderKV } from "../format.js";
 import { READ_ONLY } from "../annotations.js";
-import { ServerStateResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 // Pull a nested key path from the raw merged configuration.
@@ -44,7 +43,6 @@ export const registerGetServerState = defineTool({
     "All fetches run in parallel; per-bucket failures are reported as count: null with an error message instead of failing the whole call.",
   ],
   annotations: READ_ONLY,
-  output: ServerStateResultSchema,
   input: { ...FORMAT_SCHEMA },
   handler: async ({ format }, tm1Client) => {
     const [infoRes, cubesRes, dimsRes, procsRes, choresRes, clientsRes] =

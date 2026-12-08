@@ -19,7 +19,6 @@ import {
   lintProcess,
   type Finding,
 } from "../../lib/complexity/antipatterns.js";
-import { AuditComplexityResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -46,7 +45,6 @@ export const registerAuditComplexity = defineTool({
     "and cross-process naming consistency (variant clusters, type conflicts, prefix adherence p/v/n/s, cohorts). " +
     "Cube rules: LOC, rule/feeder counts, DB() coupling, skipcheck/feedstrings flags.",
   annotations: READ_ONLY,
-  output: AuditComplexityResultSchema,
   input: {
     scope: z
       .array(z.enum(SCOPE_VALUES))

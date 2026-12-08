@@ -13,14 +13,28 @@ import {
   renderTable,
 } from "../format.js";
 import { READ_ONLY } from "../annotations.js";
-import { QueryLogsResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 
 const DEFAULT_TX_LOOKBACK_MINUTES = 60;
 const DEFAULT_MSG_LOOKBACK_MINUTES = 1440;
 
-type QueryLogsPayload = z.infer<typeof QueryLogsResultSchema>;
+interface QueryLogsPayload {
+  logType: "transaction" | "message";
+  version: 11 | 12;
+  since: string;
+  until?: string;
+  total: number | null;
+  count: number;
+  offset: number;
+  has_more: boolean;
+  next_offset: number | null;
+  items: (TransactionLogEntry | MessageLogEntry)[];
+  unavailable?: {
+    reason: string;
+    message: string;
+  };
+}
 
 function renderLogsMarkdown(p: QueryLogsPayload): string {
   const title =
@@ -59,7 +73,6 @@ export const registerQueryLogs = defineTool({
     "Always bounds queries with a TimeStamp window to prevent full log scans. On v12 (where log entity sets are deprecated/empty), returns an explicit `unavailable` notice.",
   ],
   annotations: READ_ONLY,
-  output: QueryLogsResultSchema,
   input: {
     logType: z
       .enum(["transaction", "message"])

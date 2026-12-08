@@ -7,7 +7,6 @@ import {
   tailLines,
   tsFromFilename,
 } from "./error-log-helpers.js";
-import { DiagnoseProcessErrorResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -23,7 +22,6 @@ export const registerDiagnoseProcessError = defineTool({
     "Returns logs newest-first.",
   ],
   annotations: READ_ONLY,
-  output: DiagnoseProcessErrorResultSchema,
   input: {
     processName: z
       .string()

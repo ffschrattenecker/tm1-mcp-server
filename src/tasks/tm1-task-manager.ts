@@ -189,9 +189,7 @@ export class Tm1TaskManager {
     toolName: string,
     raw: McpToolResult,
   ): McpToolResult {
-    const spec = specFor(toolName);
     const processed = postProcessToolResult(toolName, raw, {
-      outputSchema: spec?.outputSchema,
       responseMode: this.settings.responseMode,
       maxResponseChars: this.settings.maxResponseChars,
       sizeHint: narrowingHint(new Set()),

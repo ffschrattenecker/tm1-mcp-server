@@ -7,10 +7,6 @@ import { promises as fs } from "node:fs";
 import { z } from "zod";
 import type { TM1Client } from "../../tm1-client.js";
 import { applyRulesPatch, type RulesEdit } from "../../lib/rules-patch.js";
-import {
-  checkDbReferences,
-  type DbCheckLookups,
-} from "../../lib/rules-db-check.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { resolveLocalPath } from "../local-file.js";
 
@@ -69,22 +65,12 @@ export async function resolveRulesText(
 }
 
 /**
- * tm1.CheckRules plus the DB() checks; empty = clean. Shared so
- * tm1_check_cube_rule reports what tm1_set_cube_rules refuses. `lookups` lets
- * a whole-model check cache lookups.
+ * Native TM1 tm1.CheckRules syntax check; empty = clean.
  */
 export async function checkRulesText(
   tm1Client: TM1Client,
   cubeName: string,
   text: string,
-  lookups: DbCheckLookups = tm1Client,
 ): Promise<Array<{ lineNumber?: number; message: string }>> {
-  const [syntax, db] = await Promise.all([
-    tm1Client.cubes.checkRule(cubeName, text),
-    checkDbReferences(lookups, text),
-  ]);
-  return [
-    ...syntax,
-    ...db.map((c) => ({ lineNumber: c.lineNumber, message: c.message })),
-  ];
+  return tm1Client.cubes.checkRule(cubeName, text);
 }

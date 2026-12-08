@@ -45,12 +45,6 @@ runs them against a reachable server: the TM1 servers sit on a private network
 that GitHub-hosted runners cannot reach. CI therefore proves the code is
 self-consistent, not that TM1 still answers the way it did.
 
-The recorded-fixture contract suite closes part of that gap without a server.
-A live run can record the structure of real responses, which is then committed
-and checked by the normal unit suite. See
-[tests/fixtures/README.md](../fixtures/README.md) for the flow
-(`npm run contracts:record`, `npm run contracts:verify`).
-
 ## Safety
 
 Everything created is prefixed `ZZ_MCP_LIVE_<DOMAIN>` (`SANDBOX` in
@@ -62,11 +56,7 @@ Everything created is prefixed `ZZ_MCP_LIVE_<DOMAIN>` (`SANDBOX` in
 Helpers and infrastructure:
 
 - `harness.ts` — connect, capture tool handlers, `call`/`ok`, REST fixtures, `sweepSandbox`
-- `global-setup.ts` — vitest globalSetup; teardown sweeps leftovers and merges recorded contracts
-- `contract-mode.ts` — `RECORD_CONTRACTS` flag and spool paths, shared by setup and recorder
-- `contract-recorder.ts` — records wire responses while the suite runs
-- `service-recorder.ts` — records service-method return shapes
-- `merge-contracts.ts` — folds the recorder spools into `tests/fixtures/*.json`
+- `global-setup.ts` — vitest globalSetup; teardown sweeps leftovers
 
 Suites:
 

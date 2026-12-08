@@ -6,7 +6,6 @@ import { compileUserRegex } from "../../lib/safe-regex.js";
 import { parseProFile } from "../../lib/pro-parser.js";
 import { resolveLocalPath } from "../local-file.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { InstallProBundleResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   deployModeError,
@@ -23,8 +22,6 @@ interface FileResult {
   status: "created" | "updated" | "skipped" | "preflight_failed" | "error";
   error?: string;
   preflightErrors?: PreflightFailure["errors"];
-  /** Unresolved cube/dimension references found by the preflight. */
-  preflightIssues?: PreflightFailure["issues"];
 }
 
 export const registerInstallProBundle = defineTool({
@@ -32,7 +29,6 @@ export const registerInstallProBundle = defineTool({
   description:
     "Install all .pro files from a directory in one call. Iterates the directory (non-recursive by default), applies tm1_import_pro_file logic per file, and reports per-file outcome. Stops on first failure unless continueOnError=true.",
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: InstallProBundleResultSchema,
   input: {
     directory: z
       .string()
@@ -56,9 +52,9 @@ export const registerInstallProBundle = defineTool({
     preflight: z
       .boolean()
       .optional()
-      .default(true)
+      .default(false)
       .describe(
-        "Per file: the syntax check AND the reference check on the exact payload; a failure marks the file preflight_failed. Default true. false skips both.",
+        "Per file: run TM1's native syntax check (tm1.CompileProcess) on the payload; a failure marks the file preflight_failed. Default false.",
       ),
     continueOnError: z
       .boolean()
@@ -185,7 +181,6 @@ export const registerInstallProBundle = defineTool({
               status: "preflight_failed",
               error: failure.message,
               ...(failure.errors ? { preflightErrors: failure.errors } : {}),
-              ...(failure.issues ? { preflightIssues: failure.issues } : {}),
             });
             if (!continueOnError) stopped = true;
             continue;

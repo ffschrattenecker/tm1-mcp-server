@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { withToolHint } from "../error-format.js";
-import { CheckFeedersResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
@@ -15,7 +14,6 @@ export const registerCheckFeeders = defineTool({
     "Related: tm1_trace_feeders (statements involved), tm1_trace_cell_calculation (why has this cell value X).",
   ],
   annotations: READ_ONLY,
-  output: CheckFeedersResultSchema,
   input: {
     cubeName: z.string().describe("Name of the TM1 cube"),
     elements: z.array(z.string()).describe(COORD_ELEMENTS_DESCRIPTION),

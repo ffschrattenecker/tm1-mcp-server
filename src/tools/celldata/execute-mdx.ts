@@ -5,7 +5,6 @@ import { PAGINATION_SCHEMA, UNBOUNDED_MAX_ITEMS } from "../pagination.js";
 import { FORMAT_SCHEMA, mdEscape, payloadResponse } from "../format.js";
 import { withToolHint } from "../error-format.js";
 import { clipAxesToWindow } from "../../tm1-client/services/cellset-transform.js";
-import { MdxResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
@@ -125,7 +124,6 @@ export const registerExecuteMdx = defineTool({
     "Related: tm1_sample_cells for a cheap sparsity probe; save a query as a view with tm1_rest_write POST Cubes('C')/Views (MDXView).",
   ],
   annotations: READ_ONLY,
-  output: MdxResultSchema,
   input: {
     mdx: z.string().describe("The MDX query string to execute"),
     ...PAGINATION_SCHEMA,

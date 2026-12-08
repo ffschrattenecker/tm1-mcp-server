@@ -6,7 +6,6 @@ import {
   ProcessParameterSchema,
   ProcessVariableSchema,
 } from "../../schemas/processes.js";
-import { CompileErrorSchema, LintResultSchema } from "../schemas/items.js";
 import { lintCode } from "./preflight.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
@@ -22,15 +21,6 @@ export const registerCheckProcessCode = defineTool({
     "lint lists code that compiles but runs wrong (function in the wrong tab, unreachable code, datasource set after the Prolog, literal secrets) plus a clearer cause for a trailing # comment. It is advisory and never changes ok; fix error findings, report the rest.",
   ],
   annotations: READ_ONLY,
-  output: {
-    ok: z.boolean(),
-    processName: z.string(),
-    errorCount: z.number().int(),
-    errors: z.array(CompileErrorSchema),
-    tabsChecked: z.array(z.string()),
-    partial: z.boolean(),
-    lint: LintResultSchema,
-  },
   input: {
     processName: z
       .string()

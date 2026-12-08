@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
@@ -9,7 +8,6 @@ import {
   stubbedClient,
 } from "../helpers/client-harness.js";
 import { registerExecuteMdxSet } from "../../src/tools/celldata/execute-mdx-set.js";
-import { MdxSetResultSchema } from "../../src/tools/schemas/items.js";
 
 describe("request shape: CellService.executeMdxSet()", () => {
   let fetchSpy: FnSpy;
@@ -17,7 +15,7 @@ describe("request shape: CellService.executeMdxSet()", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
     client = stubbedClient(makeTestConfig({ requestTimeoutMs: 5000 }));
   });
 
@@ -122,7 +120,7 @@ describe("request shape: CellService.executeMdxSet()", () => {
 });
 
 describe("tm1_execute_mdx_set tool", () => {
-  it("paginates multi-member crossjoin tuples and passes outputSchema", async () => {
+  it("paginates multi-member crossjoin tuples", async () => {
     const client = {
       cells: {
         executeMdxSet: vi.fn().mockResolvedValue({
@@ -155,7 +153,6 @@ describe("tm1_execute_mdx_set tool", () => {
     })) as { content: Array<{ text: string }> };
 
     const payload = JSON.parse(res.content[0].text);
-    expect(() => MdxSetResultSchema.parse(payload)).not.toThrow();
     expect(payload).toMatchObject({
       total: 4,
       count: 2,

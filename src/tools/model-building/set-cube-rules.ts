@@ -1,11 +1,9 @@
 import { z } from "zod";
 import { invalidateCallgraphCache } from "../../lib/callgraph/tm1-adapter.js";
-import { normalizeText } from "../../lib/line-diff.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { actionResponse } from "../format.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   RULES_SOURCE_SCHEMA,
@@ -19,11 +17,9 @@ export const registerSetCubeRules = defineTool({
     "Create or replace the rules for a TM1 cube.",
     "SKIPCHECK belongs at the top, before all feeder definitions: feeders take effect only under SKIPCHECK.",
     "Pass exactly one source: rules (the full text — replaces everything), edits (find/replace patch against the current text; each find must match exactly once, else nothing is written), or filePath (full text from a host file).",
-    "The full resulting text is checked before anything is written, as tm1_check_cube_rule does: TM1 itself stores broken rules without an error, and they then silently compute nothing. Any error aborts the call with VALIDATION_ERROR, the errors with their line numbers in details, and nothing is written; preflight:false skips the check.",
-    "The stored text is read back after writing (verified.textMatches), so no separate tm1_get_cube_rules is needed; the callgraph cache is dropped automatically.",
+    "By default, TM1's native tm1.CheckRules runs before writing and aborts with VALIDATION_ERROR on syntax errors (TM1 silently stores broken rules without an error); pass preflight:false to skip it. The callgraph cache is dropped automatically.",
   ],
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: MutationResultSchema,
   input: {
     cubeName: z.string().describe("Cube name (case-sensitive)"),
     ...RULES_SOURCE_SCHEMA,
@@ -32,7 +28,7 @@ export const registerSetCubeRules = defineTool({
       .optional()
       .default(true)
       .describe(
-        "Before writing, run tm1_check_cube_rule's checks on the full text as it will be installed and abort on any error. Default true.",
+        "Before writing, run TM1's native tm1.CheckRules on the full text as it will be installed and abort on any error. Default true.",
       ),
   },
   handler: async (
@@ -44,10 +40,6 @@ export const registerSetCubeRules = defineTool({
       edits,
       filePath,
     });
-    // TM1 11.8 stores rule text with syntax errors without complaint (verified
-    // live: `['X'] = N: ['A'] * 2 +;` saved and read back). The cube then
-    // computes nothing for those cells until someone notices. CheckRules is
-    // the only gate, so it runs here rather than being left to the caller.
     if (preflight) {
       const errors = await checkRulesText(tm1Client, cubeName, text);
       if (errors.length > 0) {
@@ -60,7 +52,7 @@ export const registerSetCubeRules = defineTool({
                 `line ${e.lineNumber ?? "?"}: ${e.message.trim().replace(/\.$/, "")}`,
             )
             .join("; ")}. Nothing was written.`,
-          hint: "Fix the reported lines and retry (line numbers are in the full resulting text, after edits are applied). preflight:false writes the text anyway; TM1 stores it, but the broken statements compute nothing.",
+          hint: "Fix the reported lines and retry (line numbers are in the full resulting text, after edits are applied), or pass preflight:false to write anyway.",
           details: JSON.stringify({ stage: "preflight", errors }),
         });
       }
@@ -69,17 +61,6 @@ export const registerSetCubeRules = defineTool({
       tm1Client.cubes.updateRules(cubeName, text),
       `Inspect details for the offending line.`,
     );
-    // Read back what TM1 stored, compared with line endings normalized. The
-    // write has landed by now, so a failed read-back is reported, not thrown.
-    let verified: { textMatches: boolean } | { readBackError: string };
-    try {
-      const stored = (await tm1Client.cubes.getRules(cubeName)).rulesText;
-      verified = {
-        textMatches: normalizeText(stored) === normalizeText(text),
-      };
-    } catch (e) {
-      verified = { readBackError: (e as Error).message };
-    }
     const lineCount = text.split("\n").length;
     // Rule changes shift call edges (DB(), feeders) — drop callgraph TTL early.
     const { cleared: callgraphEntriesCleared } = invalidateCallgraphCache(
@@ -92,7 +73,6 @@ export const registerSetCubeRules = defineTool({
       lineCount,
       ...(edits !== undefined ? { editsApplied: edits.length } : {}),
       callgraphEntriesCleared,
-      verified,
     });
   },
 });

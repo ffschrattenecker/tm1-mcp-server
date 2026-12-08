@@ -9,7 +9,6 @@ import {
 import { FORMAT_SCHEMA, wrappedPageResponse, columnsOf } from "../format.js";
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
 import { READ_ONLY } from "../annotations.js";
-import { SearchCodeResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 const COMMENT_RE = /^\s*(?:#|\/\/)/;
@@ -31,7 +30,6 @@ export const registerSearchCode = defineTool({
     "Set groupBy='process' (or 'tab') for a sorted count aggregation instead of individual match lines.",
   ],
   annotations: READ_ONLY,
-  output: SearchCodeResultSchema,
   input: {
     pattern: z
       .string()

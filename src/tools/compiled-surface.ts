@@ -112,9 +112,6 @@ function compileSurface(
         ...(prepared.taskSupport !== undefined
           ? { execution: { taskSupport: prepared.taskSupport } }
           : {}),
-        ...(prepared.outputSchemaJson !== undefined
-          ? { outputSchema: prepared.outputSchemaJson }
-          : {}),
       };
       toolsByName.set(name, { prepared, toolDef, toolset: currentToolset });
       listedTools.push(toolDef);
@@ -284,17 +281,14 @@ export function attachCompiledSurface(
         }
         return lowLevel.projectCallToolResult(
           taskOrResult as CallToolResult,
-          entry.prepared.outputSchemaJson,
+          undefined,
         );
       }
 
       const result = (await runWithTraceContext(trace, () =>
         entry.prepared.wrappedCb(args, ctx),
       )) as CallToolResult;
-      return lowLevel.projectCallToolResult(
-        result,
-        entry.prepared.outputSchemaJson,
-      );
+      return lowLevel.projectCallToolResult(result, undefined);
     },
   );
 

@@ -3,7 +3,6 @@ import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { jsonResult } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { ProcessResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { startHeartbeat } from "../heartbeat.js";
@@ -84,7 +83,6 @@ export const registerExecuteProcess = defineTool({
   ],
   annotations: DESTRUCTIVE,
   taskSupport: "optional",
-  output: ProcessResultSchema,
   input: {
     processName: z.string().describe("Name of the TI process to execute"),
     parameters: z

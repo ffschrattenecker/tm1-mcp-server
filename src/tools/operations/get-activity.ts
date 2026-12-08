@@ -7,7 +7,6 @@ import {
   renderTable,
 } from "../format.js";
 import { READ_ONLY } from "../annotations.js";
-import { ActivitySnapshotResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 
@@ -42,7 +41,6 @@ export const registerGetActivity = defineTool({
     "Use to diagnose slow queries, locks, or hung TI processes.",
   ],
   annotations: READ_ONLY,
-  output: ActivitySnapshotResultSchema,
   input: {
     includeIdle: z
       .boolean()

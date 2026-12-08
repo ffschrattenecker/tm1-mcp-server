@@ -184,7 +184,7 @@ describe("tools/list advertises slimmed schemas", () => {
     return listing;
   }
 
-  it("strips sentinels and $schema from both input and output schemas", async () => {
+  it("strips sentinels and $schema from input schemas", async () => {
     const server = new McpServer({ name: "test", version: "0.0.0" });
     const wrapped = withAnnotations(server, mockLogger, "readwrite");
     wrapped.registerTool(
@@ -196,7 +196,7 @@ describe("tools/list advertises slimmed schemas", () => {
     const listing = await listTools(server);
     const tool = listing.tools.find((t) => t.name === TOOL);
     expect(tool).toBeDefined();
-    expect(tool?.outputSchema).toBeDefined();
+    expect(tool?.outputSchema).toBeUndefined();
 
     const wire = JSON.stringify(tool);
     expect(wire).not.toContain(String(SAFE_INT_MAX));
@@ -212,10 +212,6 @@ describe("tools/list advertises slimmed schemas", () => {
     expect(props.offset?.minimum).toBe(0);
     expect(props.limit?.description).toBe("Max rows");
     expect(tool?.inputSchema.type).toBe("object");
-    // outputSchema is the strict one — additionalProperties must survive.
-    expect(
-      (tool?.outputSchema as Record<string, unknown>).additionalProperties,
-    ).toBe(false);
   });
 
   it("slims the list the real buildMcpServer path serves (memoized per revision)", async () => {

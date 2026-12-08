@@ -1,10 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { contractCheckedClient } from "../helpers/service-contract.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { registerAllTools } from "../../src/tools/index.js";
-// Every tool declares its annotation and output schema in its defineTool()
-// spec; the import above has run them all.
+// Every tool declares its annotation in its defineTool() spec; the import
+// above has run them all.
 import { allSpecs } from "../../src/tools/define-tool.js";
 import {
   withAnnotations,
@@ -15,11 +14,6 @@ import { mockLogger } from "../helpers/client-harness.js";
 const TOOL_META = allSpecs();
 const ANNOTATIONS = new Map(
   [...TOOL_META].map(([name, meta]) => [name, meta.annotations]),
-);
-const OUTPUT_SCHEMAS = new Map(
-  [...TOOL_META].flatMap(([name, meta]) =>
-    meta.outputSchema === undefined ? [] : [[name, meta.outputSchema]],
-  ),
 );
 
 function makeServer(): McpServer {
@@ -42,10 +36,7 @@ function collectRegisteredNames(
       >;
     };
     const wrapped = withAnnotations(server, mockLogger, mode);
-    registerAllTools(
-      wrapped,
-      contractCheckedClient({ version } as unknown as TM1Client),
-    );
+    registerAllTools(wrapped, { version } as unknown as TM1Client);
   }
   return names;
 }
@@ -55,13 +46,6 @@ describe("#9 map reconciliation", () => {
     const registered = collectRegisteredNames("readwrite");
     const annotated = new Set([...ANNOTATIONS.keys()]);
     expect([...registered].sort()).toEqual([...annotated].sort());
-  });
-
-  it("declared output schemas ⊆ registered tools (every schema'd tool is registered)", () => {
-    const registered = collectRegisteredNames("readwrite");
-    const schemaKeys = [...OUTPUT_SCHEMAS.keys()];
-    const missing = schemaKeys.filter((k) => !registered.has(k));
-    expect(missing).toEqual([]);
   });
 });
 
@@ -108,7 +92,7 @@ describe("L8 auto-derived tool titles", () => {
   });
 });
 
-describe("L9 output-schema drift guard", () => {
+describe("structuredContent projection", () => {
   const mkResult = (payload: unknown) => ({
     content: [{ type: "text", text: JSON.stringify(payload) }],
   });
@@ -129,7 +113,6 @@ describe("L9 output-schema drift guard", () => {
       return {} as ReturnType<typeof server.registerTool>;
     };
     const wrapped = withAnnotations(server, mockLogger, "readwrite");
-    // Real tool name so its declared annotation + outputSchema resolve.
     (wrapped.registerTool as (...a: unknown[]) => unknown)(
       name,
       { description: "fake", inputSchema: {} },
@@ -139,24 +122,7 @@ describe("L9 output-schema drift guard", () => {
     return captured;
   }
 
-  it("schema-violating payload → isError envelope with drift message, no structuredContent", async () => {
-    const { cb } = registerFake("tm1_list_processes_grouped", () =>
-      mkResult({ totally: "wrong shape" }),
-    );
-    const result = (await cb()) as {
-      isError?: boolean;
-      structuredContent?: unknown;
-      content: Array<{ type: string; text: string }>;
-    };
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toBeUndefined();
-    const payload = JSON.parse(result.content[0].text) as { message: string };
-    expect(payload.message).toContain(
-      "output schema drift in tm1_list_processes_grouped",
-    );
-  });
-
-  it("schema-conforming payload → structuredContent attached, no isError", async () => {
+  it("JSON payload → structuredContent attached, no isError", async () => {
     const good = {
       totalProcesses: 2,
       groupCount: 1,
@@ -176,16 +142,6 @@ describe("L9 output-schema drift guard", () => {
 });
 
 describe("spec completeness", () => {
-  // The deleted map-coverage gates asserted that no schema entry outlived its
-  // tool and vice versa. With the metadata inside the spec, the only half of
-  // that which can still go wrong is a tool shipping WITHOUT an output schema —
-  // `output` is the one optional field. Every tool is expected to declare one.
-  it("every registered tool declares an output schema", () => {
-    const registered = collectRegisteredNames("readwrite");
-    const missing = [...registered].filter((name) => !OUTPUT_SCHEMAS.has(name));
-    expect(missing).toEqual([]);
-  });
-
   it("no spec exists for a tool that is never registered", () => {
     const registered = collectRegisteredNames("readwrite");
     const orphans = [...ANNOTATIONS.keys()].filter((n) => !registered.has(n));

@@ -5,7 +5,7 @@ import {
   type ToolAnnotations,
 } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape, type ZodTypeAny } from "zod";
-import { slimJsonSchema, withSlimJsonSchema } from "../lib/slim-json-schema.js";
+import { withSlimJsonSchema } from "../lib/slim-json-schema.js";
 import {
   extractTraceContext,
   runWithTraceContext,
@@ -15,7 +15,6 @@ import { extraHttpHeaders, extraMeta } from "./context.js";
 import { specFor, type ResolvedSpec } from "./define-tool.js";
 import { DEFAULT_MAX_RESPONSE_CHARS } from "../config.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
-import { isZodSchema, strictVariants } from "./schemas/markdown-capable.js";
 import {
   formatTm1ErrorResult,
   normalizeErrorResult,
@@ -41,12 +40,6 @@ export function deriveTitle(toolName: string): string {
     .join(" ");
 }
 
-// An output schema is either a raw shape or a full Zod schema
-// (passthrough/catchall). Normalize to a parseable schema.
-function asZodSchema(entry: ZodRawShape | ZodTypeAny): ZodTypeAny {
-  return isZodSchema(entry) ? entry : z.object(entry);
-}
-
 // The SDK wraps a raw input shape in a plain z.object, which drops unknown keys
 // without an error. Reject unknown keys instead, and name the ones accepted.
 export function strictInputSchema(shape: ZodRawShape): ZodTypeAny {
@@ -58,17 +51,6 @@ export function strictInputSchema(shape: ZodRawShape): ZodTypeAny {
         ? `Unknown parameter(s): ${iss.keys.join(", ")}. Accepted: ${list}.`
         : undefined,
   });
-}
-
-// A markdown response carries exactly one key. Anything else is the JSON path.
-function isMarkdownPayload(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const keys = Object.keys(value);
-  return (
-    keys.length === 1 &&
-    keys[0] === "markdown" &&
-    typeof (value as { markdown: unknown }).markdown === "string"
-  );
 }
 
 // Characters the client receives for a successful result: the text blocks, or
@@ -167,13 +149,12 @@ const SLOW_TOOL_MS = 5000;
 /**
  * Shared post-processing for any tool result (used by both synchronous tool
  * calls and MCP Tasks completion): normalizes errors, attaches structuredContent,
- * validates against strict outputSchema, and enforces TM1_MAX_RESPONSE_CHARS.
+ * and enforces TM1_MAX_RESPONSE_CHARS.
  */
 export function postProcessToolResult(
   toolName: string,
   result: McpToolResult | undefined,
   opts: {
-    outputSchema?: ZodRawShape | ZodTypeAny | undefined;
     responseMode: "legacy" | "structured";
     maxResponseChars: number;
     sizeHint: string;
@@ -184,40 +165,7 @@ export function postProcessToolResult(
   if (result.isError) {
     return normalizeErrorResult(result);
   }
-  const schema = opts.outputSchema ? asZodSchema(opts.outputSchema) : undefined;
-  if (!schema) {
-    return guardResponseSize(
-      toolName,
-      result,
-      opts.maxResponseChars,
-      opts.sizeHint,
-      opts.logger,
-    );
-  }
-
   const withStructured = attachStructuredContent(result, opts.responseMode);
-  if (withStructured.structuredContent !== undefined) {
-    const variants = strictVariants(opts.outputSchema);
-    const effectiveSchema = variants
-      ? isMarkdownPayload(withStructured.structuredContent)
-        ? variants.markdown
-        : variants.json
-      : schema;
-    const parsed = effectiveSchema.safeParse(withStructured.structuredContent);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      const detail = issue
-        ? `${issue.path.join(".") || "(root)"}: ${issue.message}`
-        : "unknown issue";
-      opts.logger.warn(
-        { tool: toolName, issues: parsed.error.issues.slice(0, 5) },
-        "output schema drift",
-      );
-      return formatTm1ErrorResult(
-        new Error(`output schema drift in ${toolName}: ${detail}`),
-      );
-    }
-  }
   return guardResponseSize(
     toolName,
     withStructured,
@@ -284,17 +232,14 @@ export interface PreparedToolRegistration {
   keywords?: readonly string[];
   strictInput: ZodTypeAny;
   slimInputSchema: StandardSchemaWithJSON<unknown, unknown>;
-  outputSchema?: ZodRawShape | ZodTypeAny;
-  slimOutputSchema?: StandardSchemaWithJSON<unknown, unknown>;
-  outputSchemaJson?: Record<string, unknown>;
   sizeHint: string;
   wrappedCb: ToolCallback;
 }
 
 /**
  * Prepare a tool registration with strict input validation, slimmed JSON
- * Schemas, OTel trace propagation, slow-call logging, output-schema guard,
- * response size guard, and uniform error formatting.
+ * Schema, OTel trace propagation, slow-call logging, response size guard,
+ * and uniform error formatting.
  */
 export function prepareToolRegistration(
   name: string,
@@ -317,21 +262,10 @@ export function prepareToolRegistration(
     return undefined;
   }
 
-  const outputSchema = spec.outputSchema;
   const inputKeys = new Set(Object.keys(rawInputShape));
   const sizeHint = narrowingHint(inputKeys);
   const strictInput = strictInputSchema(rawInputShape);
   const slimInputSchema = withSlimJsonSchema(strictInput);
-  const slimOutputSchema = outputSchema
-    ? withSlimJsonSchema(asZodSchema(outputSchema))
-    : undefined;
-  const outputSchemaJson = slimOutputSchema
-    ? (slimJsonSchema(
-        slimOutputSchema["~standard"].jsonSchema.output({
-          target: "draft-2020-12",
-        }),
-      ) as Record<string, unknown>)
-    : undefined;
 
   const wrappedCb: ToolCallback = async (...cbArgs: unknown[]) => {
     const extra = cbArgs[1];
@@ -356,7 +290,6 @@ export function prepareToolRegistration(
           );
         }
         return postProcessToolResult(name, result, {
-          outputSchema,
           responseMode: opts.responseMode,
           maxResponseChars: opts.maxResponseChars,
           sizeHint,
@@ -380,9 +313,6 @@ export function prepareToolRegistration(
     ...(spec.keywords !== undefined ? { keywords: spec.keywords } : {}),
     strictInput,
     slimInputSchema,
-    ...(outputSchema !== undefined ? { outputSchema } : {}),
-    ...(slimOutputSchema !== undefined ? { slimOutputSchema } : {}),
-    ...(outputSchemaJson !== undefined ? { outputSchemaJson } : {}),
     sizeHint,
     wrappedCb,
   };
@@ -390,9 +320,9 @@ export function prepareToolRegistration(
 
 // Wrap McpServer so every server.registerTool(name, config, cb) call:
 //   1) injects title and the annotation declared in the tool's defineTool() spec
-//   2) wraps input/output schemas with strict input + cached slimJsonSchema
-//   3) wraps the callback with OTel trace context, error normalization, output
-//      schema validation, and response size guard
+//   2) wraps input schema with strict input + cached slimJsonSchema
+//   3) wraps the callback with OTel trace context, error normalization,
+//      structuredContent projection, and response size guard
 //   4) filters write/destructive tools according to `mode`
 export function withAnnotations(
   server: McpServer,
@@ -432,9 +362,6 @@ export function withAnnotations(
           inputSchema: prepared.slimInputSchema,
           annotations: prepared.annotations,
         };
-        if (prepared.slimOutputSchema) {
-          config.outputSchema = prepared.slimOutputSchema;
-        }
         return originalRegisterTool(name, config, prepared.wrappedCb);
       };
     },

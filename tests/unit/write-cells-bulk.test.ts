@@ -6,7 +6,6 @@
 // cells in 3 requests, 9 ms, all written. This suite pins that shape, plus the
 // two behaviours the bulk form changes.
 import { describe, it, expect, vi } from "vitest";
-import { contractCheckedHttp } from "../helpers/contract-http.js";
 import { CellService } from "../../src/tm1-client/services/cell-service.js";
 import type { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
@@ -36,7 +35,7 @@ function makeService(
 ) {
   const calls: Call[] = [];
   let cellsetSeq = 0;
-  const http = contractCheckedHttp({
+  const http = {
     request: vi.fn(async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       if (path === "/api/v1/ExecuteMDX") {
@@ -49,7 +48,7 @@ function makeService(
       }
       return undefined;
     }),
-  } as unknown as TM1HttpClient);
+  } as unknown as TM1HttpClient;
   return { svc: new CellService(http), calls };
 }
 
@@ -221,7 +220,7 @@ describe("CellService.writeCells — bulk cellset", () => {
       let inFlight = 0;
       let peak = 0;
       let seq = 0;
-      const http = contractCheckedHttp({
+      const http = {
         request: vi.fn(async (method: string, path: string, body?: unknown) => {
           inFlight++;
           peak = Math.max(peak, inFlight);
@@ -231,7 +230,7 @@ describe("CellService.writeCells — bulk cellset", () => {
           if (method === "PATCH" && Array.isArray(body)) throw refused();
           return undefined;
         }),
-      } as unknown as TM1HttpClient);
+      } as unknown as TM1HttpClient;
       await new CellService(http).writeCells(
         "Sales",
         ["Product", "Measure"],
@@ -247,7 +246,7 @@ describe("CellService.writeCells — bulk cellset", () => {
       // 11 land, BAD is reported by coordinate. notAttempted counts whole
       // chunks beyond the failing one, of which there are none here.
       let seq = 0;
-      const http = contractCheckedHttp({
+      const http = {
         request: vi.fn(async (method: string, path: string, body?: unknown) => {
           if (path === "/api/v1/ExecuteMDX") {
             const mdx = (body as { MDX: string }).MDX;
@@ -256,7 +255,7 @@ describe("CellService.writeCells — bulk cellset", () => {
           if (method === "PATCH" && path.includes("'bad'")) throw refused();
           return undefined;
         }),
-      } as unknown as TM1HttpClient);
+      } as unknown as TM1HttpClient;
 
       const cells = Array.from({ length: 12 }, (_, i) => cell(`E${i}`, i));
       cells[3] = cell("BAD", 3);

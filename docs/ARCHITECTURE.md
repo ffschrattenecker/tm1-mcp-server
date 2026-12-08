@@ -1,285 +1,68 @@
 # Architecture
 
-This document describes the layering of `tm1-mcp-server`. It is the source of
-truth for any contributor adding TM1 calls or new tools.
+Layering and conventions for contributors adding TM1 calls or tools.
 
 ## Layers
 
 ```
-┌──────────────────────────────────────────────┐
-│  src/index.ts            MCP server + wiring │  stdio + Streamable HTTP
-│  - compiled tool surface & TM1_MODE gate     │  (v2 2026-07-28 + 2025)
-│  - src/tasks/            MCP Tasks /_async   │
-└──────────────────────┬───────────────────────┘
-                       │ tools call / tasks/*
-                       ▼
-┌──────────────────────────────────────────────┐
-│  src/tools/**            MCP tool surface     │  one file per tool
-│  (Zod schemas, compiled surface cache, hints) │
-└──────────────────────┬───────────────────────┘
-                       │ uses
-                       ▼
-┌──────────────────────────────────────────────┐
-│  src/tm1-client.ts       TM1Client facade     │  connection lifecycle only
-│  - readonly cubes:     CubeService            │  (connect / disconnect)
-│  - readonly dimensions:DimensionService …     │  everything else delegated
-│  - 15 services (see below)                    │  to a service
-└──────────────────────┬───────────────────────┘
-                       │ delegates to
-                       ▼
-┌──────────────────────────────────────────────┐
-│  src/tm1-client/services/                     │  domain-scoped REST wrappers
-│  - cube-service.ts                            │  (TM1py-style — see below)
-│  - dimension-service.ts                       │
-│  - process-service.ts                         │
-│  - cell-service.ts                            │
-│  - …                                          │
-└──────────────────────┬───────────────────────┘
-                       │ uses
-                       ▼
-┌──────────────────────────────────────────────┐
-│  src/tm1-client/http.ts     TM1HttpClient     │  transport
-│  - request<T>() / requestRaw()                │  auth, retry, error mapping
-│  - executeRequest() (private)                 │
-└──────────────────────┬───────────────────────┘
-                       │ uses
-                       ▼
-┌──────────────────────────────────────────────┐
-│  src/session-manager.ts                       │  cookie auth + keepalive
-│  src/tm1-client/dispatcher.ts                 │  undici TLS dispatcher
-└──────────────────────────────────────────────┘
+src/index.ts, src/build-mcp-server.ts   MCP server wiring (stdio + Streamable HTTP)
+  src/tasks/tm1-task-manager.ts         MCP Tasks backed by TM1 /_async('id')
+  src/lib/trace-context.ts              W3C traceparent/tracestate/baggage propagation
+         │
+         ▼
+src/tools/**                            MCP tool surface (one file per tool)
+  src/tools/compiled-surface.ts         Memoized Zod validators & slimmed tools/list
+  src/tools/discovery/                  Optional BM25F search & read/write meta-tools
+  src/tools/rest/guard.ts               Path/method/masking guard for tm1_rest_*
+         │
+         ▼
+src/connections.ts                      ConnectionRegistry (multi-connection routing)
+         │
+         ▼
+src/tm1-client.ts                       TM1Client facade (lifecycle + 15 services)
+         │
+         ▼
+src/tm1-client/services/*               Domain-scoped REST wrappers (TM1py-style)
+         │
+         ▼
+src/tm1-client/http.ts                  TM1HttpClient (auth, retry, timeout, errors)
+  src/session-manager.ts                Cookie/session lifecycle & keep-alive
+  src/tm1-client/dispatcher.ts          undici TLS & SOCKS5 dispatcher
 
-        ┌──────────────────────────────────────┐
-        │  src/schemas/                        │  imported by BOTH the tool
-        │  canonical Zod wire shapes           │  layer and the client; imports
-        │  (types = z.infer of them)           │  neither. See below.
-        └──────────────────────────────────────┘
+src/schemas/*                           Canonical Zod wire shapes (imported by tools
+                                        and client; imports neither)
 ```
 
-## One definition per wire shape
+## Single source of truth for schemas
 
-A shape both layers need — for example `ErrorLogFileSchema` in
-`src/schemas/monitoring.ts` — lives exactly once, as a Zod object under
-`src/schemas/`, and its TypeScript type is `z.infer` of that object.
-`src/types.ts` re-exports the derived types, and `src/tools/schemas/items-*.ts`
-re-export the schemas (`items-monitoring.ts` re-exports `ErrorLogFileSchema`).
-Where the published payload is a relaxed version of the canonical one, it is
-derived rather than copied: `markdownCapable()` in
-`src/tools/schemas/markdown-capable.ts` builds `strict.partial().extend({ markdown })`.
+Wire shapes shared between the client and tool layers live once in `src/schemas/` as Zod schemas, with TypeScript types derived via `z.infer`. `src/types.ts` re-exports types; `src/tools/schemas/` re-exports or derives tool output schemas (e.g. `markdownCapable()`). `src/schemas/` never imports from `src/tools/`, `src/tm1-client/`, or `src/types.ts` (enforced by `tests/unit/schema-single-source.test.ts`).
 
-`src/schemas/` must not import from `src/tools/`,
-`src/tm1-client/` or `src/types.ts` — `tests/unit/schema-single-source.test.ts`
-enforces that, and fails when a new interface starts duplicating a tool schema.
+## Server, transports & mode gating
 
-## Transports and the readonly/readwrite gate
+- **Transports**: `serveStdio` (default) and `createMcpHandler` in `src/http-transport.ts` (`TM1_MCP_TRANSPORT=http`, stateless MCP v2 `2026-07-28` with `2025-*` fallback).
+- **Compiled surface**: `src/tools/compiled-surface.ts` memoizes compiled validators and the slimmed `tools/list` payload per `(registry.revision, mode, toolsets, responseMode, maxResponseChars)`.
+- **MCP Tasks**: `src/tasks/tm1-task-manager.ts` backs `tm1_execute_process` and `tm1_execute_chore` with TM1 `/_async('id')` handles for `tasks/get` and `tasks/cancel`, falling back to synchronous execution when the client does not advertise task support.
+- **Mode & toolset gating**: `TM1_MODE` (`readonly`, `sandbox`, `readwrite`) and `TM1_TOOLSETS` (`src/tools/toolsets.ts`) control which tools are registered. `TM1_TOOL_DISCOVERY=search` layers `src/tools/discovery/` on top of `CompiledToolSurface`, reusing the same validation, mode gates, and result projection.
 
-`src/index.ts` and `src/build-mcp-server.ts` construct an `McpServer` from
-`@modelcontextprotocol/server` v2 (supporting the stateless `2026-07-28` MCP
-specification with automatic `2025-*` stateless fallback via
-`createMcpHandler` in `src/http-transport.ts`, plus `serveStdio` for local
-CLI sessions). Instead of rebuilding and re-serializing 67 Zod schemas on every
-HTTP POST, `src/tools/compiled-surface.ts` memoizes the compiled validators and
-slimmed `tools/list` payload per `(registry.revision, mode, toolsets,
-responseMode, maxResponseChars)`.
+## Connections & tools
 
-- **`io.modelcontextprotocol/tasks`**: `src/tasks/tm1-task-manager.ts` backs
-  `tm1_execute_process` and `tm1_execute_chore` with TM1's `/_async('id')`
-  handles when the client advertises task support, enabling durable
-  `tasks/get` polling and `tasks/cancel` cancellation over stateless HTTP (and
-  falling back to synchronous blocking execution otherwise).
-- **Trace propagation**: `src/lib/trace-context.ts` extracts W3C
-  `traceparent` / `tracestate` / `baggage` from MCP request `_meta` (or HTTP
-  headers) into an `AsyncLocalStorage` context automatically attached to pino
-  child logs (`src/logger.ts`) and forwarded on outbound TM1 HTTP requests.
+- **`ConnectionRegistry` (`src/connections.ts`)**: manages `<name>/.env` folders (or single `TM1_BASE_URL` mode) and instantiates `TM1Client` + `SessionManager` lazily per connection. Process-global state (callgraph cache, mutation events) is keyed by `connectionIdOf(config)`.
+- **`defineTool()` (`src/tools/define-tool.ts`)**: declares name, description, input/output Zod schemas, annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), and handler in one place. For multi-connection setups it injects a dynamic `connection` string parameter, strips it before invoking the handler, enforces per-connection mode and version gates, and passes the resolved `TM1Client`. `connectionless: true` tools receive the registry instead.
+- **Output & secrets**: output schemas are strict (`additionalProperties: false`); secrets are masked in tool output and errors via `src/lib/mask-secrets.ts`.
 
-| Transport           | When                               | Notes                                                            |
-| ------------------- | ---------------------------------- | ---------------------------------------------------------------- |
-| **stdio** (default) | local Claude Code / Claude Desktop | `serveStdio` (`StdioServerTransport`)                            |
-| **Streamable HTTP** | `TM1_MCP_TRANSPORT=http`           | stateless JSON `POST /mcp`, bearer token, host/origin allowlists |
+## Services & `TM1Client`
 
-Tool registration is gated by `config.mode` (env `TM1_MODE`) and narrowed when
-`TM1_TOOLSETS` is set (`src/tools/toolsets.ts`). When
-`TM1_TOOL_DISCOVERY=search` is enabled, `src/tools/discovery/` layers a
-field-weighted BM25F search index and split read/write dispatch projection
-(`tm1_search_tools`, `tm1_describe_tool`, `tm1_call_read_tool`,
-`tm1_call_write_tool`) directly on top of `CompiledToolSurface`, reusing the
-same Zod validation, mode gates, trace propagation, and `projectCallToolResult`
-pipeline. With several connections, write
-tools are registered when any connection is readwrite and refused per call
-against a readonly or sandbox one (see Connections below):
+`TM1Client` holds `private readonly http: TM1HttpClient` (composition, not inheritance) so tools cannot call raw `.request()` directly — all TM1 calls go through one of the 15 domain services under `src/tm1-client/services/`:
 
-- **`readonly` (default)** — write and destructive tools are never registered,
-  so the server cannot mutate or delete anything.
-- **`sandbox`** — the `sandboxScoped` writes (`tm1_write_cells`, and the create,
-  discard and delete sandbox tools) are registered. `src/lib/sandbox-policy.ts`
-  confines them to sandboxes named with `TM1_SANDBOX_PREFIX`.
-- **`readwrite`** — the full lifecycle (cell writes, cube/dimension/process
-  deletion, TI execution) is registered. Opt in explicitly.
+`batch`, `cubes`, `dimensions`, `hierarchies`, `cells`, `views`, `subsets`, `elements`, `processes`, `chores`, `security`, `server`, `files`, `sandboxes`, `rest`.
 
-Each tool declares its mutating nature via `src/tools/with-annotations.ts`
-(`readOnlyHint` / `destructiveHint`); the gate in `index.ts` uses that to decide
-what to register.
-
-## Connections
-
-`src/connections.ts` owns a `ConnectionRegistry`: one entry per TM1 connection
-(a `<name>/.env` folder, or the legacy single `TM1_BASE_URL` config). Each
-entry builds its own `TM1Client` + `SessionManager` on first use. Tools never see
-the registry: `defineTool` adds a dynamic `connection` string parameter to the
-input shape when there is more than one connection (listing currently
-configured names in its description so connections added after startup via
-`registry.refresh()` are accepted without rejecting a stale enum), strips it
-before the handler runs, applies
-the per-connection readonly and version gates, and hands the handler the
-resolved client — so a tool file is written exactly as for one server.
-`connectionless: true` tools (`tm1_list_connections`, the callgraph-cache reset)
-receive the registry instead and take no `connection`.
-
-Process-global state is keyed by `connectionIdOf(config)` (host, port, v12
-instance/database): the callgraph cache and mutation events.
-
-## Tools
-
-- Tools are registered under `src/tools/<category>/` and wired in
-  `src/tools/index.ts`. Every tool is built with `defineTool()`
-  (`src/tools/define-tool.ts`), which keeps name, description, input, output
-  schema, annotations and handler in a single literal. There are no name-keyed
-  metadata maps: `markdownCapable()` and `asOutputSchema()` are applied from the
-  spec, and the TypeScript type is what makes the `readOnlyHint` /
-  `destructiveHint` / `idempotentHint` annotations mandatory.
-- Output schemas are strict (`additionalProperties: false`) — when a handler
-  returns a new field, add it to the matching schema in `src/tools/schemas/`, or
-  the SDK rejects the payload.
-- Secrets are masked in tool output (`src/lib/mask-secrets.ts`); never log raw
-  credentials.
-
-## Service-class pattern (TM1py-style)
-
-Each domain owns one service class under `src/tm1-client/services/`. The
-class holds a single `TM1HttpClient` reference and exposes domain methods
-as plain async functions. The pattern follows TM1py's `RestService` +
-domain services (`CubeService`, `DimensionService`, `ProcessService`, …).
-
-The 15 services wired into `TM1Client`: `batch`, `cubes`, `dimensions`,
-`hierarchies`, `cells`, `views`, `subsets`, `elements`, `processes`, `chores`,
-`security`, `server`, `files`, `sandboxes`, `rest`.
-
-`rest` is the guarded generic passthrough behind `tm1_rest_read` /
-`tm1_rest_write`: it carries a caller-supplied path to the transport and does
-no checking of its own — `src/tools/rest/guard.ts` decides what may be sent and
-must run first.
-
-`batch` is not scoped to a TM1 object type either: it owns the OData
-`$batch` endpoint, so other services can fold many independent calls into one
-round-trip. Its sub-requests are **not** atomic (TM1 rejects `atomicityGroup`
-outright) and continue-on-error is the server default, so it reports each
-sub-request's outcome separately rather than collapsing them — callers keep
-their partial-success semantics. A server without `$batch` raises
-`BatchUnsupportedError`, which the caller catches to fall back to its
-per-request path; systemic transport/auth failures deliberately propagate
-instead, so a network blip never silently re-drives writes. That verdict is
-reached **only before the first successful batch on the connection** — after
-that nothing may be called "unsupported", because the caller's fallback would
-replay sub-requests that are already committed.
-
-Because `$batch` is non-atomic, a failed envelope can leave sub-requests
-committed even on the very first call. Callers must therefore keep that first
-pass replay-safe; `ElementService.bulkUpsert` does, because its first pass is
-create-only.
-
-### Authoring a new service
-
-```ts
-// src/tm1-client/services/cube-service.ts
-import type { TM1HttpClient } from "../http.js";
-
-export class CubeService {
-  constructor(private readonly http: TM1HttpClient) {}
-
-  async list(opts?: { … }): Promise<Cube[]> {
-    const response = await this.http.request<…>("GET", "/api/v1/Cubes?…");
-    return response.value.map(…);
-  }
-}
-```
-
-Key conventions:
-
-| Concern            | Convention                                                      |
-| ------------------ | --------------------------------------------------------------- |
-| Constructor        | `constructor(private readonly http: TM1HttpClient)`             |
-| Method names       | Domain-scoped — `list()`, not `listCubes()`. Prefix is implicit |
-| Long-running calls | Accept `opts?: { timeoutMs?: number }` and pass to `request()`  |
-| TI runs            | Pass `{ ...opts, async: true }` — polled, cancellable on abort  |
-| Logging            | Use `this.http.logger` for warnings only — keep services quiet  |
-| Version branches   | `if (this.http.version === 11)` — numeric major, not string     |
-| Helpers            | Private methods on the service (e.g. `clearViaTI`)              |
-| State              | None by default; only cached capability verdicts (see below)    |
-
-**The one kind of state a service may hold** is a verdict about what _this_
-connection supports, cached so it is probed once rather than once per call.
-`BatchService.supported` (does this server have a usable `/$batch`?) and
-`ProcessService.callgraphShape` (which OData query shape does it answer?) both
-use the same tri-state `T | null`, where `null` means "not probed yet". Both
-also drop the verdict when a call that relied on it fails, so a genuinely
-changed server is re-probed instead of being pinned to a stale answer.
-
-### Wiring a service into TM1Client
-
-```ts
-// src/tm1-client.ts
-export class TM1Client {
-  private readonly http: TM1HttpClient;
-  readonly cubes: CubeService;
-
-  constructor(config, sessionManager, logger) {
-    this.http = new TM1HttpClient(config, sessionManager, logger);
-    this.cubes = new CubeService(this.http);
-  }
-}
-```
-
-`TM1Client` **holds** the transport (`private readonly http`) rather than
-extending it. That is a load-bearing type boundary: because `TM1Client` does
-not `extend TM1HttpClient`, its public type does **not** expose
-`request()/requestRaw()/requestBinary()`, so a tool typed on `TM1Client`
-cannot call raw REST — that is a `tsc` compile error (`client.rest` is the
-one route to an arbitrary path, and only behind the REST tools' guard).
-Services that legitimately need transport receive `this.http` explicitly
-(`new CubeService(this.http)`), so they see the HTTP surface while tools never
-do.
-
-**Init order is load-bearing where one service depends on another.**
-`ElementService` takes `CellService` and `BatchService`
-(`new ElementService(this.http, this.cells, this.batch)`), so both must be
-assigned first. TypeScript types the fields as defined and will _not_ catch a
-reorder that leaves one `undefined` at construction time, so the constructor
-asserts both before wiring `elements`. Keep dependency-bearing services after
-the ones they consume, or the assert throws.
-
-`TM1Client` holds **no** flat pass-through methods. Tools always reach TM1
-through a service (`client.cubes.list()`, `client.processes.execute()`, …),
-and cannot call the raw transport (`.request()` / `.requestRaw()` /
-`.requestBinary()`) — neither exists on `TM1Client`'s type. Hand-rolling OData
-in a tool would bypass the service layer and reimplement paging, OData-quote
-escaping, and version branches that belong in a service.
-If a tool needs a call no service exposes yet, add the method to the relevant
-service (e.g. `ElementService.scanElementNames`) and call that.
+- **Conventions**: domain-scoped method names (`cubes.list()`), optional `opts?: { timeoutMs?: number; signal?: AbortSignal }`, `{ async: true }` for long TI runs, numeric major version checks (`this.http.version === 11`), warnings-only logging via `this.http.logger`.
+- **Capability caching**: services stay stateless except for tri-state capability probes (`BatchService.supported`, `ProcessService.callgraphShape`) that reset on failure.
+- **`$batch` semantics**: TM1 OData `$batch` is non-atomic (continue-on-error). `BatchUnsupportedError` triggers fallback only before the first successful batch on a connection; callers must keep the first pass replay-safe.
+- **Init order**: `ElementService` depends on `CellService` and `BatchService`, which are initialized first in `TM1Client`.
+- **`rest` service**: thin passthrough used only by `tm1_rest_read` / `tm1_rest_write` after `src/tools/rest/guard.ts`.
 
 ## Tests
 
-Four kinds of test prove different things; know which one you are writing.
-
-- **Behavioral/invariant** (`tests/unit/`): our logic against
-  hand-written mocks. Proves intent, not TM1 behaviour.
-- **Recorded contract** (`tests/fixtures/`): every fake is checked against the
-  _structure_ of real responses, so a mock cannot invent a field. Only
-  `npm run contracts:verify -- --connection=<name>` (needs a live server) shows
-  the recording is still current. See `tests/fixtures/README.md`.
-- **Request-shape** (`tests/unit/` client and service suites): the OData request
-  we build. Prefix new `describe`s with `request shape:`.
-- **Live** (`tests/live/`, opt-in, `npm run test:live`): real calls against a
-  real server. Never runs in CI.
-
-The aggregate test count is suite size, not evidence of REST correctness.
-Run one file with `npx vitest run tests/unit/<file>.test.ts`.
+- **Unit tests (`tests/unit/`, `npm test`)**: fast mocked suites covering tool behavior, request shapes, schemas, and service logic. Run one file with `npx vitest run tests/unit/<file>.test.ts`.
+- **Live tests (`tests/live/`, `npm run test:live`)**: opt-in integration tests against a real TM1 server (never run in CI).

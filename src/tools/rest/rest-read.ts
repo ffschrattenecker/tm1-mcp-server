@@ -41,7 +41,6 @@ export const registerRestRead = defineTool({
     "MessageLogEntries?$orderby=TimeStamp desc&$top=50 (also TransactionLogEntries, AuditLogEntries); ErrorLogFiles('f')/Content; Configuration; ActiveConfiguration.",
   ],
   annotations: READ_ONLY,
-  output: RestReadResultSchema,
   input: {
     path: z
       .string()

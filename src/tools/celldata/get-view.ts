@@ -4,7 +4,6 @@ import { FORMAT_SCHEMA, payloadResponse } from "../format.js";
 import { renderMdxMarkdown, type MdxEnvelope } from "./execute-mdx.js";
 import { clipAxesToWindow } from "../../tm1-client/services/cellset-transform.js";
 import { READ_ONLY } from "../annotations.js";
-import { ViewResultSchema } from "../schemas/items.js";
 import { CellMetadataPropertySchema } from "../../schemas/cells.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
@@ -23,7 +22,6 @@ export const registerGetView = defineTool({
     "Cells paginate by default; has_more/next_offset tell where to resume.",
   ],
   annotations: READ_ONLY,
-  output: ViewResultSchema,
   input: {
     cubeName: z.string().describe("Name of the TM1 cube"),
     viewName: z.string().describe("Name of the view to execute"),

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { contractCheckedClient } from "../helpers/service-contract.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -86,7 +85,7 @@ function bulkCodeClient(
   }>,
   opts?: { omitCount?: boolean },
 ): TM1Client {
-  return contractCheckedClient({
+  return {
     processes: {
       getAllCode: async (_includeControl?: boolean, top?: number) =>
         top === undefined
@@ -96,14 +95,14 @@ function bulkCodeClient(
               total: opts?.omitCount ? undefined : rows.length,
             },
     },
-  } as unknown as TM1Client);
+  } as unknown as TM1Client;
 }
 
 // A processes stub whose getCode returns per-process code maps.
 function clientWith(
   codeByProcess: Record<string, Record<string, string>>,
 ): TM1Client {
-  return contractCheckedClient({
+  return {
     processes: {
       getCode: async (name: string) => {
         const c = codeByProcess[name] ?? {};
@@ -138,7 +137,7 @@ function clientWith(
         Variables: [],
       }),
     },
-  } as unknown as TM1Client);
+  } as unknown as TM1Client;
 }
 
 const SALES_SECRET = "S3cr3t_Pw!";

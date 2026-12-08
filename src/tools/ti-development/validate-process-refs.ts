@@ -2,7 +2,6 @@ import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { checkProcessRefs, type ProcessCode } from "../../lib/process-refs.js";
 import { READ_ONLY } from "../annotations.js";
-import { ValidateProcessRefsResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
 import { loadProSource, PRO_SOURCE_SCHEMA } from "./pro-source.js";
@@ -17,7 +16,6 @@ export const registerValidateProcessRefs = defineTool({
     "partial=true means some names are passed as parameters or computed values and could not be checked (see unresolvableArgs).",
   ],
   annotations: READ_ONLY,
-  output: ValidateProcessRefsResultSchema,
   input: {
     processName: z
       .string()

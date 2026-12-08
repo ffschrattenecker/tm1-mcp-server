@@ -6,7 +6,6 @@ import {
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
 import { commentStats } from "../../lib/strip-comments.js";
-import { ProcessCodeBundleSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -56,25 +55,6 @@ export const registerGetAllProcessesCode = defineTool({
   description:
     "Bulk-load source code (Prolog/Metadata/Data/Epilog) of every TI process in one call, plus each process's HasSecurityAccess elevation flag (hasSecurityAccess) for audit. Results are ordered by name; truncated=true when limit cut some. For keyword surveys prefer tm1_search_code.",
   annotations: READ_ONLY,
-  output: {
-    count: z
-      .number()
-      .int()
-      .describe(
-        "Total processes matched before limit (lower bound if countIsExact=false)",
-      ),
-    countIsExact: z
-      .boolean()
-      .describe("False when count is only a lower bound"),
-    returned: z
-      .number()
-      .int()
-      .describe("Processes in this response after limit"),
-    truncated: z.boolean().describe("True when limit dropped processes"),
-    processes: z
-      .array(ProcessCodeBundleSchema)
-      .describe("Per-process code bundles"),
-  },
   input: {
     includeControl: z
       .boolean()

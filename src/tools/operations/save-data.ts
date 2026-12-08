@@ -3,7 +3,6 @@ import { TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { jsonResult } from "../format.js";
 import { IDEMPOTENT_WRITE, withVersion } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { startHeartbeat } from "../heartbeat.js";
@@ -19,7 +18,6 @@ export const registerSaveData = defineTool({
   ],
   annotations: withVersion(IDEMPOTENT_WRITE, "v11"),
   version: 11,
-  output: MutationResultSchema,
   input: {
     cube: z
       .string()

@@ -18,7 +18,6 @@ import type { TM1Client } from "../../src/tm1-client.js";
 import type { SandboxPolicyContext } from "../../src/lib/sandbox-policy.js";
 import { TM1Error, TM1ErrorCode, type MdxResult } from "../../src/types.js";
 import { captureParsedTool, stubbedClient } from "../helpers/client-harness.js";
-import { contractCheckedHttp } from "../helpers/contract-http.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
 
 const SANDBOX: SandboxPolicyContext = {
@@ -244,12 +243,12 @@ function recordingHttp(
   reply: (method: string, path: string, n: number) => unknown,
 ) {
   const calls: Call[] = [];
-  const http = contractCheckedHttp({
+  const http = {
     request: vi.fn(async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       return reply(method, path, calls.length);
     }),
-  } as unknown as TM1HttpClient);
+  } as unknown as TM1HttpClient;
   return { http, calls };
 }
 

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { withToolHint } from "../error-format.js";
 import { READ_ONLY } from "../annotations.js";
-import { TraceFeedersResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { COORD_ELEMENTS_DESCRIPTION } from "./member-ref.js";
@@ -15,7 +14,6 @@ export const registerTraceFeeders = defineTool({
     "Related: tm1_check_feeders (fed/unfed flags), tm1_audit_feeders (static analysis).",
   ],
   annotations: READ_ONLY,
-  output: TraceFeedersResultSchema,
   input: {
     cubeName: z.string().describe("Name of the TM1 cube"),
     elements: z.array(z.string()).describe(COORD_ELEMENTS_DESCRIPTION),

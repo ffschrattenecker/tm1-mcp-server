@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 export const registerClearCube = defineTool({
@@ -13,7 +12,6 @@ export const registerClearCube = defineTool({
     "Before: tm1_get_cube_stats to see how much data you are about to wipe.",
   ],
   annotations: DESTRUCTIVE,
-  output: MutationResultSchema,
   input: {
     cubeName: z.string().describe("Cube to empty completely"),
     timeoutMs: z

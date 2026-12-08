@@ -4,7 +4,6 @@ import { tm1NameEquals } from "../../lib/tm1-name.js";
 import type { TM1Client } from "../../tm1-client.js";
 import { buildIndexFromTM1 } from "../../lib/callgraph/tm1-adapter.js";
 import { buildCubeOrDimUsages } from "../../lib/callgraph/callGraph.js";
-import { ObjectUsageResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -22,7 +21,6 @@ export const registerAnalyzeObjectUsage = defineTool({
     "For a dimension, usedInCubes lists the cubes built on it (TM1 refuses to delete a dimension while any cube uses it) — run this before deleting a cube or dimension.",
   ],
   annotations: READ_ONLY,
-  output: ObjectUsageResultSchema,
   input: {
     kind: z.enum(["cube", "dimension"]).describe("Object kind to look up"),
     objectName: z

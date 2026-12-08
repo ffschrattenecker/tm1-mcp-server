@@ -1,7 +1,6 @@
 // RequestOptions.async: Prefer: respond-async, then poll /_async('id').
 // Wire shapes are the ones measured on 11.8 (see awaitAsync in http.ts).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { SessionManager } from "../../src/session-manager.js";
@@ -44,7 +43,7 @@ describe("TM1HttpClient async operations", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
   });
 
   afterEach(() => {

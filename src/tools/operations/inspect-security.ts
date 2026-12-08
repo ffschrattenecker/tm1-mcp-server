@@ -12,7 +12,6 @@ import {
   renderTable,
 } from "../format.js";
 import { READ_ONLY } from "../annotations.js";
-import { SecurityInspectionResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 function renderSection(title: string, sec: SecuritySection): string[] {
@@ -78,7 +77,6 @@ export const registerInspectSecurity = defineTool({
     "Resolves additive group precedence (NONE < READ < WRITE < RESERVE < LOCK < ADMIN) and flags }CellSecurity / }SecurityOverlayGlobal cubes.",
   ],
   annotations: READ_ONLY,
-  output: SecurityInspectionResultSchema,
   input: {
     userName: z
       .string()

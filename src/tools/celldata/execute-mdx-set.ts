@@ -8,7 +8,6 @@ import {
   type Column,
 } from "../format.js";
 import { withToolHint } from "../error-format.js";
-import { MdxSetResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
@@ -20,7 +19,6 @@ export const registerExecuteMdxSet = defineTool({
     "Use to test subset/view axis expressions, TM1FILTERBYLEVEL, FILTER, DRILLDOWNMEMBER, or crossjoins without querying a cube.",
   ],
   annotations: READ_ONLY,
-  output: MdxSetResultSchema,
   input: {
     mdx: z
       .string()
