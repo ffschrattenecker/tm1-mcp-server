@@ -1,6 +1,6 @@
 {
   "name": "@ffschrattenecker/tm1-mcp-server",
-  "version": "11.4.0",
+  "version": "11.5.0",
   "mcpName": "io.github.ffschrattenecker/tm1-mcp-server",
   "description": "MCP server for IBM Planning Analytics / TM1 — cubes, dimensions, cells, TI, rules, and model audits.",
   "repository": {
