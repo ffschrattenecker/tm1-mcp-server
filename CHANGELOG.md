@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.3.3] - 2026-12-08
+
+### Changed
+
+- **Updated README and package metadata**: rewrote `README.md` for clearer onboarding and updated the npm package `description`.
+
 ## [11.3.2] - 2026-12-06
 
 _(11.3.1 was skipped: tag pushed before Dependabot commits on `main` were pulled.)_
@@ -581,7 +587,8 @@ response-size guard, the per-connection caches) are unchanged.
 Older history (before 8.0.0): see the git tags and the upstream repository,
 https://github.com/flameY3T1/tm1-mcp-server.
 
-[Unreleased]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.2...HEAD
+[Unreleased]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.3...HEAD
+[11.3.3]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.2...v11.3.3
 [11.3.2]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.3.0...v11.3.2
 [11.3.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.2.0...v11.3.0
 [11.2.0]: https://github.com/ffschrattenecker/tm1-mcp-server/compare/v11.1.0...v11.2.0
