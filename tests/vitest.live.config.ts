@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 // Live integration harness — exercises the real MCP tool layer against a
 // running TM1 server. NOT part of `npm test` / `verify` (the default
-// vitest.config.ts include does not list tests/live). Opt-in only:
+// tests/vitest.config.ts include does not list tests/live). Opt-in only:
 //
 //   TM1_BASE_URL=... TM1_USER=... TM1_PASSWORD=... npm run test:live
 //

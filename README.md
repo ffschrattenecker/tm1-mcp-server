@@ -42,7 +42,7 @@ TM1_MODE=readonly
 
 Restart your client and ask it something real — *"list my cubes"*, *"which TI processes write to Sales?"*, *"audit my model for v12 readiness"*.
 
-> Rather not store passwords in `.env`? Use `TM1_SECRETS=keychain` ([setup](docs/CONFIGURATION.md#secrets-in-the-os-keychain--tm1_secretskeychain)). Global CLI (`npm i -g @ffschrattenecker/tm1-mcp-server`) and source builds (`mcp.json.example`) work too.
+> Rather not store passwords in `.env`? Use `TM1_SECRETS=keychain` ([setup](docs/CONFIGURATION.md#secrets-in-the-os-keychain--tm1_secretskeychain)). Global CLI (`npm i -g @ffschrattenecker/tm1-mcp-server`) and source builds ([`mcp.json.example`](docs/examples/mcp.json.example)) work too.
 
 ---
 
@@ -70,7 +70,7 @@ One TM1 quirk to know: `tm1_execute_process` and `tm1_save_data` return an expli
 
 ### More
 
-[Tools](docs/TOOLS.md) · [Configuration](docs/CONFIGURATION.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+[Tools](docs/TOOLS.md) · [Configuration](docs/CONFIGURATION.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](docs/CHANGELOG.md) · [Security](.github/SECURITY.md)
 
 ```bash
 npm run dev      # tsx live-reload
@@ -79,6 +79,6 @@ npm run verify   # full CI check
 ```
 
 <sub>
-MIT — see <a href="LICENSE">LICENSE</a>. Originally forked from <a href="https://github.com/flameY3T1/tm1-mcp-server">flameY3T1/tm1-mcp-server</a> (Copyright © 2026 flameY3T1) and independently maintained here; see <a href="NOTICE">NOTICE</a>.<br>
+MIT — see <a href="LICENSE">LICENSE</a>. Originally forked from <a href="https://github.com/flameY3T1/tm1-mcp-server">flameY3T1/tm1-mcp-server</a> (Copyright © 2026 flameY3T1) and independently maintained here; see <a href="docs/NOTICE.md">NOTICE</a>.<br>
 IBM, Planning Analytics, and TM1 are trademarks of IBM Corp. Not affiliated with or endorsed by IBM.
 </sub>

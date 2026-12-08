@@ -8,11 +8,11 @@
   // function with the wrong arity and `npm run verify` stayed green.
   //
   // This config closes that gap: same strict flags, no emit, `src` + `tests`.
-  "extends": "./tsconfig.json",
+  "extends": "../tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
     "sourceMap": false,
-    "rootDir": ".",
+    "rootDir": "..",
     "types": ["node", "vitest/globals"],
 
     // Relaxed for tests ONLY. `noUncheckedIndexedAccess` turns every ordinary
@@ -28,6 +28,6 @@
   },
   // scripts/*.ts are run by hand with tsx and had no gate at all: three of
   // them broke with the defineTool migration and nobody noticed for a month.
-  "include": ["src/**/*", "tests/**/*", "scripts/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["../src/**/*", "./**/*", "../scripts/**/*.ts"],
+  "exclude": ["../node_modules", "../dist"]
 }

@@ -8,7 +8,7 @@ against mocks; these prove the calls work end-to-end against TM1 11.x and 12.
 
 ## Opt-in — never runs by default
 
-`vitest.config.ts` does **not** include `tests/live`, so `npm test` and
+`tests/vitest.config.ts` does **not** include `tests/live`, so `npm test` and
 `npm run verify` never touch the network. Live tests run through their own
 config and only when a server is configured:
 

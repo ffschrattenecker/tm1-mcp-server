@@ -1,6 +1,6 @@
 # Configuration reference
 
-For a quick start see [README](../README.md); for a template of all variables see [`.env.example`](../.env.example).
+For a quick start see [README](../README.md); for a template of all variables see [`.env.example`](examples/.env.example).
 
 ## Credential resolution
 
