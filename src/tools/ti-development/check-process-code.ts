@@ -14,12 +14,10 @@ import { jsonResult } from "../format.js";
 export const registerCheckProcessCode = defineTool({
   name: "tm1_check_process_code",
   description: [
-    "Validate TI process code WITHOUT saving it on the server.",
-    "Pre-flight check before tm1_upsert_process to avoid create-with-rollback patterns.",
-    "Returns 'valid' or a list of syntax errors with procedure (Prolog/Metadata/Data/Epilog) and line number.",
-    "Omitted tabs are validated as EMPTY: the result covers only tabsChecked, and partial=true says the check did not see a whole process — validate every tab you will install.",
-    "lint lists code that compiles but runs wrong (function in the wrong tab, unreachable code, datasource set after the Prolog, literal secrets) plus a clearer cause for a trailing # comment. It is advisory and never changes ok; fix error findings, report the rest.",
+    "Compile-check and static-lint unsaved TI tab code without saving (pre-flight before tm1_upsert_process).",
+    "Omitted tabs compile as empty (partial=true); lint findings (wrong tab, unreachable code, literal secrets) are advisory. To verify cube/dimension/element names on the server, use tm1_validate_process_refs.",
   ],
+  keywords: ["compile process", "syntax check", "lint ti", "preflight"],
   annotations: READ_ONLY,
   input: {
     processName: z

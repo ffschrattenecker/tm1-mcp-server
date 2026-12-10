@@ -18,12 +18,10 @@ import { jsonResult } from "../format.js";
 export const registerExportProcessToPro = defineTool({
   name: "tm1_export_process_to_pro",
   description: [
-    "Reverse of tm1_import_pro_file: serialize a TM1 process back to a .pro file body.",
-    "Fetches code (Prolog/Metadata/Data/Epilog), parameters, variables (including the columns set to Ignore), and datasource in parallel.",
-    "Returns the .pro content inline by default; pass writeToFile to also persist to an absolute path on the MCP host.",
-    "A file written via writeToFile re-imports with tm1_import_pro_file.",
-    "NOT a drop-in for the .pro file in TM1's Datadir: the output omits the BOM, the '601' header and CRLF. TM1 garbles a password written this way and then persists it, so the process looks configured and fails at runtime. Deploy via tm1_import_pro_file instead.",
+    "Export one TI process as a legacy .pro file body (inline by default, or saved via writeToFile); round-trips with tm1_import_pro_file.",
+    "Not a drop-in for TM1's Datadir (omits BOM/601 header/CRLF; deploy via tm1_import_pro_file instead).",
   ],
+  keywords: ["pro file", "export pro", "serialize pro"],
   annotations: READ_ONLY,
   input: {
     processName: z.string().describe("Name of the TI process to export"),

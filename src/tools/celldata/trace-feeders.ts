@@ -9,9 +9,15 @@ import { jsonResult } from "../format.js";
 export const registerTraceFeeders = defineTool({
   name: "tm1_trace_feeders",
   description: [
-    "Trace the feeders of a cell: returns the cells this cell feeds plus the feeder statements involved — answers 'which feeder statement fires from this cell, and where to'.",
-    "Use when a rule cell stays empty under SKIPCHECK: trace the source cell to see whether its feeder reaches the target.",
-    "Related: tm1_check_feeders (fed/unfed flags), tm1_audit_feeders (static analysis).",
+    "Runtime source-cell feeder trace: list cells fed FROM a leaf cell and the feeder statements that fire.",
+    "Trace the source cell to verify whether its feeder reaches an empty target under SKIPCHECK.",
+  ],
+  keywords: [
+    "source cell",
+    "feeder statement",
+    "feeds",
+    "skipcheck",
+    "outgoing feeders",
   ],
   annotations: READ_ONLY,
   input: {
@@ -35,6 +41,14 @@ export const registerTraceFeeders = defineTool({
       }),
       `TraceFeeders failed for cube '${cubeName}'. Verify dimension order/elements via tm1_rest_read Cubes('${cubeName}')/Dimensions?$select=Name.`,
     );
-    return jsonResult({ count: result.fedCells.length, ...result });
+    return jsonResult({
+      count: result.fedCells.length,
+      ...result,
+      ...(result.fedCells.length === 0
+        ? {
+            hint: "No outgoing feeders fired from this cell. If this is a consolidated/rule target cell and you want to check whether it is fed, use tm1_check_feeders.",
+          }
+        : {}),
+    });
   },
 });

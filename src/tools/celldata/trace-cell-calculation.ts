@@ -10,10 +10,14 @@ import { jsonResult } from "../format.js";
 export const registerTraceCellCalculation = defineTool({
   name: "tm1_trace_cell_calculation",
   description: [
-    "Trace how a cell value is calculated: recursive component tree with per-component type (Consolidation/Rule/Simple), status (Null/Data/Error), value, and the rule statements that populate it — answers 'why is this cell X / empty?'.",
-    "The tree is truncated client-side via maxDepth/maxComponents; truncated=true marks cut branches (re-run with the branch tuple as new start cell to drill deeper).",
-    "Rule statements are listed once in statementTable; each node's statementRefs index into it (a long rule would otherwise repeat on every node). dedupeStatements=false restores per-node statements.",
-    "Related: tm1_check_feeders / tm1_trace_feeders for feeder issues, tm1_get_cube_rules for the full rule text.",
+    "Trace how a cell value is calculated: recursive component tree (Consolidation/Rule/Simple), status, value, and matching rule statements.",
+    "Answers 'why does this cell have value X or Null?'. Re-run on any truncated=true branch tuple to drill deeper.",
+  ],
+  keywords: [
+    "why is cell empty",
+    "rule trace",
+    "calculation tree",
+    "consolidation trace",
   ],
   annotations: READ_ONLY,
   input: {

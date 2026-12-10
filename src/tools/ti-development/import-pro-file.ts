@@ -13,8 +13,11 @@ import { jsonError, jsonResult } from "../format.js";
 
 export const registerImportProFile = defineTool({
   name: "tm1_import_pro_file",
-  description:
-    "Parse a TM1 .pro file (Tabs / Parameters / Variables / DataSource) and deploy the process in one call. Provide either filePath (absolute path on the MCP host) or content (the .pro file body as string). Modes: 'create' (fail if exists), 'update' (fail if missing), 'upsert' (default — create or update). Only a .pro exported by tm1_export_process_to_pro from v12 carries the ODBC password (in clear); pass dataSourcePassword for any other ODBC process.",
+  description: [
+    "Deploy one TI process from a legacy .pro file (filePath or inline content); supports create, update, or upsert (default).",
+    "For ODBC processes pass dataSourcePassword (only v12 tm1_export_process_to_pro exports carry it). For a directory of .pro files use tm1_install_pro_bundle.",
+  ],
+  keywords: ["deploy pro", "import pro", "pro file"],
   annotations: IDEMPOTENT_DESTRUCTIVE,
   input: {
     ...PRO_SOURCE_SCHEMA,

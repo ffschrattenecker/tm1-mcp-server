@@ -26,8 +26,11 @@ interface FileResult {
 
 export const registerInstallProBundle = defineTool({
   name: "tm1_install_pro_bundle",
-  description:
-    "Install all .pro files from a directory in one call. Iterates the directory (non-recursive by default), applies tm1_import_pro_file logic per file, and reports per-file outcome. Stops on first failure unless continueOnError=true.",
+  description: [
+    "Deploy all .pro files from a host directory in one call using tm1_import_pro_file logic per file.",
+    "Non-recursive and stop-on-first-failure by default; pass recursive=true or continueOnError=true to change.",
+  ],
+  keywords: ["bulk import", "deploy directory", "pro bundle"],
   annotations: IDEMPOTENT_DESTRUCTIVE,
   input: {
     directory: z

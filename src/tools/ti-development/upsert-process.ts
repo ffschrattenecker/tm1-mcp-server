@@ -22,8 +22,16 @@ import { jsonError, jsonResult } from "../format.js";
 
 export const registerUpsertProcess = defineTool({
   name: "tm1_upsert_process",
-  description:
-    "Create-or-update for a TI process: createProcess (if missing), then code, parameters, variables and datasource. TM1 has no transaction: on partial failure the steps that already succeeded are not rolled back, and the tool reports which step failed.",
+  description: [
+    "Create or update a TI process from structured JSON (code tabs, parameters, variables, datasource; pairs with tm1_get_process).",
+    "TM1 has no transaction: on partial failure earlier steps are not rolled back, and the failed step is reported.",
+  ],
+  keywords: [
+    "create process",
+    "update process",
+    "edit process",
+    "save process",
+  ],
   annotations: IDEMPOTENT_DESTRUCTIVE,
   input: {
     processName: z.string(),

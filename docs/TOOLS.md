@@ -54,24 +54,24 @@ datasource (562-589).
 - `tm1_analyze_chore_graph` — Build downstream call graphs for every task of a TM1 chore
 - `tm1_analyze_object_usage` — Find every reference to a cube or dimension across all TI processes (CellGet/Put, ViewExtract, ZeroOut, …) and cube rules (DB(), [dim].[el])
 - `tm1_audit_complexity` — Bulk-scan TI processes and cube rules for complexity metrics (LOC, branches, max nesting, score)
-- `tm1_audit_feeders` — Static heuristics (S1–S5) scan cube rules for overfeeding: wildcard brackets, feeders into consolidated
+- `tm1_audit_feeders` — Static rule + optional cube-stats audit for overfeeding across cubes (not per-cell)
 - `tm1_audit_naming` — Bulk-scan TM1 objects against IBM PA 2.0/3.1 naming conventions; reports hard violations only
 - `tm1_check_v12_readiness` — Static gap-analysis against the TM1 / Planning Analytics v12 (Cloud Native) deprecation list
 - `tm1_compare_environments` — Drift overview of connection vs connectionB (e.g. PROD vs DEV): per object type, objects on one side only and objects that differ, with the differing aspects
-- `tm1_diff_cube_rules` — Diff a cube's rules across connections (connectionB) or against cubeB, as unified hunks; also compares the dimension lists and SKIPCHECK/FEEDERS presence
+- `tm1_diff_cube_rules` — Diff a cube's rules across connections (connectionB) or against cubeB as unified hunks, including dimension lists and SKIPCHECK/FEEDERS presence
 - `tm1_diff_hierarchy` — Diff a hierarchy across connections (connectionB) or against dimensionB: elements, edges, weights, reparented children, attributes
 - `tm1_trace_data_flow` — Trace data flow into and out of a cube in one call
 
 ### celldata (9)
 
-- `tm1_check_feeders` — Check the feeders of a cell: verifies feeder coverage for the cells underlying this cell and returns the problematic ones with a fed flag — fed=false marks a…
+- `tm1_check_feeders` — Runtime target-cell feeder check: list unfed cells (fed=false) underlying a consolidated or rule cell
 - `tm1_check_writable_coords` — Pre-flight check before CellPutN/CellPutS
 - `tm1_execute_mdx` — Execute an MDX query against the TM1 server and return structured cell data with axes
 - `tm1_execute_mdx_set` — Evaluate an MDX set expression against TM1 (ExecuteMDXSetExpression) and return paginated tuples with member metadata
 - `tm1_get_view` — Execute a named public or private cube view and return structured cell data with axes
 - `tm1_sample_cells` — Return up to maxCells populated cells from a cube without guessing coordinates — builds a NON EMPTY CROSSJOIN MDX over the cube's dimensions and HEAD-limits it
-- `tm1_trace_cell_calculation` — Trace how a cell value is calculated: recursive component tree with per-component type (Consolidation/Rule/Simple), status (Null/Data/Error), value, and the…
-- `tm1_trace_feeders` — Trace the feeders of a cell: returns the cells this cell feeds plus the feeder statements involved — answers 'which feeder statement fires from this cell, and…
+- `tm1_trace_cell_calculation` — Trace how a cell value is calculated: recursive component tree (Consolidation/Rule/Simple), status, value, and matching rule statements
+- `tm1_trace_feeders` — Runtime source-cell feeder trace: list cells fed FROM a leaf cell and the feeder statements that fire
 - `tm1_write_cells` — Write one or more cell values directly to a TM1 cube via REST
 
 ### dimension-management (3)
@@ -94,13 +94,13 @@ datasource (562-589).
 
 ### model-building (8)
 
-- `tm1_check_all_cube_rules` — Run tm1_check_cube_rule's checks on the stored rules of every cube; returns only the cubes with errors
-- `tm1_check_cube_rule` — Validate the syntax of a TM1 cube rule WITHOUT applying it via TM1's native tm1.CheckRules
+- `tm1_check_all_cube_rules` — Syntax-check the already-stored rules of every cube on the server; returns only cubes with errors
+- `tm1_check_cube_rule` — Syntax-check unsaved candidate rules, an edits patch, or a local file for one cube via tm1.CheckRules without saving
 - `tm1_clear_cube` — Wipe every cell in a cube
-- `tm1_get_all_cube_rules` — Bulk-load rules text for every cube in one call
-- `tm1_get_cube_rules` — Get the current rules text for a TM1 cube
+- `tm1_get_all_cube_rules` — Bulk-load rules text (or per-cube metrics with summary=true) for all cubes in one call
+- `tm1_get_cube_rules` — Get the rules text for one TM1 cube (returns empty string if none)
 - `tm1_reorder_cube_dimensions` — Inspect or reorder a cube's internal storage dimensions (tm1.DimensionsStorageOrder / tm1.ReorderDimensions)
-- `tm1_search_rules` — Regex search across cube rules text
+- `tm1_search_rules` — Regex search across cube rules text; returns matching cube names, line numbers, and lines
 - `tm1_set_cube_rules` — Create or replace the rules for a TM1 cube
 
 ### operations (10)
@@ -137,20 +137,20 @@ datasource (562-589).
 
 ### ti-development (15)
 
-- `tm1_check_process_code` — Validate TI process code WITHOUT saving it on the server
+- `tm1_check_process_code` — Compile-check and static-lint unsaved TI tab code without saving (pre-flight before tm1_upsert_process)
 - `tm1_copy_process` — Copy a TI process to a new name
-- `tm1_diff_process_with_file` — Compare an installed TI process on the server against a local .pro file
-- `tm1_diff_processes` — Compare two installed TI processes tab-by-tab (Prolog/Metadata/Data/Epilog), on one connection or across two (connectionB, e.g. DEV vs PROD)
+- `tm1_diff_process_with_file` — Diff an installed TI process on the server against a local .pro file (code tabs, parameters, variables, datasource)
+- `tm1_diff_processes` — Diff two installed TI processes (code tabs, parameters, variables, datasource) on one server or across connections (connectionB, e.g. DEV vs PROD)
 - `tm1_execute_process` — Execute a TurboIntegrator process on the TM1 server with optional parameters
-- `tm1_export_process_to_git` — Serialize a TM1 process to the tm1-git two-file layout: a '{name}.json' — the server's own REST payload for the process without the code (Name…
-- `tm1_export_process_to_pro` — Reverse of tm1_import_pro_file: serialize a TM1 process back to a .pro file body
-- `tm1_get_all_processes_code` — Bulk-load source code (Prolog/Metadata/Data/Epilog) of every TI process in one call, plus each process's HasSecurityAccess elevation flag (hasSecurityAccess)…
-- `tm1_get_process` — Native full read of a TI process — the read-twin of tm1_upsert_process
-- `tm1_import_pro_file` — Parse a TM1 .pro file (Tabs / Parameters / Variables / DataSource) and deploy the process in one call
-- `tm1_import_process_from_git` — Deploy a TM1 process from the tm1-git two-file layout ('{name}.json' + '{name}.ti')
-- `tm1_install_pro_bundle` — Install all .pro files from a directory in one call
-- `tm1_search_code` — Regex search across all TI process code (Prolog/Metadata/Data/Epilog)
-- `tm1_upsert_process` — Create-or-update for a TI process: createProcess (if missing), then code, parameters, variables and datasource
-- `tm1_validate_process_refs` — Scan a TI process (live, by name, or from .pro) for cube/dimension references in well-known TI functions (CellGetN/S, CellPutN/S, ViewCreate…
+- `tm1_export_process_to_git` — Export one TI process to the tm1-git two-file layout ('{name}.json' structure + '{name}.ti' code); inline by default or written to writeToDir
+- `tm1_export_process_to_pro` — Export one TI process as a legacy .pro file body (inline by default, or saved via writeToFile); round-trips with tm1_import_pro_file
+- `tm1_get_all_processes_code` — Bulk-load source code (four tabs) and HasSecurityAccess for all TI processes in one call (or line counts with summary=true)
+- `tm1_get_process` — Read one TI process as structured JSON (four code tabs, parameters, variables, ignored columns, datasource, HasSecurityAccess) matching tm1_upsert_process
+- `tm1_import_pro_file` — Deploy one TI process from a legacy .pro file (filePath or inline content); supports create, update, or upsert (default)
+- `tm1_import_process_from_git` — Deploy one TI process from the tm1-git two-file layout ('{name}.json' + '{name}.ti', via paths or inline content); supports create, update, or upsert (default)
+- `tm1_install_pro_bundle` — Deploy all .pro files from a host directory in one call using tm1_import_pro_file logic per file
+- `tm1_search_code` — Regex search across all TI process code (Prolog/Metadata/Data/Epilog); returns paginated hits or counts via groupBy='process'|'tab'
+- `tm1_upsert_process` — Create or update a TI process from structured JSON (code tabs, parameters, variables, datasource; pairs with tm1_get_process)
+- `tm1_validate_process_refs` — Verify cube, dimension, and element literals in a live or .pro TI process against server metadata
 
 <!-- TOOLS-AUTOGEN:END -->

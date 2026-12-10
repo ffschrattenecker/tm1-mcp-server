@@ -10,8 +10,9 @@ const FEEDERS = /^\s*FEEDERS\s*;/im;
 export const registerDiffCubeRules = defineTool({
   name: "tm1_diff_cube_rules",
   description: [
-    "Diff a cube's rules across connections (connectionB) or against cubeB, as unified hunks; also compares the dimension lists and SKIPCHECK/FEEDERS presence.",
+    "Diff a cube's rules across connections (connectionB) or against cubeB as unified hunks, including dimension lists and SKIPCHECK/FEEDERS presence.",
   ],
+  keywords: ["compare rules", "diff rules", "dev vs prod"],
   annotations: READ_ONLY,
   peer: true,
   input: {

@@ -14,9 +14,10 @@ const CONCURRENCY = 4;
 export const registerCheckAllCubeRules = defineTool({
   name: "tm1_check_all_cube_rules",
   description: [
-    "Run tm1_check_cube_rule's checks on the stored rules of every cube; returns only the cubes with errors.",
-    "Run it after deleting or renaming elements, dimensions or cubes: TM1 keeps rule text that names them, and those rules then compute nothing without an error.",
+    "Syntax-check the already-stored rules of every cube on the server; returns only cubes with errors.",
+    "Run after deleting or renaming elements, dimensions, or cubes to catch silently broken rules.",
   ],
+  keywords: ["stored rules", "broken rules", "bulk syntax check", "regression"],
   annotations: READ_ONLY,
   input: {
     includeControl: z

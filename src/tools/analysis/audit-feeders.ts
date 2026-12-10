@@ -73,11 +73,17 @@ interface RuntimeUnavailable {
 
 export const registerAuditFeeders = defineTool({
   name: "tm1_audit_feeders",
-  description:
-    "Static heuristics (S1–S5) scan cube rules for overfeeding: wildcard brackets, feeders into consolidated " +
-    "elements, over-broad feeders, DB() without skipcheck, orphan feeders. " +
-    "mode='runtime' returns StatsByCube fed/populated ratio + memory stats; mode='both' runs both and escalates static findings with runtime evidence. " +
-    "Where }StatsByCube is absent (TM1 v12) or unreadable, runtime evidence is reported as `runtimeUnavailable` and the static half still runs.",
+  description: [
+    "Static rule + optional cube-stats audit for overfeeding across cubes (not per-cell).",
+    "Scans rules with heuristics S1–S5 (wildcards, consolidated targets, over-broad/orphan feeders, DB() without SKIPCHECK); mode='runtime'|'both' adds }StatsByCube fed/populated and memory ratios where available.",
+  ],
+  keywords: [
+    "overfeeding",
+    "feeder memory",
+    "static analysis",
+    "StatsByCube",
+    "orphan feeder",
+  ],
   annotations: READ_ONLY,
   input: {
     cubes: z

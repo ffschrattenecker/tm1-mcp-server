@@ -17,14 +17,11 @@ const HEAVY_RATIO = 0.4;
 
 export const registerGetProcess = defineTool({
   name: "tm1_get_process",
-  description:
-    "Native full read of a TI process — the read-twin of tm1_upsert_process. Returns the four code " +
-    "tabs, parameters, variables (plus any datasource columns set to Ignore, which carry no variable) " +
-    "and the HasSecurityAccess elevation flag in one call, " +
-    "using the same field names as upsert_process — the datasource shape is shared, so what this read " +
-    "returns can be fed straight back into upsert_process. Every part is behind an " +
-    "include-flag (all default true); set a flag false to skip that part's REST call. For git " +
-    "persistence use tm1_export_process_to_git instead.",
+  description: [
+    "Read one TI process as structured JSON (four code tabs, parameters, variables, ignored columns, datasource, HasSecurityAccess) matching tm1_upsert_process.",
+    "Set include* flags false to skip parts; for git or .pro exports use tm1_export_process_to_git / tm1_export_process_to_pro.",
+  ],
+  keywords: ["read process", "process json", "process code", "single process"],
   annotations: READ_ONLY,
   input: {
     processName: z.string().describe("Name of the TI process"),

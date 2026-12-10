@@ -34,11 +34,10 @@ function summarize(c: CubeRules): CubeRuleSummary {
 export const registerGetAllCubeRules = defineTool({
   name: "tm1_get_all_cube_rules",
   description: [
-    "Bulk-load rules text for every cube in one call.",
-    "Cubes without rules are returned with empty rulesText.",
-    "Ordered by name; truncated=true when limit cut some.",
-    "Use summary=true for aggregate metrics per cube in place of rulesText.",
+    "Bulk-load rules text (or per-cube metrics with summary=true) for all cubes in one call.",
+    "For keyword searches prefer tm1_search_rules.",
   ],
+  keywords: ["bulk rules", "all cubes", "rule metrics", "summary"],
   annotations: READ_ONLY,
   input: {
     includeControl: z

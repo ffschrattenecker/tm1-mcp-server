@@ -52,8 +52,16 @@ function summarize(p: {
 
 export const registerGetAllProcessesCode = defineTool({
   name: "tm1_get_all_processes_code",
-  description:
-    "Bulk-load source code (Prolog/Metadata/Data/Epilog) of every TI process in one call, plus each process's HasSecurityAccess elevation flag (hasSecurityAccess) for audit. Results are ordered by name; truncated=true when limit cut some. For keyword surveys prefer tm1_search_code.",
+  description: [
+    "Bulk-load source code (four tabs) and HasSecurityAccess for all TI processes in one call (or line counts with summary=true).",
+    "For keyword searches prefer tm1_search_code; for one process use tm1_get_process.",
+  ],
+  keywords: [
+    "bulk processes",
+    "all processes",
+    "code dump",
+    "security access audit",
+  ],
   annotations: READ_ONLY,
   input: {
     includeControl: z

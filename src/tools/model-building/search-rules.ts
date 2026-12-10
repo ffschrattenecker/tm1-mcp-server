@@ -15,10 +15,10 @@ interface Match {
 export const registerSearchRules = defineTool({
   name: "tm1_search_rules",
   description: [
-    "Regex search across cube rules text.",
-    "Returns matches with cube name and line number.",
-    "Use tm1_get_cube_rules on a hit to inspect the full rules.",
+    "Regex search across cube rules text; returns matching cube names, line numbers, and lines.",
+    "Follow up with tm1_get_cube_rules on a hit to read the full rule file.",
   ],
+  keywords: ["grep rules", "find in rules", "regex rules"],
   annotations: READ_ONLY,
   input: {
     pattern: z

@@ -11,10 +11,10 @@ import { jsonResult } from "../format.js";
 export const registerCheckCubeRule = defineTool({
   name: "tm1_check_cube_rule",
   description: [
-    "Validate the syntax of a TM1 cube rule WITHOUT applying it via TM1's native tm1.CheckRules.",
-    "Returns ok:true, or ok:false with the errors and their line numbers; a rule with errors is a normal result, not a tool error.",
-    "Takes the same sources as tm1_set_cube_rules — rules, edits or filePath — and checks the full resulting text, so an edits patch is validated exactly as it would be installed.",
+    "Syntax-check unsaved candidate rules, an edits patch, or a local file for one cube via tm1.CheckRules without saving.",
+    "Returns ok:true or ok:false with line-numbered errors (normal result, not a tool error).",
   ],
+  keywords: ["syntax check", "preflight", "validate rule", "candidate rules"],
   annotations: READ_ONLY,
   input: {
     cubeName: z.string().describe("Cube name (case-sensitive)"),

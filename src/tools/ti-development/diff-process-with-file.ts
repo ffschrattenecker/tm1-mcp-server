@@ -31,8 +31,11 @@ function installedFile<C extends { a?: unknown; b?: unknown }>({
 
 export const registerDiffProcessWithFile = defineTool({
   name: "tm1_diff_process_with_file",
-  description:
-    "Compare an installed TI process on the server against a local .pro file. Returns per-tab identical flags, line counts and unified diff hunks, parameter diff (added/removed/changed), variable diff, and datasource diff. Use before tm1_import_pro_file to preview what will change.",
+  description: [
+    "Diff an installed TI process on the server against a local .pro file (code tabs, parameters, variables, datasource).",
+    "Use before tm1_import_pro_file to preview changes; for two server processes use tm1_diff_processes.",
+  ],
+  keywords: ["compare pro file", "preview import", "file diff"],
   annotations: READ_ONLY,
   input: {
     ...PRO_SOURCE_SCHEMA,

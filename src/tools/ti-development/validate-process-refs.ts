@@ -9,11 +9,15 @@ import { loadProSource, PRO_SOURCE_SCHEMA } from "./pro-source.js";
 export const registerValidateProcessRefs = defineTool({
   name: "tm1_validate_process_refs",
   description: [
-    "Scan a TI process (live, by name, or from .pro) for cube/dimension references in well-known TI functions (CellGetN/S, CellPutN/S, ViewCreate, DimensionElementInsertDirect, AttrPutS, etc.) and verify each name resolves on the server.",
-    "Element literals in cell functions (CellGetN/S, CellPutN/S, CellIncrementN, …) are looked up in the dimension at their position, with TM1's own resolution (case/space-insensitive, aliases, 'Hierarchy:Element'); a missing one is an issue of kind 'element'. TI does not abort on a missing element — the write is just skipped — so this is the only place it shows before a run. Elements passed as variables are not checked.",
-    "Also flagged, though TM1 compiles them: 'elementCount' (a cell call passes a different number of elements than the cube has dimensions, Sandboxes excluded; the run aborts) and 'uncommittedElement' (AttrPut*/ElementAttrPut* on an element that DimensionElementInsert/HierarchyElementInsert added earlier in the same Prolog or Metadata tab; it fails on the run that creates the element).",
-    "Existence probes (DimensionExists, CubeExists, DimIx, …) and names the code itself creates (CubeCreate/DimensionCreate/DimensionElementInsert…) are not flagged.",
-    "partial=true means some names are passed as parameters or computed values and could not be checked (see unresolvableArgs).",
+    "Verify cube, dimension, and element literals in a live or .pro TI process against server metadata.",
+    "Catches issues TM1 compiles silently: missing elements ('element'), wrong cell argument counts ('elementCount'), and AttrPut on uncommitted inserts ('uncommittedElement'). Dynamic/variable args are reported as partial=true.",
+  ],
+  keywords: [
+    "missing element",
+    "validate refs",
+    "cube refs",
+    "dimension refs",
+    "elementCount",
   ],
   annotations: READ_ONLY,
   input: {

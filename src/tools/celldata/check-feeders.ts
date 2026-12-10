@@ -9,9 +9,15 @@ import { jsonResult } from "../format.js";
 export const registerCheckFeeders = defineTool({
   name: "tm1_check_feeders",
   description: [
-    "Check the feeders of a cell: verifies feeder coverage for the cells underlying this cell and returns the problematic ones with a fed flag — fed=false marks a broken or missing feeder (the classic cause of empty consolidated/rule cells). An empty result means no feeder problems were detected.",
-    "Per-cell runtime check; complements tm1_audit_feeders (static rule analysis).",
-    "Related: tm1_trace_feeders (statements involved), tm1_trace_cell_calculation (why has this cell value X).",
+    "Runtime target-cell feeder check: list unfed cells (fed=false) underlying a consolidated or rule cell.",
+    "Use when a rule/consolidated cell is unexpectedly empty under SKIPCHECK; an empty result means no missing feeders were detected.",
+  ],
+  keywords: [
+    "unfed",
+    "missing feeder",
+    "empty cell",
+    "skipcheck",
+    "target cell",
   ],
   annotations: READ_ONLY,
   input: {
@@ -39,6 +45,11 @@ export const registerCheckFeeders = defineTool({
       count: fedCells.length,
       unfedCount: fedCells.filter((c) => !c.fed).length,
       fedCells,
+      ...(fedCells.length === 0
+        ? {
+            hint: "No unfed cells detected under this target cell. To see which targets a leaf source cell feeds, use tm1_trace_feeders; to inspect how this cell's value is calculated, use tm1_trace_cell_calculation.",
+          }
+        : {}),
     });
   },
 });
