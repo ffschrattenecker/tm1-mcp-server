@@ -68,10 +68,6 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "overrides": {
-    "fast-uri": "^4.2.1",
-    "ip-address": "^10.7.2"
-  },
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
