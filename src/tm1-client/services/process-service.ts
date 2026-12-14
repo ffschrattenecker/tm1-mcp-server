@@ -24,6 +24,7 @@ import {
 } from "./fallback.js";
 import { classifyExecution } from "./process-status.js";
 import { ignoredColumnsOf } from "../../lib/variables-ui-data.js";
+import { MASK, maskSecretValues } from "../../lib/mask-secrets.js";
 import { odataKey } from "./odata-page.js";
 
 const RESERVED_VARIABLE_NAMES = new Set([
@@ -82,6 +83,125 @@ export interface ProcessListOpts {
    * names (counts, existence checks, listings) this is the cheap query.
    */
   namesOnly?: boolean;
+}
+
+/** Fields copied verbatim between DataSource and the OData DataSource payload. */
+const DATASOURCE_FIELDS = [
+  "dataSourceNameForServer",
+  "dataSourceNameForClient",
+  "asciiDelimiterType",
+  "asciiDelimiterChar",
+  "asciiQuoteCharacter",
+  "asciiHeaderRecords",
+  "asciiDecimalSeparator",
+  "asciiThousandSeparator",
+  "userName",
+  "query",
+  "view",
+  "subset",
+] as const;
+
+const REDACTED = "[redacted]";
+
+/** Encode a TI variable for the OData write body. */
+function encodeVariable(v: ProcessVariable): Record<string, unknown> {
+  return {
+    Name: v.name,
+    Type: v.type,
+    Position: v.position,
+    StartByte: v.startByte ?? 0,
+    EndByte: v.endByte ?? 0,
+  };
+}
+
+/**
+ * Encode a DataSource for OData PATCH/CompileProcess: skips `password` when it
+ * equals a redaction placeholder (`MASK` or `REDACTED`), and drops `usesUnicode`
+ * (with a warning) for non-ODBC sources where TM1 rejects it.
+ */
+function encodeDataSource(
+  ds: DataSource,
+  logger?: TM1HttpClient["logger"],
+  processName?: string,
+): Record<string, unknown> {
+  const dsBody: Record<string, unknown> = { Type: ds.type };
+  for (const field of DATASOURCE_FIELDS) {
+    if (ds[field] !== undefined) dsBody[field] = ds[field];
+  }
+  if (ds.usesUnicode !== undefined) {
+    if (acceptsUsesUnicode(ds.type)) {
+      dsBody.usesUnicode = ds.usesUnicode;
+    } else {
+      logger?.warn(
+        {
+          ...(processName !== undefined ? { processName } : {}),
+          dataSourceType: ds.type,
+        },
+        "DataSource.usesUnicode applies to ODBC sources only and is being dropped from the PATCH (TM1 rejects it as 'unprocessed properties' for other types)",
+      );
+    }
+  }
+  if (
+    ds.password !== undefined &&
+    ds.password !== MASK &&
+    ds.password !== REDACTED
+  ) {
+    dsBody.password = ds.password;
+  }
+  return dsBody;
+}
+
+interface RawCompileResponse {
+  value?: Array<{
+    LineNumber?: number;
+    Procedure?: string;
+    Message?: string;
+  }>;
+}
+
+/** Run a compile/check request and mask any secrets in messages or TM1Error details. */
+async function toCompileResult(
+  run: () => Promise<RawCompileResponse | undefined>,
+): Promise<CompileResult> {
+  try {
+    const response = await run();
+    const errors = (response?.value ?? []).map((e) => ({
+      lineNumber: e.LineNumber,
+      procedure: e.Procedure,
+      message: maskSecretValues(e.Message ?? ""),
+    }));
+    return { success: errors.length === 0, errors };
+  } catch (err) {
+    // Systemic transport/auth failures must propagate rather than be reported
+    // as a compile failure — an outage is not a broken process.
+    rethrowIfSystemic(err);
+    if (err instanceof TM1Error) {
+      return {
+        success: false,
+        errors: [{ message: maskSecretValues(err.details ?? err.message) }],
+      };
+    }
+    throw err;
+  }
+}
+
+const TAB_PROCEDURE: Record<keyof ProcessCode, string> = {
+  prolog: "PrologProcedure",
+  metadata: "MetadataProcedure",
+  data: "DataProcedure",
+  epilog: "EpilogProcedure",
+};
+
+/** Patch payload for `ProcessService.update()` — all defined fields go in one PATCH. */
+export interface ProcessUpdate {
+  code?: Partial<ProcessCode>;
+  codeBlob?: string;
+  parameters?: ProcessParameter[];
+  variables?: ProcessVariable[];
+  variablesUIData?: string[];
+  dataSource?: DataSource;
+  hasSecurityAccess?: boolean;
+  uiData?: string;
 }
 
 // Encode a TI parameter for the OData write body.
@@ -552,26 +672,6 @@ export class ProcessService {
   }
 
   /**
-   * Write HasSecurityAccess and the Architect action settings in one PATCH.
-   * An undefined field is left out, so the server keeps its value.
-   */
-  async updateDeployMeta(
-    processName: string,
-    meta: {
-      hasSecurityAccess?: boolean | undefined;
-      uiData?: string | undefined;
-    },
-  ): Promise<void> {
-    const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    await this.http.request<void>("PATCH", path, {
-      ...(meta.hasSecurityAccess !== undefined
-        ? { HasSecurityAccess: meta.hasSecurityAccess }
-        : {}),
-      ...(meta.uiData !== undefined ? { UIData: meta.uiData } : {}),
-    });
-  }
-
-  /**
    * Run the callgraph fetch against the query shape this connection accepts,
    * discovering it on first use.
    *
@@ -691,10 +791,13 @@ export class ProcessService {
    */
   async getAllCode(
     includeControl?: boolean,
+    top?: undefined,
+    tabs?: ReadonlyArray<keyof ProcessCode>,
   ): Promise<Array<ProcessCode & { name: string; hasSecurityAccess: boolean }>>;
   async getAllCode(
     includeControl: boolean,
     top: number,
+    tabs?: ReadonlyArray<keyof ProcessCode>,
   ): Promise<{
     items: Array<ProcessCode & { name: string; hasSecurityAccess: boolean }>;
     /** Server-side total ($count=true); undefined when the server omitted @odata.count. */
@@ -703,6 +806,7 @@ export class ProcessService {
   async getAllCode(
     includeControl = false,
     top?: number,
+    tabs?: ReadonlyArray<keyof ProcessCode>,
   ): Promise<
     | Array<ProcessCode & { name: string; hasSecurityAccess: boolean }>
     | {
@@ -715,15 +819,20 @@ export class ProcessService {
     const filter = includeControl ? "" : "&$filter=not startswith(Name,'}')";
     const cap =
       top !== undefined ? `&$orderby=Name&$top=${top}&$count=true` : "";
-    const path = `/api/v1/Processes?$select=Name,PrologProcedure,MetadataProcedure,DataProcedure,EpilogProcedure,HasSecurityAccess${filter}${cap}`;
+    const selectedTabs =
+      tabs && tabs.length > 0
+        ? [...new Set(tabs)]
+        : (["prolog", "metadata", "data", "epilog"] as const);
+    const procSelect = selectedTabs.map((t) => TAB_PROCEDURE[t]).join(",");
+    const path = `/api/v1/Processes?$select=Name,${procSelect},HasSecurityAccess${filter}${cap}`;
     const response = await this.http.request<{
       "@odata.count"?: number;
       value: Array<{
         Name: string;
-        PrologProcedure: string;
-        MetadataProcedure: string;
-        DataProcedure: string;
-        EpilogProcedure: string;
+        PrologProcedure?: string;
+        MetadataProcedure?: string;
+        DataProcedure?: string;
+        EpilogProcedure?: string;
         HasSecurityAccess?: boolean;
       }>;
     }>("GET", path);
@@ -778,24 +887,6 @@ export class ProcessService {
   }
 
   /**
-   * Update one or more code tabs of a TI process (partial update).
-   * PATCH /api/v1/Processes('{name}') with only the tabs to update.
-   */
-  async updateCode(
-    processName: string,
-    code: Partial<ProcessCode>,
-  ): Promise<void> {
-    const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    const body: Record<string, string> = {};
-    if (code.prolog !== undefined) body.PrologProcedure = code.prolog;
-    if (code.metadata !== undefined) body.MetadataProcedure = code.metadata;
-    if (code.data !== undefined) body.DataProcedure = code.data;
-    if (code.epilog !== undefined) body.EpilogProcedure = code.epilog;
-
-    await this.http.request<void>("PATCH", path, body);
-  }
-
-  /**
    * Read the whole process code as TM1's native `#region <Tab>` / `#endregion`
    * blob. GET /api/v1/Processes('{name}')/Code/$value (text/plain). Empty tabs
    * are omitted by the server; newlines are CRLF.
@@ -806,29 +897,68 @@ export class ProcessService {
   }
 
   /**
-   * Write the whole process code from a native `#region` blob. PATCH
-   * /api/v1/Processes('{name}') { Code }. The server parses the region markers
-   * and does a FULL replace of all four tabs — tabs whose region is absent are
-   * cleared. `$value` PUT is not supported by TM1, so this JSON PATCH is the
-   * only write path.
+   * Apply any combination of process fields (code tabs or `#region` blob,
+   * parameters, variables, column layout, datasource, HasSecurityAccess, UIData)
+   * in a single PATCH /api/v1/Processes('{name}'). No-ops when the resulting
+   * body is empty.
    */
-  async updateCodeBlob(processName: string, blob: string): Promise<void> {
-    const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    await this.http.request<void>("PATCH", path, { Code: blob });
-  }
+  async update(processName: string, patch: ProcessUpdate): Promise<void> {
+    if (patch.variables !== undefined) {
+      // TM1 rejects these exact names (case matters) with "Invalid variable
+      // name supplied" and does not say which one (11.8, 12.5 and SaaS 12.6,
+      // measured 2026-10-15). Architect-era .pro files such as Bedrock's
+      // cube.data.import declare them; name them here instead.
+      const reserved = patch.variables
+        .map((v) => v.name)
+        .filter((n) => RESERVED_VARIABLE_NAMES.has(n));
+      if (reserved.length > 0) {
+        throw new TM1Error({
+          code: TM1ErrorCode.VALIDATION_ERROR,
+          message: `Variable name(s) ${reserved.join(", ")} are reserved by TM1 and cannot be set over REST. Remove them from the variables list.`,
+        });
+      }
+    }
 
-  /**
-   * Set HasSecurityAccess flag on process.
-   * PATCH /api/v1/Processes('{name}') { HasSecurityAccess }.
-   */
-  async updateSecurityAccess(
-    processName: string,
-    hasSecurityAccess: boolean,
-  ): Promise<void> {
+    const body: Record<string, unknown> = {};
+    if (patch.codeBlob !== undefined) body.Code = patch.codeBlob;
+    if (patch.code !== undefined) {
+      if (patch.code.prolog !== undefined)
+        body.PrologProcedure = patch.code.prolog;
+      if (patch.code.metadata !== undefined)
+        body.MetadataProcedure = patch.code.metadata;
+      if (patch.code.data !== undefined) body.DataProcedure = patch.code.data;
+      if (patch.code.epilog !== undefined)
+        body.EpilogProcedure = patch.code.epilog;
+    }
+    if (patch.parameters !== undefined) {
+      body.Parameters = patch.parameters.map(encodeParameter);
+    }
+    if (patch.variables !== undefined) {
+      body.Variables = patch.variables.map(encodeVariable);
+    }
+    // Patching Variables alone leaves whatever VariablesUIData the process
+    // already has (measured on 12.5), which is right for an edit that keeps the
+    // column layout and wrong for one that changes it — hence the explicit
+    // field for callers that carry the source layout (git/.pro import).
+    if (patch.variablesUIData !== undefined) {
+      body.VariablesUIData = patch.variablesUIData;
+    }
+    if (patch.dataSource !== undefined) {
+      body.DataSource = encodeDataSource(
+        patch.dataSource,
+        this.http.logger,
+        processName,
+      );
+    }
+    if (patch.hasSecurityAccess !== undefined) {
+      body.HasSecurityAccess = patch.hasSecurityAccess;
+    }
+    if (patch.uiData !== undefined) body.UIData = patch.uiData;
+
+    if (Object.keys(body).length === 0) return;
+
     const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    await this.http.request<void>("PATCH", path, {
-      HasSecurityAccess: hasSecurityAccess,
-    });
+    await this.http.request<void>("PATCH", path, body);
   }
 
   /**
@@ -890,49 +1020,23 @@ export class ProcessService {
         "Unknown TI datasource type from TM1; passing through unchanged",
       );
     }
-    return {
-      type: ds.Type as DataSource["type"],
-      ...(ds.dataSourceNameForServer !== undefined
-        ? { dataSourceNameForServer: ds.dataSourceNameForServer }
-        : {}),
-      ...(ds.dataSourceNameForClient !== undefined
-        ? { dataSourceNameForClient: ds.dataSourceNameForClient }
-        : {}),
-      ...(ds.asciiDelimiterType !== undefined
-        ? { asciiDelimiterType: ds.asciiDelimiterType }
-        : {}),
-      ...(ds.asciiDelimiterChar !== undefined
-        ? { asciiDelimiterChar: ds.asciiDelimiterChar }
-        : {}),
-      ...(ds.asciiQuoteCharacter !== undefined
-        ? { asciiQuoteCharacter: ds.asciiQuoteCharacter }
-        : {}),
-      ...(ds.asciiHeaderRecords !== undefined
-        ? { asciiHeaderRecords: ds.asciiHeaderRecords }
-        : {}),
-      ...(ds.asciiDecimalSeparator !== undefined
-        ? { asciiDecimalSeparator: ds.asciiDecimalSeparator }
-        : {}),
-      ...(ds.asciiThousandSeparator !== undefined
-        ? { asciiThousandSeparator: ds.asciiThousandSeparator }
-        : {}),
-      ...(ds.usesUnicode !== undefined ? { usesUnicode: ds.usesUnicode } : {}),
-      ...(ds.userName !== undefined ? { userName: ds.userName } : {}),
-      // Never surface the ODBC datasource password to the caller/LLM — return a
-      // presence marker so the field stays observable without leaking the credential.
-      ...(ds.password !== undefined
-        ? {
-            password: opts?.includeSecrets
-              ? ds.password
-              : ds.password
-                ? "[redacted]"
-                : "",
-          }
-        : {}),
-      ...(ds.query !== undefined ? { query: ds.query } : {}),
-      ...(ds.view !== undefined ? { view: ds.view } : {}),
-      ...(ds.subset !== undefined ? { subset: ds.subset } : {}),
-    };
+    const result: DataSource = { type: ds.Type as DataSource["type"] };
+    for (const field of DATASOURCE_FIELDS) {
+      if (ds[field] !== undefined) {
+        (result as Record<string, unknown>)[field] = ds[field];
+      }
+    }
+    if (ds.usesUnicode !== undefined) result.usesUnicode = ds.usesUnicode;
+    // Never surface the ODBC datasource password to the caller/LLM — return a
+    // presence marker so the field stays observable without leaking the credential.
+    if (ds.password !== undefined) {
+      result.password = opts?.includeSecrets
+        ? ds.password
+        : ds.password
+          ? REDACTED
+          : "";
+    }
+    return result;
   }
 
   /**
@@ -994,53 +1098,6 @@ export class ProcessService {
           ...(ds?.subset !== undefined ? { subset: ds.subset } : {}),
         };
       });
-  }
-
-  /**
-   * Update the data source configuration of a TI process.
-   * PATCH /api/v1/Processes('{name}') with DataSource object.
-   */
-  async updateDataSource(
-    processName: string,
-    dataSource: DataSource,
-  ): Promise<void> {
-    const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    const dsBody: Record<string, unknown> = { Type: dataSource.type };
-    if (dataSource.dataSourceNameForServer !== undefined)
-      dsBody.dataSourceNameForServer = dataSource.dataSourceNameForServer;
-    if (dataSource.dataSourceNameForClient !== undefined)
-      dsBody.dataSourceNameForClient = dataSource.dataSourceNameForClient;
-    if (dataSource.asciiDelimiterType !== undefined)
-      dsBody.asciiDelimiterType = dataSource.asciiDelimiterType;
-    if (dataSource.asciiDelimiterChar !== undefined)
-      dsBody.asciiDelimiterChar = dataSource.asciiDelimiterChar;
-    if (dataSource.asciiQuoteCharacter !== undefined)
-      dsBody.asciiQuoteCharacter = dataSource.asciiQuoteCharacter;
-    if (dataSource.asciiHeaderRecords !== undefined)
-      dsBody.asciiHeaderRecords = dataSource.asciiHeaderRecords;
-    if (dataSource.asciiDecimalSeparator !== undefined)
-      dsBody.asciiDecimalSeparator = dataSource.asciiDecimalSeparator;
-    if (dataSource.asciiThousandSeparator !== undefined)
-      dsBody.asciiThousandSeparator = dataSource.asciiThousandSeparator;
-    if (dataSource.usesUnicode !== undefined) {
-      if (acceptsUsesUnicode(dataSource.type)) {
-        dsBody.usesUnicode = dataSource.usesUnicode;
-      } else {
-        this.http.logger.warn(
-          { processName, dataSourceType: dataSource.type },
-          "DataSource.usesUnicode applies to ODBC sources only and is being dropped from the PATCH (TM1 rejects it as 'unprocessed properties' for other types)",
-        );
-      }
-    }
-    if (dataSource.userName !== undefined)
-      dsBody.userName = dataSource.userName;
-    if (dataSource.password !== undefined)
-      dsBody.password = dataSource.password;
-    if (dataSource.query !== undefined) dsBody.query = dataSource.query;
-    if (dataSource.view !== undefined) dsBody.view = dataSource.view;
-    if (dataSource.subset !== undefined) dsBody.subset = dataSource.subset;
-
-    await this.http.request<void>("PATCH", path, { DataSource: dsBody });
   }
 
   /**
@@ -1135,95 +1192,14 @@ export class ProcessService {
   }
 
   /**
-   * Update the variables of a TI process (column-name mapping for ASCII/ODBC sources).
-   * Required after setting an ASCII DataSource.
-   * PATCH /api/v1/Processes('{name}') with Variables array.
-   */
-  async updateVariables(
-    processName: string,
-    vars: ProcessVariable[] | undefined,
-    variablesUIData?: string[],
-  ): Promise<void> {
-    const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    const body: Record<string, unknown> = {};
-    // undefined = leave the variables alone and patch only the column layout.
-    if (vars !== undefined) {
-      // TM1 rejects these exact names (case matters) with "Invalid variable
-      // name supplied" and does not say which one (11.8, 12.5 and SaaS 12.6,
-      // measured 2026-10-15). Architect-era .pro files such as Bedrock's
-      // cube.data.import declare them; name them here instead.
-      const reserved = vars
-        .map((v) => v.name)
-        .filter((n) => RESERVED_VARIABLE_NAMES.has(n));
-      if (reserved.length > 0) {
-        throw new TM1Error({
-          code: TM1ErrorCode.VALIDATION_ERROR,
-          message: `Variable name(s) ${reserved.join(", ")} are reserved by TM1 and cannot be set over REST. Remove them from the variables list.`,
-        });
-      }
-      body.Variables = vars.map((v) => ({
-        Name: v.name,
-        Type: v.type,
-        Position: v.position,
-        StartByte: v.startByte ?? 0,
-        EndByte: v.endByte ?? 0,
-      }));
-    }
-    // Patching Variables alone leaves whatever VariablesUIData the process
-    // already has (measured on 12.5), which is right for an edit that keeps the
-    // column layout and wrong for one that changes it — hence the explicit
-    // parameter for callers that carry the source layout (git/.pro import).
-    if (variablesUIData !== undefined) body.VariablesUIData = variablesUIData;
-    await this.http.request<void>("PATCH", path, body);
-  }
-
-  /**
-   * Update the parameters of a TI process.
-   * PATCH /api/v1/Processes('{name}') with Parameters array.
-   */
-  async updateParameters(
-    processName: string,
-    params: ProcessParameter[],
-  ): Promise<void> {
-    const path = `/api/v1/Processes('${odataKey(processName)}')`;
-    const body = {
-      Parameters: params.map(encodeParameter),
-    };
-    await this.http.request<void>("PATCH", path, body);
-  }
-
-  /**
    * Compile a saved TI process to check syntax without executing it.
    * POST /api/v1/Processes('{name}')/tm1.Compile
    */
   async compile(processName: string): Promise<CompileResult> {
     const path = `/api/v1/Processes('${odataKey(processName)}')/tm1.Compile`;
-    try {
-      const response = await this.http.request<{
-        value?: Array<{
-          LineNumber?: number;
-          Procedure?: string;
-          Message?: string;
-        }>;
-      }>("POST", path, {});
-      const errors = (response?.value ?? []).map((e) => ({
-        lineNumber: e.LineNumber,
-        procedure: e.Procedure,
-        message: e.Message ?? "",
-      }));
-      return { success: errors.length === 0, errors };
-    } catch (err) {
-      // Systemic transport/auth failures must propagate rather than be reported
-      // as a compile failure — an outage is not a broken process.
-      rethrowIfSystemic(err);
-      if (err instanceof TM1Error) {
-        return {
-          success: false,
-          errors: [{ message: err.details ?? err.message }],
-        };
-      }
-      throw err;
-    }
+    return toCompileResult(() =>
+      this.http.request<RawCompileResponse>("POST", path, {}),
+    );
   }
 
   /**
@@ -1248,74 +1224,18 @@ export class ProcessService {
     }
 
     if (input.variables) {
-      processBody.Variables = input.variables.map((v) => ({
-        Name: v.name,
-        Type: v.type,
-        Position: v.position,
-        StartByte: v.startByte ?? 0,
-        EndByte: v.endByte ?? 0,
-      }));
+      processBody.Variables = input.variables.map(encodeVariable);
     }
 
-    if (input.dataSource) {
-      const ds = input.dataSource;
-      const dsBody: Record<string, unknown> = { Type: ds.type };
-      if (ds.dataSourceNameForServer !== undefined)
-        dsBody.dataSourceNameForServer = ds.dataSourceNameForServer;
-      if (ds.dataSourceNameForClient !== undefined)
-        dsBody.dataSourceNameForClient = ds.dataSourceNameForClient;
-      if (ds.asciiDelimiterType !== undefined)
-        dsBody.asciiDelimiterType = ds.asciiDelimiterType;
-      if (ds.asciiDelimiterChar !== undefined)
-        dsBody.asciiDelimiterChar = ds.asciiDelimiterChar;
-      if (ds.asciiQuoteCharacter !== undefined)
-        dsBody.asciiQuoteCharacter = ds.asciiQuoteCharacter;
-      if (ds.asciiHeaderRecords !== undefined)
-        dsBody.asciiHeaderRecords = ds.asciiHeaderRecords;
-      if (ds.asciiDecimalSeparator !== undefined)
-        dsBody.asciiDecimalSeparator = ds.asciiDecimalSeparator;
-      if (ds.asciiThousandSeparator !== undefined)
-        dsBody.asciiThousandSeparator = ds.asciiThousandSeparator;
-      // usesUnicode: ODBC-only, on every version — see acceptsUsesUnicode().
-      if (ds.usesUnicode !== undefined && acceptsUsesUnicode(ds.type)) {
-        dsBody.usesUnicode = ds.usesUnicode;
-      }
-      if (ds.userName !== undefined) dsBody.userName = ds.userName;
-      if (ds.password !== undefined) dsBody.password = ds.password;
-      if (ds.query !== undefined) dsBody.query = ds.query;
-      if (ds.view !== undefined) dsBody.view = ds.view;
-      if (ds.subset !== undefined) dsBody.subset = ds.subset;
-      processBody.DataSource = dsBody;
-    } else {
-      processBody.DataSource = { Type: "None" };
-    }
+    processBody.DataSource = input.dataSource
+      ? encodeDataSource(input.dataSource, this.http.logger, input.name)
+      : { Type: "None" };
 
-    try {
-      const response = await this.http.request<{
-        value?: Array<{
-          LineNumber?: number;
-          Procedure?: string;
-          Message?: string;
-        }>;
-      }>("POST", path, { Process: processBody });
-      const errors = (response?.value ?? []).map((e) => ({
-        lineNumber: e.LineNumber,
-        procedure: e.Procedure,
-        message: e.Message ?? "",
-      }));
-      return { success: errors.length === 0, errors };
-    } catch (err) {
-      // Systemic transport/auth failures must propagate rather than be reported
-      // as a compile failure — an outage is not a broken process.
-      rethrowIfSystemic(err);
-      if (err instanceof TM1Error) {
-        return {
-          success: false,
-          errors: [{ message: err.details ?? err.message }],
-        };
-      }
-      throw err;
-    }
+    return toCompileResult(() =>
+      this.http.request<RawCompileResponse>("POST", path, {
+        Process: processBody,
+      }),
+    );
   }
 }
 

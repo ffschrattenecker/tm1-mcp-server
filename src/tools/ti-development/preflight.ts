@@ -4,6 +4,7 @@
 //
 // Opt-in syntax preflight delegates directly to TM1's native tm1.CompileProcess.
 import type { TM1Client } from "../../tm1-client.js";
+import type { ProcessUpdate } from "../../tm1-client/services/process-service.js";
 import type { TiTab } from "../../schemas/processes.js";
 import type {
   DataSource,
@@ -126,113 +127,53 @@ export async function runChecks(
   };
 }
 
-export interface DeployParts {
-  parameters: ProcessParameter[];
-  variables: ProcessVariable[];
-  variablesUIData?: string[];
-  dataSource: DataSource;
-  uiData?: string;
-  hasSecurityAccess?: boolean;
+function createHint(n: string): string {
+  return `Process create failed mid-import. Name '${n}' may already exist (mode=create would have caught — likely race) or contain invalid characters. Verify state with tm1_rest_read Processes('${n}')?$select=Name before retry.`;
 }
 
-function withHint(p: Promise<void>, hint: string | undefined): Promise<void> {
-  return hint === undefined ? p : withToolHint(p, hint);
+function updateHint(n: string, exists: boolean, dsType?: string): string {
+  const dsNote = dsType
+    ? ` (datasource type=${dsType}: verify credentials/path, ASCII file existence, ODBC DSN or dataSourcePassword, view name)`
+    : "";
+  return `Process update failed after '${n}' was ${exists ? "located" : "created"}${dsNote}. ${
+    exists
+      ? "The process on the server is unchanged (single atomic PATCH)."
+      : `An empty process shell exists on the server. Re-run with mode=update once root cause is fixed, or tm1_rest_write DELETE Processes('${n}') to roll back.`
+  }`;
 }
 
 /**
- * Deploy steps after the code is written: parameters, variables, datasource,
- * then deploy meta. The file is the whole truth, so an empty list or a None
- * source is sent too; TM1 applies both (measured on 11.8 and 12.5). With
- * `skipEmptyIfNew`, a process this call creates skips the empty steps.
- * Variables without a column layout keep the server's layout; with one they
- * replace it. A POST does not create UIData and a PATCH without it leaves it
- * alone, so deploy meta is sent only when one of its fields is set.
+ * Create (when new), then apply the full update in a single atomic PATCH.
+ * The caller runs the mode, confirm and backup gates first.
  */
-async function applyDeployParts(
-  processes: TM1Client["processes"],
-  processName: string,
-  parts: DeployParts,
-  opts: {
-    exists: boolean;
-    skipEmptyIfNew?: boolean;
-    hints?: ReturnType<typeof installHints> | undefined;
-  },
-): Promise<void> {
-  const all = opts.exists || !opts.skipEmptyIfNew;
-  const hints = opts.hints;
-  if (all || parts.parameters.length > 0) {
-    await withHint(
-      processes.updateParameters(processName, parts.parameters),
-      hints?.parameters,
-    );
-  }
-  if (
-    all ||
-    parts.variables.length > 0 ||
-    parts.variablesUIData !== undefined
-  ) {
-    await withHint(
-      processes.updateVariables(
-        processName,
-        parts.variables,
-        parts.variablesUIData,
-      ),
-      hints?.variables,
-    );
-  }
-  if (all || parts.dataSource.type !== "None") {
-    await withHint(
-      processes.updateDataSource(processName, parts.dataSource),
-      hints?.dataSource,
-    );
-  }
-  if (parts.uiData !== undefined || parts.hasSecurityAccess !== undefined) {
-    await withHint(
-      processes.updateDeployMeta(processName, {
-        uiData: parts.uiData,
-        hasSecurityAccess: parts.hasSecurityAccess,
-      }),
-      hints?.deployMeta,
-    );
-  }
-}
-
-// Hint per install step; each names the state a failure leaves behind.
-export function installHints(n: string, exists: boolean, dsType: string) {
-  return {
-    create: `Process create failed mid-import. Name '${n}' may already exist (mode=create would have caught — likely race) or contain invalid characters. Verify state with tm1_rest_read Processes('${n}')?$select=Name before retry.`,
-    code: `Code update failed after process '${n}' was ${exists ? "located" : "created"}. PARTIAL APPLY: the process shell exists but tabs are stale/empty. Re-run with mode=update once root cause fixed, or tm1_rest_write DELETE Processes('${n}') to roll back.`,
-    parameters: `Parameter update failed for '${n}'. Code applied but parameters missing. tm1_upsert_process with mode=update + parameters=[...] to recover.`,
-    variables: `Variable update failed for '${n}'. Code+parameters applied but variables missing. tm1_upsert_process with mode=update + variables=[...] to recover.`,
-    dataSource: `Datasource update failed for '${n}' (type=${dsType}). Code+params+vars applied. Verify datasource credentials/path (ASCII file existence, ODBC DSN or dataSourcePassword, view name) and re-run with mode=update, or tm1_upsert_process with mode=update + dataSource={...}.`,
-    deployMeta: `HasSecurityAccess/UIData update failed for '${n}'. Code+params+vars+datasource applied. Re-run with mode=update once root cause fixed.`,
-  };
-}
-
-// Create (when new), write the code, then the deploy parts. The caller runs
-// the mode, confirm and backup gates first. No hints: errors pass through.
 export async function writeInstall(
   processes: TM1Client["processes"],
   processName: string,
-  def: DeployParts & Record<TiTab, string>,
+  patch: ProcessUpdate,
   opts: {
     exists: boolean;
-    skipEmptyIfNew?: boolean;
-    hints?: ReturnType<typeof installHints>;
-    writeCode?: () => Promise<void>;
+    withHints?: boolean;
   },
-): Promise<void> {
-  if (!opts.exists)
-    await withHint(processes.create(processName), opts.hints?.create);
-  await withHint(
-    opts.writeCode?.() ?? processes.updateCode(processName, def),
-    opts.hints?.code,
-  );
-  await applyDeployParts(processes, processName, def, {
-    exists: opts.exists,
-    skipEmptyIfNew: opts.skipEmptyIfNew ?? false,
-    hints: opts.hints,
-  });
+): Promise<{ created: boolean; updated: boolean }> {
+  const hasPatch = Object.values(patch).some((v) => v !== undefined);
+  let created = false;
+  if (!opts.exists) {
+    const p = processes.create(processName);
+    await (opts.withHints ? withToolHint(p, createHint(processName)) : p);
+    created = true;
+  }
+  let updated = false;
+  if (hasPatch) {
+    const p = processes.update(processName, patch);
+    await (opts.withHints
+      ? withToolHint(
+          p,
+          updateHint(processName, opts.exists, patch.dataSource?.type),
+        )
+      : p);
+    updated = true;
+  }
+  return { created, updated };
 }
 
 // The error a create/update mode refuses, or undefined when the install may run.

@@ -5,12 +5,7 @@ import { resolveLocalPath } from "../local-file.js";
 import { parseProcessFromGit, toCodeBlob } from "../../lib/git-process.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
-import {
-  deployModeError,
-  installHints,
-  runPreflight,
-  writeInstall,
-} from "./preflight.js";
+import { deployModeError, runPreflight, writeInstall } from "./preflight.js";
 import { jsonError, jsonResult } from "../format.js";
 
 export const registerImportProcessFromGit = defineTool({
@@ -133,12 +128,26 @@ export const registerImportProcessFromGit = defineTool({
     // into the four tabs. This is a full replace — tabs whose region is absent
     // are cleared. toCodeBlob sends the .ti as is (CRLF, as TM1 expects) and
     // rebuilds only a file in the extension's former layout.
-    await writeInstall(tm1Client.processes, processName, definition, {
-      exists,
-      hints: installHints(processName, exists, dataSource.type),
-      writeCode: () =>
-        tm1Client.processes.updateCodeBlob(processName, toCodeBlob(ti, parsed)),
-    });
+    await writeInstall(
+      tm1Client.processes,
+      processName,
+      {
+        codeBlob: toCodeBlob(ti, parsed),
+        parameters: definition.parameters,
+        variables: definition.variables,
+        ...(definition.variablesUIData !== undefined
+          ? { variablesUIData: definition.variablesUIData }
+          : {}),
+        dataSource: definition.dataSource,
+        ...(definition.uiData !== undefined
+          ? { uiData: definition.uiData }
+          : {}),
+        ...(definition.hasSecurityAccess !== undefined
+          ? { hasSecurityAccess: definition.hasSecurityAccess }
+          : {}),
+      },
+      { exists, withHints: true },
+    );
 
     return jsonResult({
       action: exists ? "updated" : "created",

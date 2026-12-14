@@ -43,7 +43,7 @@ function client(
       getParameters: async () => [],
       getVariables: async () => [],
       create: async () => void calls.writes.push("create"),
-      updateCode: async () => void calls.writes.push("updateCode"),
+      update: async () => void calls.writes.push("update"),
     },
   } as unknown as TM1Client;
 }
@@ -97,7 +97,7 @@ describe("tm1_upsert_process preflight", () => {
       prolog: "CellGetN('Gone', 'a');",
     });
     expect(calls.check).toEqual([]);
-    expect(calls.writes).toEqual(["create", "updateCode"]);
+    expect(calls.writes).toEqual(["create", "update"]);
   });
 
   it("checks the installed tabs when preflight:true, and writes nothing on syntax failure", async () => {
@@ -137,6 +137,6 @@ describe("tm1_upsert_process preflight", () => {
       preflight: false,
     });
     expect(calls.check).toEqual([]);
-    expect(calls.writes).toEqual(["create", "updateCode"]);
+    expect(calls.writes).toEqual(["create", "update"]);
   });
 });

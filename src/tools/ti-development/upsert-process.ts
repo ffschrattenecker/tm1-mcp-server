@@ -3,7 +3,7 @@ import { invalidateCallgraphCache } from "../../lib/callgraph/tm1-adapter.js";
 import {
   DataSourceInputSchema,
   ProcessParameterSchema,
-  ProcessVariableInputSchema,
+  ProcessVariablesInputSchema,
   TI_TABS,
 } from "../../schemas/processes.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
@@ -12,11 +12,13 @@ import {
   deployModeError,
   runChecks,
   runPreflight,
+  writeInstall,
   type PreflightPayload,
 } from "./preflight.js";
+import type { ProcessUpdate } from "../../tm1-client/services/process-service.js";
 import { diffDs, diffParams, diffVars } from "./diff-processes.js";
 import { normalizeText, tabCodeDiff } from "../../lib/line-diff.js";
-import type { DataSource } from "../../types.js";
+import type { DataSource, ProcessCode } from "../../types.js";
 import { maskCode } from "../../lib/mask-secrets.js";
 import { jsonError, jsonResult } from "../format.js";
 
@@ -24,7 +26,7 @@ export const registerUpsertProcess = defineTool({
   name: "tm1_upsert_process",
   description: [
     "Create or update a TI process from structured JSON (code tabs, parameters, variables, datasource; pairs with tm1_get_process).",
-    "TM1 has no transaction: on partial failure earlier steps are not rolled back, and the failed step is reported.",
+    "Applies all supplied fields in a single atomic PATCH (for a new process, creates the shell first then PATCHes it).",
   ],
   keywords: [
     "create process",
@@ -40,12 +42,9 @@ export const registerUpsertProcess = defineTool({
     data: z.string().optional(),
     epilog: z.string().optional(),
     parameters: z.array(ProcessParameterSchema).optional(),
-    variables: z
-      .array(ProcessVariableInputSchema)
-      .optional()
-      .describe(
-        "Replaces the complete variable list; [] removes every variable.",
-      ),
+    variables: ProcessVariablesInputSchema.optional().describe(
+      "Replaces the complete variable list; [] removes every variable.",
+    ),
     variablesUIData: z
       .array(z.string())
       .optional()
@@ -58,7 +57,7 @@ export const registerUpsertProcess = defineTool({
       .boolean()
       .optional()
       .describe(
-        "When set, applies the process's HasSecurityAccess flag via a dedicated PATCH after the other steps.",
+        "When set, applies the process's HasSecurityAccess flag in the atomic PATCH.",
       ),
     mode: z.enum(["create", "update", "upsert"]).optional().default("upsert"),
     preflight: z
@@ -123,7 +122,7 @@ export const registerUpsertProcess = defineTool({
           parameters ??
           (exists ? await tm1Client.processes.getParameters(processName) : []),
         variables:
-          variables !== undefined && variables.length > 0
+          variables !== undefined
             ? variables
             : exists
               ? await tm1Client.processes.getVariables(processName)
@@ -152,7 +151,7 @@ export const registerUpsertProcess = defineTool({
       const params = diffParams(installedParams, payload.parameters ?? []);
       // Variables and datasource change only when the caller sends them; a
       // datasource swap must not come back as "identical".
-      const sendsVars = variables !== undefined && variables.length > 0;
+      const sendsVars = variables !== undefined;
       const [installedVars, installedDs] = await Promise.all([
         sendsVars && exists
           ? tm1Client.processes.getVariableLayout(processName)
@@ -166,7 +165,7 @@ export const registerUpsertProcess = defineTool({
         : undefined;
       const ds =
         dataSource !== undefined
-          ? // updateDataSource PATCHes only the fields sent; the rest stay.
+          ? // ProcessService.update PATCHes only the fields sent; the rest stay.
             diffDs(installedDs, {
               ...installedDs,
               ...dataSource,
@@ -199,61 +198,52 @@ export const registerUpsertProcess = defineTool({
       if (failure) return jsonError(failure);
     }
 
-    if (!exists) {
-      await tm1Client.processes.create(processName);
-      trail.push("createProcess");
+    let warning: string | undefined;
+    // A Variables PATCH alone leaves the server's VariablesUIData in place
+    // (measured on 11.8 and 12.5). When the new variable count no longer
+    // matches the kept layout's non-ignored columns, the ignore markers
+    // point at the wrong columns — say so rather than guess a layout.
+    if (exists && variables !== undefined && variablesUIData === undefined) {
+      const layout = await tm1Client.processes.getVariableLayout(processName);
+      const kept = layout.variablesUIData?.length ?? 0;
+      const used = kept - layout.ignoredColumns.length;
+      if (kept > 0 && used !== variables.length) {
+        warning = `VariablesUIData left as on the server: it describes ${used} used and ${layout.ignoredColumns.length} ignored column(s), but ${variables.length} variable(s) were written. Pass variablesUIData to replace the column layout.`;
+      }
     }
 
-    if (
-      prolog !== undefined ||
-      metadata !== undefined ||
-      data !== undefined ||
-      epilog !== undefined
-    ) {
-      await tm1Client.processes.updateCode(processName, {
-        ...(prolog !== undefined ? { prolog } : {}),
-        ...(metadata !== undefined ? { metadata } : {}),
-        ...(data !== undefined ? { data } : {}),
-        ...(epilog !== undefined ? { epilog } : {}),
-      });
-      trail.push("updateProcessCode");
-    }
-    if (parameters !== undefined) {
-      await tm1Client.processes.updateParameters(processName, parameters);
-      trail.push("updateProcessParameters");
-    }
-    let warning: string | undefined;
-    if (variables !== undefined || variablesUIData !== undefined) {
-      // A Variables PATCH alone leaves the server's VariablesUIData in place
-      // (measured on 11.8 and 12.5). When the new variable count no longer
-      // matches the kept layout's non-ignored columns, the ignore markers
-      // point at the wrong columns — say so rather than guess a layout.
-      if (exists && variables !== undefined && variablesUIData === undefined) {
-        const layout = await tm1Client.processes.getVariableLayout(processName);
-        const kept = layout.variablesUIData?.length ?? 0;
-        const used = kept - layout.ignoredColumns.length;
-        if (kept > 0 && used !== variables.length) {
-          warning = `VariablesUIData left as on the server: it describes ${used} used and ${layout.ignoredColumns.length} ignored column(s), but ${variables.length} variable(s) were written. Pass variablesUIData to replace the column layout.`;
-        }
-      }
-      await tm1Client.processes.updateVariables(
-        processName,
-        variables,
-        variablesUIData,
-      );
-      trail.push("updateProcessVariables");
-    }
-    if (dataSource !== undefined) {
-      await tm1Client.processes.updateDataSource(processName, dataSource);
-      trail.push("updateProcessDataSource");
-    }
-    if (hasSecurityAccess !== undefined) {
-      await tm1Client.processes.updateSecurityAccess(
-        processName,
-        hasSecurityAccess,
-      );
-      trail.push("updateSecurityAccess");
-    }
+    const codePatch: Partial<ProcessCode> = {
+      ...(prolog !== undefined ? { prolog } : {}),
+      ...(metadata !== undefined ? { metadata } : {}),
+      ...(data !== undefined ? { data } : {}),
+      ...(epilog !== undefined ? { epilog } : {}),
+    };
+    const hasCode = Object.keys(codePatch).length > 0;
+    const patch: ProcessUpdate = {
+      ...(hasCode ? { code: codePatch } : {}),
+      ...(parameters !== undefined ? { parameters } : {}),
+      ...(variables !== undefined ? { variables } : {}),
+      ...(variablesUIData !== undefined ? { variablesUIData } : {}),
+      ...(dataSource !== undefined ? { dataSource } : {}),
+      ...(hasSecurityAccess !== undefined ? { hasSecurityAccess } : {}),
+    };
+    const updatedParts: string[] = [
+      ...(hasCode ? ["code"] : []),
+      ...(parameters !== undefined ? ["parameters"] : []),
+      ...(variables !== undefined ? ["variables"] : []),
+      ...(variablesUIData !== undefined ? ["variablesUIData"] : []),
+      ...(dataSource !== undefined ? ["dataSource"] : []),
+      ...(hasSecurityAccess !== undefined ? ["hasSecurityAccess"] : []),
+    ];
+
+    const { created, updated } = await writeInstall(
+      tm1Client.processes,
+      processName,
+      patch,
+      { exists },
+    );
+    if (created) trail.push("createProcess");
+    if (updated) trail.push("updateProcess");
 
     // Process body/parameters/datasource may have changed call sites — drop the
     // 60s callgraph TTL so the next analysis sees fresh references instead of stale graph.
@@ -291,6 +281,7 @@ export const registerUpsertProcess = defineTool({
       processName,
       action: exists ? "updated" : "created",
       appliedSteps: trail,
+      updatedParts,
       callgraphEntriesCleared,
       ...(verified !== undefined ? { verified } : {}),
       ...(compile !== undefined ? { compile } : {}),

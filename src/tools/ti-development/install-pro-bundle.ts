@@ -4,6 +4,7 @@ import { z } from "zod";
 import { TM1Error } from "../../types.js";
 import { compileUserRegex } from "../../lib/safe-regex.js";
 import { parseProFile } from "../../lib/pro-parser.js";
+import { tm1NameKey } from "../../lib/tm1-name.js";
 import { resolveLocalPath } from "../local-file.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
@@ -123,9 +124,9 @@ export const registerInstallProBundle = defineTool({
       return jsonResult({ directory, filesFound: 0, results: [] });
     }
 
-    const installed = await tm1Client.processes.list();
-    const installedNames = new Set(
-      installed.map((p: { name: string }) => p.name),
+    const installed = await tm1Client.processes.list({ namesOnly: true });
+    const installedKeys = new Set(
+      installed.map((p: { name: string }) => tm1NameKey(p.name)),
     );
 
     // Which files would replace an installed process (reported in summary / dryRun).
@@ -134,7 +135,8 @@ export const registerInstallProBundle = defineTool({
       for (const file of files) {
         try {
           const name = parseProFile(await fs.readFile(file, "utf8")).name;
-          if (name && installedNames.has(name)) overwrites.push(name);
+          if (name && installedKeys.has(tm1NameKey(name)))
+            overwrites.push(name);
         } catch {
           /* unreadable or unparseable — reported per file below */
         }
@@ -157,10 +159,11 @@ export const registerInstallProBundle = defineTool({
         });
         continue;
       }
+      let processName: string | null = null;
       try {
         const body = await fs.readFile(file, "utf8");
         const parsed = parseProFile(body);
-        const processName = parsed.name;
+        processName = parsed.name || null;
         if (!processName) {
           results.push({
             file,
@@ -190,7 +193,7 @@ export const registerInstallProBundle = defineTool({
           }
         }
 
-        const exists = installedNames.has(processName);
+        const exists = installedKeys.has(tm1NameKey(processName));
         const modeError = deployModeError(mode, exists, processName);
         if (modeError) {
           results.push({
@@ -212,11 +215,30 @@ export const registerInstallProBundle = defineTool({
           continue;
         }
 
-        await writeInstall(tm1Client.processes, processName, parsed, {
-          exists,
-          skipEmptyIfNew: true,
-        });
-        installedNames.add(processName);
+        await writeInstall(
+          tm1Client.processes,
+          processName,
+          {
+            code: {
+              prolog: parsed.prolog,
+              metadata: parsed.metadata,
+              data: parsed.data,
+              epilog: parsed.epilog,
+            },
+            parameters: parsed.parameters,
+            variables: parsed.variables,
+            ...(parsed.variablesUIData !== undefined
+              ? { variablesUIData: parsed.variablesUIData }
+              : {}),
+            dataSource: parsed.dataSource,
+            ...(parsed.uiData !== undefined ? { uiData: parsed.uiData } : {}),
+            ...(parsed.hasSecurityAccess !== undefined
+              ? { hasSecurityAccess: parsed.hasSecurityAccess }
+              : {}),
+          },
+          { exists },
+        );
+        installedKeys.add(tm1NameKey(processName));
         results.push({
           file,
           processName,
@@ -229,7 +251,7 @@ export const registerInstallProBundle = defineTool({
             : ((err as Error).message ?? String(err));
         results.push({
           file,
-          processName: null,
+          processName,
           status: "error",
           error: msg,
         });

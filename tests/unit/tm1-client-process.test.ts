@@ -305,15 +305,17 @@ describe("TM1Client – ProcessService", () => {
     });
   });
 
-  // ── updateProcessCode() ──────────────────────────────────────────────────
+  // ── update() ─────────────────────────────────────────────────────────────
 
-  describe("updateCode()", () => {
+  describe("update()", () => {
     it("should PATCH only the specified tabs", async () => {
       fetchSpy.mockResolvedValueOnce(mock204Response());
 
-      await client.processes.updateCode("TestProcess", {
-        prolog: "# New Prolog",
-        data: "# New Data",
+      await client.processes.update("TestProcess", {
+        code: {
+          prolog: "# New Prolog",
+          data: "# New Data",
+        },
       });
 
       const [url, opts] = fetchSpy.mock.calls[0];
@@ -326,6 +328,54 @@ describe("TM1Client – ProcessService", () => {
       });
       expect(body.MetadataProcedure).toBeUndefined();
       expect(body.EpilogProcedure).toBeUndefined();
+    });
+
+    it("combines code, parameters, variables, layout, datasource, HasSecurityAccess, and UIData into a single PATCH", async () => {
+      fetchSpy.mockResolvedValueOnce(mock204Response());
+
+      await client.processes.update("Sales.Load", {
+        code: { prolog: "sCube = 'Sales';" },
+        parameters: [{ name: "pRegion", type: "String", defaultValue: "East" }],
+        variables: [{ name: "vProduct", type: "String", position: 1 }],
+        variablesUIData: ["VarType=32\fColType=827\f"],
+        dataSource: {
+          type: "ASCII",
+          dataSourceNameForServer: "/data/sales.csv",
+        },
+        hasSecurityAccess: true,
+        uiData: "CubeAction=1511\f",
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, opts] = fetchSpy.mock.calls[0];
+      expect(url).toContain("/api/v1/Processes('Sales.Load')");
+      expect(opts.method).toBe("PATCH");
+      expect(JSON.parse(opts.body)).toEqual({
+        PrologProcedure: "sCube = 'Sales';",
+        Parameters: [{ Name: "pRegion", Type: 1, Value: "East" }],
+        Variables: [
+          {
+            Name: "vProduct",
+            Type: "String",
+            Position: 1,
+            StartByte: 0,
+            EndByte: 0,
+          },
+        ],
+        VariablesUIData: ["VarType=32\fColType=827\f"],
+        DataSource: {
+          Type: "ASCII",
+          dataSourceNameForServer: "/data/sales.csv",
+        },
+        HasSecurityAccess: true,
+        UIData: "CubeAction=1511\f",
+      });
+    });
+
+    it("no-ops without sending an HTTP request when the patch is empty", async () => {
+      await client.processes.update("Sales.Load", {});
+      await client.processes.update("Sales.Load", { code: {} });
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -377,9 +427,9 @@ describe("TM1Client – ProcessService", () => {
     });
   });
 
-  // ── updateProcessDataSource() ────────────────────────────────────────────
+  // ── update() – DataSource ────────────────────────────────────────────────
 
-  describe("updateDataSource()", () => {
+  describe("update() – DataSource", () => {
     it.each([
       [
         "ASCII",
@@ -413,7 +463,9 @@ describe("TM1Client – ProcessService", () => {
     ])("PATCHes the %s DataSource shape", async (_type, input, expected) => {
       fetchSpy.mockResolvedValueOnce(mock204Response());
 
-      await client.processes.updateDataSource("ImportCSV", input as never);
+      await client.processes.update("ImportCSV", {
+        dataSource: input as never,
+      });
 
       const [url, opts] = fetchSpy.mock.calls[0];
       expect(url).toContain("/api/v1/Processes('ImportCSV')");
@@ -421,6 +473,31 @@ describe("TM1Client – ProcessService", () => {
       const body = JSON.parse(opts.body);
       expect(body.DataSource).toEqual(expected);
     });
+
+    it.each(["***", "[redacted]"])(
+      "omits password when it equals redaction placeholder %j",
+      async (placeholder) => {
+        fetchSpy.mockResolvedValueOnce(mock204Response());
+
+        await client.processes.update("ImportODBC", {
+          dataSource: {
+            type: "ODBC",
+            dataSourceNameForServer: "SalesDSN",
+            userName: "svc",
+            password: placeholder,
+          },
+        });
+
+        const [, opts] = fetchSpy.mock.calls[0];
+        const body = JSON.parse(opts.body);
+        expect(body.DataSource).toEqual({
+          Type: "ODBC",
+          dataSourceNameForServer: "SalesDSN",
+          userName: "svc",
+        });
+        expect(body.DataSource).not.toHaveProperty("password");
+      },
+    );
 
     // usesUnicode is an ODBC setting, not a version one. 11.8 rejects it for an
     // ASCII source ("unprocessed properties") and accepts it for an ODBC source,
@@ -470,7 +547,7 @@ describe("TM1Client – ProcessService", () => {
         const c = stubbedClient(cfg, "sess");
         fetchSpy.mockResolvedValueOnce(mock204Response());
 
-        await c.processes.updateDataSource("ImportODBC", input as never);
+        await c.processes.update("ImportODBC", { dataSource: input as never });
 
         const [, opts] = fetchSpy.mock.calls[0];
         const body = JSON.parse(opts.body);
@@ -484,7 +561,7 @@ describe("TM1Client – ProcessService", () => {
   // the declared `type` (and emit the correct OData enum: String=1, Numeric=2),
   // otherwise a Numeric param whose default arrives as a string is stored as
   // String. Verified against a live PATCH+read roundtrip.
-  describe("updateParameters() – parameter encoding", () => {
+  describe("update() – parameter encoding", () => {
     it.each([
       [
         "String and Numeric, with Prompt on the String one",
@@ -537,7 +614,9 @@ describe("TM1Client – ProcessService", () => {
     ])("encodes %s", async (_label, params, expected) => {
       fetchSpy.mockResolvedValueOnce(mock204Response());
 
-      await client.processes.updateParameters("TestProcess", params as never);
+      await client.processes.update("TestProcess", {
+        parameters: params as never,
+      });
 
       const [url, opts] = fetchSpy.mock.calls[0];
       expect(url).toContain("/api/v1/Processes('TestProcess')");
@@ -547,23 +626,25 @@ describe("TM1Client – ProcessService", () => {
     });
   });
 
-  describe("updateVariables() – reserved names", () => {
+  describe("update() – reserved variable names", () => {
     it("names NVALUE/SVALUE/VALUE_IS_STRING instead of sending them", async () => {
       await expect(
-        client.processes.updateVariables("Proc", [
-          { name: "v1", type: "String", position: 1 },
-          { name: "NVALUE", type: "Numeric", position: 0 },
-          { name: "VALUE_IS_STRING", type: "Numeric", position: 0 },
-        ]),
+        client.processes.update("Proc", {
+          variables: [
+            { name: "v1", type: "String", position: 1 },
+            { name: "NVALUE", type: "Numeric", position: 0 },
+            { name: "VALUE_IS_STRING", type: "Numeric", position: 0 },
+          ],
+        }),
       ).rejects.toThrow(/NVALUE, VALUE_IS_STRING are reserved/);
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it("lets other casings through, as TM1 does", async () => {
       fetchSpy.mockResolvedValueOnce(mock204Response());
-      await client.processes.updateVariables("Proc", [
-        { name: "nvalue", type: "Numeric", position: 1 },
-      ]);
+      await client.processes.update("Proc", {
+        variables: [{ name: "nvalue", type: "Numeric", position: 1 }],
+      });
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -587,11 +668,11 @@ describe("TM1Client – ProcessService", () => {
       expect(calledUrl).toContain("/Processes('My.Proc')/Code/$value");
     });
 
-    it("updateCodeBlob PATCHes { Code } to the process entity", async () => {
+    it("update({ codeBlob }) PATCHes { Code } to the process entity", async () => {
       fetchSpy.mockResolvedValueOnce(mock204Response());
       const blob = "#region Prolog\r\nsX=1;\r\n#endregion";
 
-      await client.processes.updateCodeBlob("My.Proc", blob);
+      await client.processes.update("My.Proc", { codeBlob: blob });
 
       const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
       expect(url).toContain("/Processes('My.Proc')");
@@ -672,6 +753,111 @@ describe("TM1Client – ProcessService", () => {
       expect(url).toContain("startswith(Name");
       expect(result.items).toHaveLength(1);
       expect(result.total).toBe(7);
+    });
+
+    it("selects only requested tabs (deduped) and defaults unselected tabs to empty string", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        mockResponse({
+          value: [
+            {
+              Name: "Sales.Load",
+              PrologProcedure: "sCube = 'Sales';",
+              EpilogProcedure: "SaveDataAll;",
+              HasSecurityAccess: false,
+            },
+          ],
+        }),
+      );
+
+      const rows = await client.processes.getAllCode(false, undefined, [
+        "prolog",
+        "epilog",
+        "prolog",
+      ]);
+
+      const url = String(fetchSpy.mock.calls[0][0]);
+      expect(url).toContain(
+        "$select=Name,PrologProcedure,EpilogProcedure,HasSecurityAccess",
+      );
+      expect(url).not.toContain("MetadataProcedure");
+      expect(url).not.toContain("DataProcedure");
+      expect(rows).toEqual([
+        {
+          name: "Sales.Load",
+          prolog: "sCube = 'Sales';",
+          metadata: "",
+          data: "",
+          epilog: "SaveDataAll;",
+          hasSecurityAccess: false,
+        },
+      ]);
+    });
+  });
+
+  describe("compile() and check() – secret masking & password omission", () => {
+    it("masks secrets in compile() error messages and caught TM1Error details", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        mockResponse({
+          value: [
+            {
+              LineNumber: 3,
+              Procedure: "Prolog",
+              Message: "ODBC failed: PWD=supersecret123;UID=svc",
+            },
+          ],
+        }),
+      );
+      const res1 = await client.processes.compile("Sales.Load");
+      expect(res1.success).toBe(false);
+      expect(res1.errors[0].message).not.toContain("supersecret123");
+      expect(res1.errors[0].message).toContain("***");
+
+      fetchSpy.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: "Bad Request",
+        headers: new Headers({ "content-type": "application/json" }),
+        text: vi.fn().mockResolvedValue(
+          JSON.stringify({
+            error: { message: "password=mySecretValue failed" },
+          }),
+        ),
+      });
+      const res2 = await client.processes.compile("Sales.Load");
+      expect(res2.success).toBe(false);
+      expect(res2.errors[0].message).not.toContain("mySecretValue");
+      expect(res2.errors[0].message).toContain("***");
+    });
+
+    it("omits redacted passwords in check() and masks secrets in check() errors", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        mockResponse({
+          value: [
+            {
+              LineNumber: 1,
+              Procedure: "Prolog",
+              Message: "password=leakedPwd",
+            },
+          ],
+        }),
+      );
+
+      const res = await client.processes.check({
+        name: "Sales.Load",
+        prolog: "bad",
+        dataSource: {
+          type: "ODBC",
+          dataSourceNameForServer: "SalesDSN",
+          password: "[redacted]",
+        },
+      });
+
+      const [, opts] = fetchSpy.mock.calls[0];
+      const sent = JSON.parse(opts.body as string);
+      expect(sent.Process.DataSource).not.toHaveProperty("password");
+      expect(res.success).toBe(false);
+      expect(res.errors[0].message).not.toContain("leakedPwd");
+      expect(res.errors[0].message).toContain("***");
     });
   });
 });

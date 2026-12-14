@@ -2,12 +2,7 @@ import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
-import {
-  deployModeError,
-  installHints,
-  runPreflight,
-  writeInstall,
-} from "./preflight.js";
+import { deployModeError, runPreflight, writeInstall } from "./preflight.js";
 import { loadProSource, PRO_SOURCE_SCHEMA } from "./pro-source.js";
 import { jsonError, jsonResult } from "../format.js";
 
@@ -77,17 +72,33 @@ export const registerImportProFile = defineTool({
       if (failure) return jsonError(failure);
     }
 
-    const allProcs = await tm1Client.processes.list({ namesOnly: true });
-    const exists = allProcs.some(
-      (p: { name: string }) => p.name === processName,
-    );
+    const exists = await tm1Client.processes.exists(processName);
     const modeError = deployModeError(mode, exists, processName);
     if (modeError) throw modeError;
 
-    await writeInstall(tm1Client.processes, processName, parsed, {
-      exists,
-      hints: installHints(processName, exists, parsed.dataSource.type),
-    });
+    await writeInstall(
+      tm1Client.processes,
+      processName,
+      {
+        code: {
+          prolog: parsed.prolog,
+          metadata: parsed.metadata,
+          data: parsed.data,
+          epilog: parsed.epilog,
+        },
+        parameters: parsed.parameters,
+        variables: parsed.variables,
+        ...(parsed.variablesUIData !== undefined
+          ? { variablesUIData: parsed.variablesUIData }
+          : {}),
+        dataSource: parsed.dataSource,
+        ...(parsed.uiData !== undefined ? { uiData: parsed.uiData } : {}),
+        ...(parsed.hasSecurityAccess !== undefined
+          ? { hasSecurityAccess: parsed.hasSecurityAccess }
+          : {}),
+      },
+      { exists, withHints: true },
+    );
 
     return jsonResult({
       action: exists ? "updated" : "created",

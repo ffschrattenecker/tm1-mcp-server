@@ -89,3 +89,22 @@ export const DataSourceInputSchema = DataSourceSchema.extend({
 export const ProcessVariableInputSchema = ProcessVariableSchema.extend({
   position: z.number().int().positive(),
 });
+
+// Reject duplicate positions on write paths (upsert, check, git import) while
+// keeping the positive-position check from ProcessVariableInputSchema.
+export const ProcessVariablesInputSchema = z
+  .array(ProcessVariableInputSchema)
+  .superRefine((vars, ctx) => {
+    const seen = new Set<number>();
+    for (let i = 0; i < vars.length; i++) {
+      const pos = vars[i]!.position;
+      if (seen.has(pos)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate variable position ${pos} (at index ${i}): each variable must have a unique positive position.`,
+          path: [i, "position"],
+        });
+      }
+      seen.add(pos);
+    }
+  });

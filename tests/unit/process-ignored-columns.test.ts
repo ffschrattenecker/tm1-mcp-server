@@ -142,24 +142,27 @@ describe("ProcessService.getVariableLayout", () => {
   });
 });
 
-describe("ProcessService.updateVariables", () => {
+describe("ProcessService.update (variables & layout)", () => {
   const vars = [{ name: "vsCustomer", type: "String" as const, position: 2 }];
 
   it("leaves the stored UI data alone when none is supplied", async () => {
     const { svc, bodies } = makeService(() => undefined);
-    await svc.updateVariables("Load.Sales", vars);
+    await svc.update("Load.Sales", { variables: vars });
     expect(bodies[0]).not.toHaveProperty("VariablesUIData");
   });
 
   it("patches only the layout when no variables are given", async () => {
     const { svc, bodies } = makeService(() => undefined);
-    await svc.updateVariables("Load.Sales", undefined, [IGNORED]);
+    await svc.update("Load.Sales", { variablesUIData: [IGNORED] });
     expect(bodies[0]).toEqual({ VariablesUIData: [IGNORED] });
   });
 
   it("writes the supplied column layout back", async () => {
     const { svc, bodies } = makeService(() => undefined);
-    await svc.updateVariables("Load.Sales", vars, [IGNORED, NORMAL_STRING]);
+    await svc.update("Load.Sales", {
+      variables: vars,
+      variablesUIData: [IGNORED, NORMAL_STRING],
+    });
     expect(bodies[0]).toMatchObject({
       VariablesUIData: [IGNORED, NORMAL_STRING],
     });

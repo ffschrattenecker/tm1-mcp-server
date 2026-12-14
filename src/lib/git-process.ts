@@ -9,7 +9,7 @@ import {
   DataSourceInputSchema,
   DataSourceSchema,
   ProcessParameterSchema,
-  ProcessVariableSchema,
+  ProcessVariablesInputSchema,
   TI_TABS,
   type TiTab,
 } from "../schemas/processes.js";
@@ -441,9 +441,9 @@ export function parseProcessFromGit(
   }
   const parameters: ProcessParameter[] = paramsResult.data;
 
-  const varsResult = z
-    .array(ProcessVariableSchema)
-    .safeParse(meta.variables ?? []);
+  const varsResult = ProcessVariablesInputSchema.safeParse(
+    meta.variables ?? [],
+  );
   if (!varsResult.success) {
     throw new Error(
       `Process JSON has invalid 'variables': ${varsResult.error.issues[0]?.message ?? "shape mismatch"}`,

@@ -4,7 +4,7 @@ import { TM1ErrorCode } from "../../types.js";
 import {
   DataSourceInputSchema,
   ProcessParameterSchema,
-  ProcessVariableSchema,
+  ProcessVariablesInputSchema,
 } from "../../schemas/processes.js";
 import { lintCode } from "./preflight.js";
 import { READ_ONLY } from "../annotations.js";
@@ -36,12 +36,9 @@ export const registerCheckProcessCode = defineTool({
       .describe(
         "TI parameters (Name, Type, defaultValue, optional Prompt). When omitted and baseProcess is set, inherited from baseProcess.",
       ),
-    variables: z
-      .array(ProcessVariableSchema)
-      .optional()
-      .describe(
-        "TI variables (column mapping for ASCII/ODBC). When omitted and baseProcess is set, inherited from baseProcess.",
-      ),
+    variables: ProcessVariablesInputSchema.optional().describe(
+      "TI variables (column mapping for ASCII/ODBC). When omitted and baseProcess is set, inherited from baseProcess.",
+    ),
     dataSource: DataSourceInputSchema.optional().describe(
       "DataSource config — defaults to { type: 'None' } when omitted",
     ),
