@@ -11,6 +11,10 @@ import {
 import { rethrowIfSystemic } from "../../tm1-client/services/fallback.js";
 import { extractSubsetUsage, type SubsetUsage } from "./subsetUsage.js";
 import {
+  extractCodeDatasource,
+  type CodeDatasource,
+} from "./codeDatasource.js";
+import {
   ASSIGNMENT_RE,
   SECTION_MARKER_RE,
   isCommentLine,
@@ -162,6 +166,8 @@ export interface ReferenceIndex {
   processParams: Map<string, string[]>;
   /** Process name (lowercased) → param-name → default value (string form), for root-env seeding. */
   processDefaults: Map<string, Map<string, string>>;
+  /** Process name (lowercased) → Prolog-assigned datasource overrides. */
+  codeDatasourceByProcess: Map<string, CodeDatasource>;
   /** Chore name (lowercased) → ordered task list. */
   choreTasks: Map<string, ChoreTaskRef[]>;
 }
@@ -731,12 +737,16 @@ export async function buildReferenceIndex(
 
   const processParams = new Map<string, string[]>();
   const processDefaults = new Map<string, Map<string, string>>();
+  const codeDatasourceByProcess = new Map<string, CodeDatasource>();
   for (const p of processes) {
-    if (p.parameters && p.parameters.length > 0) {
-      processParams.set(p.name.toLowerCase(), p.parameters);
-    }
+    const key = p.name.toLowerCase();
+    processParams.set(key, p.parameters ?? []);
     if (p.parameterDefaults && p.parameterDefaults.size > 0) {
-      processDefaults.set(p.name.toLowerCase(), p.parameterDefaults);
+      processDefaults.set(key, p.parameterDefaults);
+    }
+    const codeDs = extractCodeDatasource(p.prolog ?? "", p.parameters ?? []);
+    if (codeDs) {
+      codeDatasourceByProcess.set(key, codeDs);
     }
   }
 
@@ -760,6 +770,7 @@ export async function buildReferenceIndex(
     subsetUsageByProcess,
     processParams,
     processDefaults,
+    codeDatasourceByProcess,
     choreTasks,
   };
 }

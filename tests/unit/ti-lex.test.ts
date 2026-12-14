@@ -302,4 +302,41 @@ describe("comment helpers", () => {
     if (!r2.ok) return;
     expect(r2.ast).toHaveLength(2);
   });
+
+  it("ASSIGNMENT_RE handles #, '', and long inputs in O(n) without backtracking", () => {
+    const m1 = ASSIGNMENT_RE.exec("sVal = 'Sales #1''s'; # trailing");
+    expect(m1?.[1]).toBe("sVal");
+    expect(m1?.[2]).toBe("'Sales #1''s'");
+
+    const m2 = ASSIGNMENT_RE.exec("sVal = 'A' | 'B';");
+    expect(m2?.[1]).toBe("sVal");
+    expect(m2?.[2]).toBe("'A' | 'B'");
+
+    // Pathological input without closing quote or trailing match completes immediately.
+    const start = performance.now();
+    const longLine = "sVal = " + "a ".repeat(5000) + "#";
+    expect(ASSIGNMENT_RE.exec(longLine)?.[1]).toBe("sVal");
+    expect(ASSIGNMENT_RE.exec("sVal = " + "'".repeat(5001))).toBeNull();
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("buildProcessEnv and extractTiReferences handle # and '' inside strings", () => {
+    const env = buildProcessEnv(
+      "sCube = 'Sales #1''s'; # comment\nsView = sCube;",
+      [],
+    );
+    expect(env.vars.get("scube")).toEqual({
+      kind: "literal",
+      value: "Sales #1's",
+    });
+    expect(env.vars.get("sview")).toEqual({
+      kind: "literal",
+      value: "Sales #1's",
+    });
+
+    const refs = extractTiReferences(
+      "CellGetN('Sales #1''s', 'Region', 'Product'); # CellGetN('Ignored', 'A', 'B');",
+    );
+    expect(refs.map((r) => r.targetName)).toEqual(["Sales #1's"]);
+  });
 });

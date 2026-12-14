@@ -77,7 +77,7 @@ datasource (562-589).
 ### dimension-management (3)
 
 - `tm1_bulk_upsert_elements` — Create or update multiple elements in a TM1 hierarchy in bulk (two-pass: leafs first, then consolidations)
-- `tm1_delete_elements` — Delete many elements from one TM1 dimension hierarchy in a single call ($batch where the server supports it)
+- `tm1_delete_elements` — Delete many elements from one TM1 dimension hierarchy in a single call via $batch
 - `tm1_update_element_attribute_value` — Set attribute values on elements by writing to the }ElementAttributes_{Dim} control cube
 
 ### fileops (3)

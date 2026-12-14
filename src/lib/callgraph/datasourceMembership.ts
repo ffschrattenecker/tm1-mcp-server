@@ -1,4 +1,6 @@
 import { TM1Error, type ViewDefinition, type Subset } from "../../types.js";
+import { mapSettledWithConcurrency } from "../concurrency.js";
+import { splitDimensionHierarchy } from "../tm1-name.js";
 import type { DataSourceEntry } from "./dataFlow.js";
 import { elementKey } from "./referenceIndex.js";
 import { extractMdxMemberRefs } from "./mdxMembers.js";
@@ -55,6 +57,58 @@ export async function buildDatasourceMembership(
   // (cosmetically-different-cased identical sets share the cache; members still added with real casing).
   const evalCache = new Map<string, string[]>();
 
+  // Memoize per-(cube, view) and per-(dim, hier, subset) fetches so shared
+  // datasources are only requested once even across parallel prefetch + loop.
+  const once = <A extends unknown[], R>(
+    keyOf: (...args: A) => string,
+    fn: (...args: A) => Promise<R>,
+  ): ((...args: A) => Promise<R>) => {
+    const cache = new Map<string, Promise<R>>();
+    return (...args: A) => {
+      const key = keyOf(...args);
+      let p = cache.get(key);
+      if (!p) {
+        p = fn(...args);
+        cache.set(key, p);
+      }
+      return p;
+    };
+  };
+  const getView = once(
+    (cube: string, view: string) =>
+      `${cube.toLowerCase()}\0${view.toLowerCase()}`,
+    (cube, view) => deps.getViewDefinition(cube, view),
+  );
+  const getSubset = once(
+    (dim: string, hier: string, sub: string) =>
+      `${dim.toLowerCase()}\0${hier.toLowerCase()}\0${sub.toLowerCase()}`,
+    (dim, hier, sub) => deps.getSubset(dim, hier, sub),
+  );
+
+  // 8x parallel deduped prefetch; the ordered loop below still awaits each
+  // cached promise so fetchErrors are recorded deterministically.
+  const prefetchTasks: Array<() => Promise<unknown>> = [];
+  const seenPrefetch = new Set<string>();
+  for (const ds of dsList) {
+    if (ds.type === "TM1CubeView" && ds.sourceName && ds.view) {
+      const k = `v:${ds.sourceName.toLowerCase()}\0${ds.view.toLowerCase()}`;
+      if (!seenPrefetch.has(k)) {
+        seenPrefetch.add(k);
+        const { sourceName, view } = ds;
+        prefetchTasks.push(() => getView(sourceName, view));
+      }
+    } else if (ds.type === "TM1DimensionSubset" && ds.subset && ds.sourceName) {
+      const { dimension, hierarchy } = splitDimensionHierarchy(ds.sourceName);
+      const k = `s:${dimension.toLowerCase()}\0${hierarchy.toLowerCase()}\0${ds.subset.toLowerCase()}`;
+      if (!seenPrefetch.has(k)) {
+        seenPrefetch.add(k);
+        const { subset } = ds;
+        prefetchTasks.push(() => getSubset(dimension, hierarchy, subset));
+      }
+    }
+  }
+  await mapSettledWithConcurrency(prefetchTasks, 8, (run) => run());
+
   const addMember = (
     process: string,
     dim: string,
@@ -101,7 +155,7 @@ export async function buildDatasourceMembership(
   for (const ds of dsList) {
     try {
       if (ds.type === "TM1CubeView" && ds.sourceName && ds.view) {
-        const def = await deps.getViewDefinition(ds.sourceName, ds.view);
+        const def = await getView(ds.sourceName, ds.view);
         if (def.type === "MDX" && def.mdx) {
           // Whole-MDX-VIEW datasource: not tied to a single axis/dimension — unscoped sentinel.
           addMdx(ds.name, def.mdx, "view-mdx", "*");
@@ -176,7 +230,7 @@ export async function buildDatasourceMembership(
                 }
               }
             } else if (ax.subsetName && ax.dimensionName) {
-              const sub = await deps.getSubset(
+              const sub = await getSubset(
                 ax.dimensionName,
                 ax.hierarchyName ?? ax.dimensionName,
                 ax.subsetName,
@@ -190,8 +244,8 @@ export async function buildDatasourceMembership(
         ds.subset &&
         ds.sourceName
       ) {
-        const dim = ds.sourceName; // dataSourceNameForServer — the dimension (verify live, Task 4)
-        const sub = await deps.getSubset(dim, dim, ds.subset);
+        const { dimension, hierarchy } = splitDimensionHierarchy(ds.sourceName);
+        const sub = await getSubset(dimension, hierarchy, ds.subset);
         applySubset(ds.name, sub);
       }
     } catch (e) {

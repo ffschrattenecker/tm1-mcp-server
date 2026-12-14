@@ -1,11 +1,18 @@
 import { z } from "zod";
 import { buildIndexFromTM1 } from "../../lib/callgraph/tm1-adapter.js";
+import { applyCodeDatasources } from "../../lib/callgraph/codeDatasource.js";
 import { traceDataFlow } from "../../lib/callgraph/dataFlow.js";
 import {
   buildDatasourceMembership,
   type DatasourceMembership,
 } from "../../lib/callgraph/datasourceMembership.js";
 import { membersFromAxis } from "../../lib/callgraph/mdxMembers.js";
+import { escapeMdxName } from "../../lib/mdx.js";
+import {
+  splitDimensionHierarchy,
+  tm1NameEquals,
+  tm1NameKey,
+} from "../../lib/tm1-name.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -110,13 +117,42 @@ export const registerTraceDataFlow = defineTool({
         ],
       };
     }
-    const [index, dsList] = await Promise.all([
+    const needMembership = Boolean(
+      element && dimension && resolveDatasourceMembership,
+    );
+    const [index, storedDs, cubes] = await Promise.all([
       buildIndexFromTM1(tm1Client, { includeControl }),
       tm1Client.processes.listDataSources(includeControl),
+      needMembership ? tm1Client.cubes.list() : Promise.resolve([]),
     ]);
 
+    const { entries: dsList, unresolved: unresolvedDatasources } =
+      applyCodeDatasources(storedDs, index.codeDatasourceByProcess, {
+        cube: cubeName,
+        ...(dimension ? { dimension } : {}),
+      });
+
     let datasourceMembership: DatasourceMembership | undefined;
-    if (element && dimension && resolveDatasourceMembership) {
+    if (needMembership && dimension) {
+      const cubesWithDim = new Set(
+        cubes
+          .filter((c) => c.dimensions.some((d) => tm1NameEquals(d, dimension)))
+          .map((c) => tm1NameKey(c.name)),
+      );
+      const relevantDsList = dsList.filter((ds) => {
+        if (ds.type === "TM1CubeView" && ds.sourceName) {
+          return (
+            cubes.length === 0 || cubesWithDim.has(tm1NameKey(ds.sourceName))
+          );
+        }
+        if (ds.type === "TM1DimensionSubset" && ds.sourceName) {
+          return tm1NameEquals(
+            splitDimensionHierarchy(ds.sourceName).dimension,
+            dimension,
+          );
+        }
+        return false;
+      });
       datasourceMembership = await buildDatasourceMembership(
         {
           getViewDefinition: (cube, view) =>
@@ -130,7 +166,7 @@ export const registerTraceDataFlow = defineTool({
                   mdxSet: string,
                 ): Promise<string[]> => {
                   const res = await tm1Client.cells.executeMdx(
-                    `SELECT {${mdxSet}} ON 0 FROM [${cube.replace(/\]/g, "]]")}]`,
+                    `SELECT {${mdxSet}} ON 0 FROM [${escapeMdxName(cube)}]`,
                     1,
                   );
                   return membersFromAxis(res, dim);
@@ -138,7 +174,7 @@ export const registerTraceDataFlow = defineTool({
               }
             : {}),
         },
-        dsList,
+        relevantDsList,
       );
     }
 
@@ -182,6 +218,7 @@ export const registerTraceDataFlow = defineTool({
       ...flow,
       ...(flow.upstream ? { upstream: clip(flow.upstream) } : {}),
       ...(flow.downstream ? { downstream: clip(flow.downstream) } : {}),
+      ...(unresolvedDatasources.length ? { unresolvedDatasources } : {}),
       ...(truncated ? { truncated } : {}),
       ...(hint ? { hint } : {}),
     };

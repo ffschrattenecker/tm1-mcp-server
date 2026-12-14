@@ -165,9 +165,11 @@ export function neutralizeLine(line: string): string {
 /** A section header line in a TI tab: `572,` / `573,n` / `574,n` / `575,n`. */
 export const SECTION_MARKER_RE = /^57[2345],\d*$/;
 
+const ASSIGNMENT_RHS_TOKEN = `(?:[^'#;\\s]|'[^']*')+`;
+
 /** `var = expression` with an optional trailing `;` and comment. */
 export const ASSIGNMENT_RE = new RegExp(
-  `^\\s*(${TI_VAR})\\s*=\\s*(.+?)\\s*;?\\s*(?:#.*)?$`,
+  `^\\s*(${TI_VAR})\\s*=\\s*(${ASSIGNMENT_RHS_TOKEN}(?:\\s+${ASSIGNMENT_RHS_TOKEN})*)\\s*(?:;\\s*)?(?:#.*)?$`,
 );
 
 /** Trims `s` and cuts it so that the result, ellipsis included, is at most `max` characters. */

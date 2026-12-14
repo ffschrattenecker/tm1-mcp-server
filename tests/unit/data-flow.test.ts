@@ -44,6 +44,7 @@ function index(refs: TmReference[]): ReferenceIndex {
     subsetUsageByProcess: new Map(),
     processParams: new Map(),
     processDefaults: new Map(),
+    codeDatasourceByProcess: new Map(),
     choreTasks: new Map(),
   };
 }
@@ -474,6 +475,9 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
     expect(flow.element!.resolution).toContain(
       "(1 datasource object(s) could not be fetched — results may be incomplete)",
     );
+    expect(flow.element!.datasourceFetchErrors).toEqual([
+      { process: "P", object: "view C/vX", message: "boom" },
+    ]);
   });
 
   it("scopes computedInProcesses to the traced dimension — cross-dimension computed selectors are excluded", async () => {
@@ -580,6 +584,166 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
         funcNames: ["SubsetElementInsert"],
         access: ["source", "zero-out"],
         via: ["subset-static"],
+      },
+    ]);
+  });
+
+  it("supports Dim:Hier TM1DimensionSubset in buildDatasourceMembership and classifyElementAccess", async () => {
+    const idx = await buildReferenceIndex({
+      fetchProcesses: async () => [
+        {
+          name: "SubProc",
+          prolog: "SubsetElementInsert('Region','Sub1','North',1);",
+          metadata: "",
+          data: "",
+          epilog: "",
+          parameters: [],
+        },
+      ],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [],
+    });
+    const ds: DataSourceEntry[] = [
+      {
+        name: "SubProc",
+        type: "TM1DimensionSubset",
+        sourceName: "Region:AltHier",
+        subset: "Sub1",
+      },
+    ];
+    const seenCalls: Array<[string, string, string]> = [];
+    const membership = await buildDatasourceMembership(
+      {
+        getViewDefinition: async () => ({
+          cubeName: "Sales",
+          viewName: "V",
+          private: false,
+          type: "MDX",
+          mdx: "",
+        }),
+        getSubset: async (dim, hier, sub) => {
+          seenCalls.push([dim, hier, sub]);
+          return {
+            name: sub,
+            dimensionName: dim,
+            hierarchyName: hier,
+            private: false,
+            elements: ["North"],
+          };
+        },
+      },
+      ds,
+    );
+    expect(seenCalls).toEqual([["Region", "AltHier", "Sub1"]]);
+    const flow = traceDataFlow(idx, ds, "Sales", "both", {
+      element: { dimension: "Region", name: "North" },
+      datasourceMembership: membership,
+    });
+    expect(flow.element?.processes).toEqual([
+      {
+        process: "SubProc",
+        funcNames: ["SubsetElementInsert"],
+        access: ["source"],
+        via: ["subset-static"],
+      },
+    ]);
+  });
+
+  it("dedups shared views/subsets and prefetches in parallel", async () => {
+    let viewCalls = 0;
+    let active = 0;
+    let maxActive = 0;
+    const ds: DataSourceEntry[] = [
+      { name: "P1", type: "TM1CubeView", sourceName: "Sales", view: "Shared" },
+      { name: "P2", type: "TM1CubeView", sourceName: "Sales", view: "Shared" },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        name: `Q${i}`,
+        type: "TM1CubeView",
+        sourceName: "Sales",
+        view: `V${i}`,
+      })),
+    ];
+    const membership = await buildDatasourceMembership(
+      {
+        getViewDefinition: async (_cube, view) => {
+          if (view === "Shared") viewCalls++;
+          active++;
+          maxActive = Math.max(maxActive, active);
+          await new Promise((r) => setTimeout(r, 10));
+          active--;
+          return {
+            cubeName: "Sales",
+            viewName: view,
+            private: false,
+            type: "Native",
+            native: {
+              titles: [
+                {
+                  dimensionName: "Region",
+                  selectedElement: "North",
+                  subsetName: "",
+                },
+              ],
+              columns: [],
+              rows: [],
+            },
+          };
+        },
+        getSubset: async (dim, hier, sub) => ({
+          name: sub,
+          dimensionName: dim,
+          hierarchyName: hier,
+          private: false,
+          elements: [],
+        }),
+      },
+      ds,
+    );
+    expect(viewCalls).toBe(1);
+    expect(maxActive).toBeGreaterThan(1);
+    expect(maxActive).toBeLessThanOrEqual(8);
+    expect(
+      membership.byElement
+        .get(elementKey("Region", "North"))
+        ?.map((e) => e.process),
+    ).toContain("P2");
+  });
+
+  it("propagates datasourceSetInCode onto upstream and downstream rows", () => {
+    const idx = index([
+      ref("CodeReader", "CellPutN", "Account"),
+      ref("CodeWriter", "CellPutN", "Sales"),
+    ]);
+    const ds: DataSourceEntry[] = [
+      {
+        name: "CodeReader",
+        type: "TM1CubeView",
+        sourceName: "Sales",
+        view: "V1",
+        setInCode: true,
+      },
+      {
+        name: "CodeWriter",
+        type: "ASCII",
+        setInCode: true,
+      },
+    ];
+    const flow = traceDataFlow(idx, ds, "Sales", "both");
+    expect(flow.downstream).toEqual([
+      {
+        process: "CodeReader",
+        targetCubes: ["Account"],
+        readsVia: "datasource",
+        datasourceSetInCode: true,
+      },
+    ]);
+    expect(flow.upstream).toEqual([
+      {
+        process: "CodeWriter",
+        sourceCubes: [],
+        datasourceType: "ASCII",
+        externalSource: "ASCII file",
+        datasourceSetInCode: true,
       },
     ]);
   });

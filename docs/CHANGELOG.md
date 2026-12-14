@@ -7,8 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Prolog dynamic datasource tracing (`tm1_trace_data_flow`)**: extracts `DataSourceType`, `DatasourceNameForServer`, `DatasourceCubeview`, and `DatasourceDimensionSubset` assignments in Prolog (literals, local variables, `|` concatenation, continued lines), marks them `datasourceSetInCode`, surfaces conditional/dynamic assignments in `unresolvedDatasources`, and lists unreadable views/subsets in `element.datasourceFetchErrors`.
+- **Upfront bulk element validation & `allowStructureLoss` (`tm1_bulk_upsert_elements`)**: validates missing/String children, cycles (including through existing server edges), and type changes (String under consolidation, consolidation losing children unless `allowStructureLoss: true`) before writing anything, and unifies `dryRun: true` into `{ create, update, typeChanges, childrenReplaced }`.
+
+### Changed
+
+- **Atomic single-PATCH process writes**: `tm1_upsert_process`, `tm1_import_pro_file`, `tm1_import_process_from_git`, and `tm1_install_pro_bundle` now write all process parts in one `PATCH` instead of up to five sequential requests; `tm1_upsert_process` reports `appliedSteps` (`createProcess`, `updateProcess`, `compileProcess`) and `updatedParts`.
+- **Atomic list-order bulk element creates**: `tm1_bulk_upsert_elements` creates missing elements with a single `POST /Elements` JSON array (preserving element `Index` order on v12), deduplicates repeated element names (last entry wins), and removes the legacy non-`$batch` fallback.
+- **Faster audits, metadata, and cell pre-checks**:
+  - `tm1_audit_naming` fetches process variables, subsets, and views in one bulk request each and scans hierarchy elements 4× in parallel.
+  - `tm1_audit_feeders` filters consolidated elements server-side (`Type eq 3`), parses each cube's rules once, and caches failed hierarchy reads.
+  - `tm1_trace_data_flow` deduplicates and parallelizes (8×) view/subset membership fetches and skips views/subsets irrelevant to the traced dimension.
+  - `tm1_get_server_state` uses server-side `$top=0&$count=true` instead of five full collection listings.
+  - `tm1_search_code` fetches only the requested `tabs` procedures.
+  - `tm1_write_cells` probes hierarchies for consolidations 8× in parallel.
+
 ### Fixed
 
+- **HTTP 429 retry for TM1 v12 throttling**: retries throttled requests up to 5 times with abortable exponential backoff (honoring `Retry-After`) and surfaces an actionable error if exhausted.
+- **Keep-alive session race**: a timed-out keep-alive probe no longer clears a freshly rotated session cookie.
+- **FileOps v11/v12 correctness**: selects `Files` (v12) vs `Blobs` (v11) by server version instead of falling back (preventing masked v12 errors and extra v11 404s), refuses v12 deletes when `@odata.type` is missing, short-circuits `create_folder` on v11, and avoids walking the Applications tree twice on upload.
+- **Default member resolution (`tm1_resolve_default_members`)**: verifies against `}HierarchyProperties` (v11) / `DefaultMemberName` (v12), reads `Element.Level`, classifies `single_root` / `first_root` / `index_1`, and warns on stale stored defaults.
+- **Case- and space-insensitive TM1 name matching**: fixed `tm1_write_cells` consolidated coordinate pre-checks, `tm1_search_elements` String attribute filtering, `tm1_import_pro_file` / `tm1_install_pro_bundle` existence checks, and `Dim:Hier` alternate-hierarchy subset tracing in `tm1_trace_data_flow`.
+- **Process validation & secret masking**: `tm1_upsert_process`, `tm1_check_process_code`, and `tm1_import_process_from_git` reject duplicate variable `position` values (and `position <= 0`); `tm1_upsert_process` no longer overwrites stored ODBC passwords with `***` / `[redacted]` and honors `variables: []` in `dryRun`/`preflight`; compile/check errors pass through `maskSecretValues`.
+- **Callgraph & lexer fixes**: `tm1_analyze_callgraph` now indexes zero-parameter processes, `tm1_analyze_chore_graph` includes `unresolvedCalls`, and `ASSIGNMENT_RE` no longer truncates `#` inside single-quoted string literals.
+- **Timeout hints & packaging**: cancellable timeout hints now reference `tm1_get_activity` instead of removed `tm1_list_jobs`/`tm1_list_threads`; `prepack` uses Node `fs.rmSync` for Windows compatibility.
 - **Tarball smoke test checks the keychain binding**: it loads `@napi-rs/keyring` from the installed package, so a tree missing the platform binary fails the gate instead of passing on an unconfigured start that never touches the keychain.
 
 ## [11.6.1] - 2026-12-14

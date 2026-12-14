@@ -164,7 +164,7 @@ const TABS: ReadonlyArray<TiTab> = ["prolog", "metadata", "data", "epilog"];
 //
 // `lineOrigin[i]` is the 1-based source line that normalized line i + 1 came from,
 // so findings can point at the line the author wrote.
-function splitMultiStatementLines(src: string): {
+export function splitMultiStatementLines(src: string): {
   text: string;
   lineOrigin: number[];
 } {

@@ -21,3 +21,17 @@ export const withoutSandboxes = (dims: readonly string[]): string[] =>
   dims.length > 0 && tm1NameEquals(dims[0]!, SANDBOX_DIMENSION)
     ? dims.slice(1)
     : [...dims];
+
+/**
+ * Splits a `dimension:hierarchy` reference (e.g. from `DataSourceNameForServer`
+ * on a `TM1DimensionSubset` datasource) on the first `:`, defaulting the
+ * hierarchy to the dimension name when no colon is present.
+ */
+export const splitDimensionHierarchy = (
+  name: string,
+): { dimension: string; hierarchy: string } => {
+  const idx = name.indexOf(":");
+  return idx === -1
+    ? { dimension: name, hierarchy: name }
+    : { dimension: name.slice(0, idx), hierarchy: name.slice(idx + 1) };
+};

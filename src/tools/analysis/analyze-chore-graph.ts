@@ -80,7 +80,7 @@ export const registerAnalyzeChoreGraph = defineTool({
               t.choreParams as unknown as Record<string, unknown>[],
             )
           : t.choreParams,
-        tree: serializeNode(t.tree, maskSecrets),
+        tree: serializeNode(t.tree, maskSecrets, { unresolvedCalls: true }),
       })),
     });
   },

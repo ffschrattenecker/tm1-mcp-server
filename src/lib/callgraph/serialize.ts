@@ -35,7 +35,7 @@ function maskEnv(
 }
 
 export interface SerializeNodeOptions {
-  /** Include each node's unresolved calls (analyze_callgraph only). */
+  /** Include each node's unresolved ExecuteProcess/RunProcess calls. */
   unresolvedCalls?: boolean;
 }
 
