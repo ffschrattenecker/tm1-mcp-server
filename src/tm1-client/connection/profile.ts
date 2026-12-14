@@ -4,6 +4,7 @@
 // v12 = database-rooted paths + POST /{instance}/auth/v1/session login.
 import type { TM1Config } from "../../config.js";
 import { odataKey } from "../services/odata-page.js";
+import { CamTokenLogin, type RefreshTokenSink } from "./cam-token.js";
 
 interface LoginRequest {
   url: string;
@@ -36,10 +37,33 @@ function buildV11Authorization(config: TM1Config): string {
   return buildBasicToken(user, password);
 }
 
-export function createConnectionProfile(config: TM1Config): ConnectionProfile {
+export interface ProfileOptions {
+  /** Persists a refresh token Entra rotated to (token login only). */
+  onRefreshToken?: RefreshTokenSink | undefined;
+}
+
+export function createConnectionProfile(
+  config: TM1Config,
+  options: ProfileOptions = {},
+): ConnectionProfile {
   if (config.version === 12) {
-    // Implemented in Task 3.
     return createV12Profile(config);
+  }
+
+  const { camToken } = config;
+  if (camToken) {
+    const login = new CamTokenLogin(
+      { ...config, camToken },
+      options.onRefreshToken,
+    );
+    return {
+      resolveApiPath: (path) => path,
+      buildLoginRequest: async () => ({
+        url: `${config.baseUrl}/api/v1/Configuration/ProductVersion`,
+        method: "GET",
+        headers: { Authorization: `CAMPassport ${await login.passport()}` },
+      }),
+    };
   }
 
   return {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import "./load-env.js";
+import { closeTm1Dispatchers } from "./tm1-client/dispatcher.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type pino from "pino";
@@ -28,6 +29,14 @@ async function main(): Promise<void> {
   if (process.argv[2] === "secrets") {
     const { runSecretsCli } = await import("./secrets-cli.js");
     process.exit(await runSecretsCli(process.argv.slice(3), process.env));
+  }
+  if (process.argv[2] === "login") {
+    // exitCode, not process.exit(): exiting while the SOCKS sockets of the
+    // TM1 check are still closing trips a libuv assertion on Windows.
+    const { runLoginCli } = await import("./login-cli.js");
+    process.exitCode = await runLoginCli(process.argv.slice(3), process.env);
+    await closeTm1Dispatchers();
+    return;
   }
 
   const settings = loadServerSettings();

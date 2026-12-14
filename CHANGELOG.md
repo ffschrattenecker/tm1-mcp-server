@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Entra ID sign-in through CAM** (`TM1_CAM_URL`, `tm1-mcp-server login <connection>`): a v11 TM1 behind an MFA-enforcing CAM namespace takes no password, and a hand-pasted `TM1_CAM_PASSPORT` died within the hour; the server now renews the passport from a keychain-held refresh token on every login.
+
 ## [11.0.0] - 2026-11-18
 
 ### Added

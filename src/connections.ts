@@ -27,6 +27,7 @@ import pino from "pino";
 import { connectionIdOf, loadConfig, type TM1Config } from "./config.js";
 import {
   keychainHint,
+  keychainStore,
   plaintextSecretKeys,
   SECRET_KEYS,
   usesKeychain,
@@ -142,6 +143,8 @@ interface Entry {
   envMtime?: number | undefined;
   /** Hash of the keychain secrets the current config was built from. */
   secretHash?: string | undefined;
+  /** The keychain secrets themselves, to rehash after a token rotation. */
+  secretEnv?: NodeJS.ProcessEnv | undefined;
   client?: TM1Client;
   connecting?: Promise<void> | undefined;
   lastError?: string | undefined;
@@ -581,7 +584,12 @@ export class ConnectionRegistry {
             "verified, so credentials go to whoever answers on that address",
         );
       }
-      const sessionManager = new SessionManager(config, logger);
+      const sessionManager = new SessionManager(config, logger, {
+        onRefreshToken: config.camToken
+          ? (token, previous) =>
+              this.saveRefreshToken(entry, token, previous, logger)
+          : undefined,
+      });
       entry.client = new TM1Client(config, sessionManager, logger);
       entry.connecting = entry.client
         .connect()
@@ -603,11 +611,48 @@ export class ConnectionRegistry {
     return entry.client;
   }
 
+  /**
+   * Persist the refresh token Entra rotated to, so the sign-in outlives the
+   * one it was issued from. Only replaces the token this client started
+   * from: a different value means `login` ran meanwhile (maybe as another
+   * user), and that one wins. The hash follows, so our own write never
+   * reads as "credentials changed" to the rejected-login latch.
+   */
+  private saveRefreshToken(
+    entry: Entry,
+    token: string,
+    previous: string,
+    logger: pino.Logger,
+  ): void {
+    const key = "TM1_ENTRA_REFRESH_TOKEN";
+    const name = entry.info.name;
+    void (
+      this.secretStore ? Promise.resolve(this.secretStore) : keychainStore()
+    )
+      .then((store) => {
+        if (store.get(name, key) !== previous) {
+          logger.info(
+            "keychain holds a newer sign-in; rotated token not saved",
+          );
+          return;
+        }
+        store.set(name, key, token);
+        entry.secretEnv = { ...entry.secretEnv, [key]: token };
+        entry.secretHash = secretHashOf(entry.secretEnv);
+      })
+      .catch((err: unknown) => {
+        logger.warn({ err }, "saving the rotated refresh token failed");
+      });
+  }
+
   /** The full config of a keychain connection, secrets included. */
   private async resolveSecrets(entry: Entry): Promise<TM1Config> {
     const { name } = entry.info;
     const env = await withKeychainSecrets(name, entry.env!, this.secretStore);
     entry.secretHash = secretHashOf(env);
+    entry.secretEnv = Object.fromEntries(
+      SECRET_KEYS.filter((k) => env[k] !== undefined).map((k) => [k, env[k]]),
+    );
     try {
       return loadConfig(env);
     } catch (err) {

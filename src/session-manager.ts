@@ -3,6 +3,7 @@ import { createLogger } from "./logger.js";
 import {
   createConnectionProfile,
   type ConnectionProfile,
+  type ProfileOptions,
 } from "./tm1-client/connection/profile.js";
 import { getTm1Dispatcher, tm1Fetch } from "./tm1-client/dispatcher.js";
 import { USER_AGENT } from "./tm1-client/http.js";
@@ -74,10 +75,14 @@ export class SessionManager {
   private readonly logger: pino.Logger;
   private readonly profile: ConnectionProfile;
 
-  constructor(config: TM1Config, logger?: pino.Logger) {
+  constructor(
+    config: TM1Config,
+    logger?: pino.Logger,
+    profileOptions?: ProfileOptions,
+  ) {
     this.config = config;
     this.logger = logger ?? createLogger(config);
-    this.profile = createConnectionProfile(config);
+    this.profile = createConnectionProfile(config, profileOptions);
   }
 
   /**
@@ -138,7 +143,22 @@ export class SessionManager {
       }
     }
 
-    const loginReq = await this.profile.buildLoginRequest();
+    let loginReq: Awaited<ReturnType<ConnectionProfile["buildLoginRequest"]>>;
+    try {
+      loginReq = await this.profile.buildLoginRequest();
+    } catch (err) {
+      // The token login refuses before TM1 is asked: no sign-in stored, Entra
+      // or CAM rejected it. Latched like a TM1 401 — retrying only repeats it.
+      if (err instanceof TM1Error && err.code === TM1ErrorCode.AUTH_FAILED) {
+        this.rejectedLogin = err;
+        this.logger.error(
+          { err: err.message },
+          "Token login rejected; login attempts stopped until the credentials change",
+        );
+        this.stopKeepAlive();
+      }
+      throw err;
+    }
 
     this.logger.info(
       { endpoint: loginReq.url, authMode: this.authMode() },
@@ -170,7 +190,10 @@ export class SessionManager {
         message:
           `Authentication failed with status ${response.status}: ${response.statusText}. ` +
           "No further login attempts are made, so the account is not locked out; " +
-          "fix the credentials (secrets set) and retry; no restart is needed.",
+          (this.config.camToken
+            ? "TM1 refused the CAM passport, so the signed-in user is probably not a TM1 client; " +
+              "sign in as another user with `login <connection>`. No restart is needed."
+            : "fix the credentials (secrets set) and retry; no restart is needed."),
         httpStatus: response.status,
         endpoint: loginReq.url,
       });
@@ -424,6 +447,7 @@ export class SessionManager {
   private authMode(): string {
     if (this.config.version === 12)
       return `v12:${this.config.authMode ?? "s2s"}`;
+    if (this.config.camToken) return "CAMToken";
     if (this.config.camPassport) return "CAMPassport";
     if (this.config.namespace) return "CAMNamespace";
     return "Basic";

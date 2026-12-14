@@ -13,6 +13,10 @@ export interface TM1Config {
   // Use when an external SSO/gateway step already produced the passport — the
   // server does no user/password round-trip in this mode.
   camPassport?: string | undefined;
+  // Token login (v11): an Entra access token, refreshed from the keychain's
+  // TM1_ENTRA_REFRESH_TOKEN, is exchanged for a CAM passport before every TM1
+  // login. Selected by TM1_CAM_URL. See tm1-client/connection/cam-token.ts.
+  camToken?: CamTokenConfig | undefined;
   ssl: {
     rejectUnauthorized: boolean;
   };
@@ -89,6 +93,77 @@ export interface TM1Config {
   accessToken?: string | undefined;
   apiKey?: string | undefined;
   iamUrl?: string | undefined;
+}
+
+export interface CamTokenConfig {
+  /** Cognos dispatcher root, e.g. https://host:9300 (no /api/v1/session). */
+  camUrl: string;
+  namespace: string;
+  /** Parameter name under which the namespace's provider reads the token. */
+  tokenField: string;
+  tenant: string;
+  clientId: string;
+  /** Without offline_access; the token client adds it. */
+  scope: string;
+  /** Undefined while secrets are deferred, or before `login` ran. */
+  refreshToken?: string | undefined;
+}
+
+const CAM_TOKEN_KEYS = [
+  "TM1_CAM_URL",
+  "TM1_CAM_NAMESPACE",
+  "TM1_CAM_TOKEN_FIELD",
+  "TM1_ENTRA_TENANT",
+  "TM1_ENTRA_CLIENT_ID",
+  "TM1_ENTRA_SCOPE",
+] as const;
+
+/**
+ * The token-login settings, or undefined when TM1_CAM_URL is unset. Throws
+ * on a half-configured or conflicting connection.
+ */
+export function loadCamTokenConfig(
+  env: NodeJS.ProcessEnv,
+): CamTokenConfig | undefined {
+  if (!env.TM1_CAM_URL?.trim()) return undefined;
+  const missing = CAM_TOKEN_KEYS.filter((key) => !env[key]?.trim());
+  if (missing.length > 0) {
+    throw new Error(
+      `TM1_CAM_URL selects the token login, which also requires: ${missing.join(", ")}.`,
+    );
+  }
+  // Each of these selects another login. A stored TM1_PASSWORD alone does
+  // not, and is simply unused.
+  const conflicting = (["TM1_CAM_PASSPORT", "TM1_NAMESPACE"] as const).filter(
+    (key) => env[key] !== undefined && env[key] !== "",
+  );
+  if (conflicting.length > 0) {
+    throw new Error(
+      `TM1_CAM_URL selects the token login; remove ${conflicting.join(", ")} ` +
+        "from the .env or the keychain (`secrets delete <connection> <KEY>`).",
+    );
+  }
+  if (env.TM1_SECRETS?.trim().toLowerCase() !== "keychain") {
+    throw new Error(
+      "The token login keeps its refresh token in the OS keychain: set TM1_SECRETS=keychain.",
+    );
+  }
+  const camUrl = env.TM1_CAM_URL.trim().replace(/\/+$/, "");
+  try {
+    new URL(camUrl);
+  } catch {
+    throw new Error(`Invalid TM1_CAM_URL: "${env.TM1_CAM_URL}".`);
+  }
+  return {
+    camUrl,
+    namespace: env.TM1_CAM_NAMESPACE!.trim(),
+    tokenField: env.TM1_CAM_TOKEN_FIELD!.trim(),
+    tenant: env.TM1_ENTRA_TENANT!.trim(),
+    clientId: env.TM1_ENTRA_CLIENT_ID!.trim(),
+    scope: env.TM1_ENTRA_SCOPE!.trim(),
+    // A missing one is not a config error: the login says to run `login`.
+    refreshToken: env.TM1_ENTRA_REFRESH_TOKEN || undefined,
+  };
 }
 
 const VALID_LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
@@ -293,6 +368,7 @@ export function loadConfig(
   // obtained out-of-band via TM1_CAM_PASSPORT instead.
   const namespace = env.TM1_NAMESPACE || undefined;
   const camPassport = env.TM1_CAM_PASSPORT || undefined;
+  const camToken = loadCamTokenConfig(env);
 
   // Which connection this is has to be known BEFORE the required-variable
   // check below, because the answer decides which credential is required.
@@ -327,7 +403,7 @@ export function loadConfig(
   // don't block, letting the real 401 (if any) surface with context.
   const missing: string[] = [];
   if (!baseUrl) missing.push("TM1_BASE_URL");
-  if (!camPassport && !deferred) {
+  if (!camPassport && !camToken && !deferred) {
     if (!user && !saas) missing.push("TM1_USER");
     if (password === undefined && !passwordlessV12) {
       missing.push("TM1_PASSWORD");
@@ -341,7 +417,13 @@ export function loadConfig(
     );
   }
 
-  if (!camPassport && !passwordlessV12 && !deferred && password === "") {
+  if (
+    !camPassport &&
+    !camToken &&
+    !passwordlessV12 &&
+    !deferred &&
+    password === ""
+  ) {
     process.stderr.write(
       "[tm1-mcp-server] WARNING: TM1_PASSWORD is empty. " +
         "If TM1 rejects with 401, check whether the account actually allows blank passwords.\n",
@@ -437,6 +519,12 @@ export function loadConfig(
   let apiKey: string | undefined;
   let iamUrl: string | undefined;
 
+  if (version === 12 && camToken) {
+    throw new Error(
+      "TM1_CAM_URL (token login) is for v11 only; v12 has TM1_AUTH_MODE=oidc/access_token.",
+    );
+  }
+
   if (version === 12) {
     if (saas && !tenant) {
       throw new Error(
@@ -508,6 +596,7 @@ export function loadConfig(
     password: password ?? "",
     namespace,
     camPassport,
+    ...(camToken ? { camToken } : {}),
     ssl: { rejectUnauthorized },
     ...(proxyRaw ? { proxy: proxyRaw } : {}),
     keepAliveIntervalMs,

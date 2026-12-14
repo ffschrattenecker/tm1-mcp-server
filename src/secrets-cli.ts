@@ -14,6 +14,8 @@ import {
   type SecretStore,
 } from "./secrets.js";
 
+const KEY_WIDTH = Math.max(...SECRET_KEYS.map((k) => k.length)) + 1;
+
 const USAGE = `Usage: tm1-mcp-server secrets <command> <connection> [KEY]
 
   set <connection> [KEY]     store a secret (prompted, or read from stdin)
@@ -96,7 +98,7 @@ export async function runSecretsCli(
     case "list": {
       for (const key of SECRET_KEYS) {
         const stored = keychain.get(connection, key) !== undefined;
-        io.out(`${key.padEnd(18)} ${stored ? "stored" : "-"}`);
+        io.out(`${key.padEnd(KEY_WIDTH)} ${stored ? "stored" : "-"}`);
       }
       return 0;
     }

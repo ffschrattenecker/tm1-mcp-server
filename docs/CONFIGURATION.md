@@ -53,8 +53,11 @@ npx -y @ffschrattenecker/tm1-mcp-server secrets delete my-dev [KEY]
 ```
 
 The keys that can live in the keychain are `TM1_PASSWORD`,
-`TM1_CLIENT_SECRET`, `TM1_ACCESS_TOKEN`, `TM1_API_KEY` and
-`TM1_CAM_PASSPORT`. Everything else stays in the `.env`.
+`TM1_CLIENT_SECRET`, `TM1_ACCESS_TOKEN`, `TM1_API_KEY`,
+`TM1_CAM_PASSPORT` and `TM1_ENTRA_REFRESH_TOKEN` (written by `login`, see
+below). Everything else stays in the `.env`. A value longer than 1000
+characters is split across `<KEY>`, `<KEY>#1`, `<KEY>#2`, …: Windows
+Credential Manager holds at most 1280 characters per entry.
 
 Entries are stored under service `tm1-mcp-server` and account
 `<connection>/<KEY>`. On Windows the Credential Manager target name is
@@ -431,6 +434,45 @@ neither is set.
 base64 is encoding, not encryption — always use `https://`. Windows SSO via
 SSPI/negotiate is not supported; obtain a passport out-of-band. The CAM path has
 not been validated against a live CAM server.
+
+### Entra ID sign-in through CAM — `TM1_CAM_URL`
+
+For a CAM namespace that federates to Entra ID with MFA and takes no
+password, the server can sign in with an Entra access token instead (v11
+only). Before each TM1 login it refreshes the access token, exchanges it at
+`PUT <TM1_CAM_URL>/api/v1/session` for a `cam_passport`, and logs in with
+`CAMPassport`. The passport expires with the access token (about an hour);
+the next request then gets a 401, and the server signs in again by itself.
+
+```sh
+TM1_BASE_URL=https://tm1-host:12345
+TM1_SECRETS=keychain                        # required
+TM1_CAM_URL=https://cognos-host:9300        # Cognos dispatcher; selects this login
+TM1_CAM_NAMESPACE=MyNamespace
+TM1_CAM_TOKEN_FIELD=MyTokenParameter        # parameter name the namespace reads the token from
+TM1_ENTRA_TENANT=<tenant id>
+TM1_ENTRA_CLIENT_ID=<app id>                # public client flows enabled
+TM1_ENTRA_SCOPE=api://<app id>/<scope>      # offline_access is added
+```
+
+Then sign in once, in a terminal:
+
+```sh
+npx -y @ffschrattenecker/tm1-mcp-server login my-sso
+```
+
+It prints a device code, waits for the browser sign-in, stores the refresh
+token in the keychain and shows the TM1 user the connection logs in as. The
+server rotates the token as it uses it. When Entra stops accepting it
+(expired after inactivity, revoked, new MFA prompt), the connection stops
+signing in and its error says to run `login` again; no restart is needed. To
+sign out: `secrets delete my-sso TM1_ENTRA_REFRESH_TOKEN`.
+
+The Entra and Cognos calls go direct with verified TLS: `TM1_PROXY` and
+`TM1_SSL_REJECT_UNAUTHORIZED` apply to TM1 only, so the token never crosses a
+proxy hop in clear. `TM1_USER` is not needed;
+`TM1_NAMESPACE` and `TM1_CAM_PASSPORT` are refused alongside
+`TM1_CAM_URL`.
 
 ## HTTP transport
 

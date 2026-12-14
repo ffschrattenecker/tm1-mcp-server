@@ -5,6 +5,7 @@ import { join } from "node:path";
 import pino from "pino";
 import type { TM1Config } from "../../src/config.js";
 import { ConnectionRegistry } from "../../src/connections.js";
+import { SECRET_KEYS } from "../../src/secrets.js";
 import { TM1Client } from "../../src/tm1-client.js";
 import { MemorySecretStore } from "../helpers/memory-secret-store.js";
 
@@ -76,7 +77,7 @@ describe("ConnectionRegistry with TM1_SECRETS=keychain", () => {
     const [a, b] = await Promise.all([reg.get("kc"), reg.get("kc")]);
 
     expect(a).toBe(b);
-    expect(store.reads).toBe(5); // one pass over the five secret keys
+    expect(store.reads).toBe(SECRET_KEYS.length); // one pass over the secret keys
   });
 
   it("fails that connection with a fix-it hint when the entry is missing", async () => {

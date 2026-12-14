@@ -74,6 +74,13 @@ export function getTm1Dispatcher(config: TM1Config): Agent {
   return agent;
 }
 
+/** Close every cached Agent (CLI commands, before the process ends). */
+export async function closeTm1Dispatchers(): Promise<void> {
+  const all = [...agents.values()];
+  agents.clear();
+  await Promise.allSettled(all.map((agent) => agent.close()));
+}
+
 // Node's BUILT-IN fetch silently drops Set-Cookie headers when handed a
 // dispatcher from the npm undici package (cross-instance Headers handling;
 // reproduced on Node 26 + undici 7.25 — auth broke with "no TM1SessionId

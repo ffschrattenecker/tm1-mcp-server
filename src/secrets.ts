@@ -30,6 +30,9 @@ export const SECRET_KEYS = [
   "TM1_ACCESS_TOKEN",
   "TM1_API_KEY",
   "TM1_CAM_PASSPORT",
+  // Written by `tm1-mcp-server login`, rotated by the server (see
+  // tm1-client/connection/cam-token.ts). Never typed by hand.
+  "TM1_ENTRA_REFRESH_TOKEN",
 ] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 
@@ -82,6 +85,78 @@ export interface SecretStore {
   delete(connection: string, key: SecretKey): boolean;
 }
 
+// Windows Credential Manager caps a secret at 2560 bytes, and the library
+// stores a password as UTF-16: 1280 characters. An Entra refresh token can be
+// longer. A value past CHUNK_CHARS is split: the main entry holds
+// CHUNK_HEADER + the part count, the parts live under "<KEY>#1", "#2", ….
+// Shorter values are stored exactly as before, so tm1.py (which reads the
+// main entry as UTF-16) keeps working for every secret it knows.
+const CHUNK_CHARS = 1000;
+const CHUNK_HEADER = "tm1-mcp-chunked:";
+
+interface RawEntry {
+  getPassword(): string | null;
+  setPassword(value: string): void;
+  deletePassword(): boolean;
+}
+
+/** A SecretStore over raw single-entry access, with chunking for long values. */
+export function chunkedStore(open: (account: string) => RawEntry): SecretStore {
+  const partCount = (account: string): number => {
+    const head = open(account).getPassword();
+    if (!head?.startsWith(CHUNK_HEADER)) return 0;
+    const n = Number(head.slice(CHUNK_HEADER.length));
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  };
+  const deleteParts = (account: string, n: number) => {
+    for (let i = 1; i <= n; i++) open(`${account}#${i}`).deletePassword();
+  };
+  return {
+    get(connection, key) {
+      const account = keychainAccount(connection, key);
+      const head = open(account).getPassword() ?? undefined;
+      if (!head?.startsWith(CHUNK_HEADER)) return head;
+      const n = partCount(account);
+      let value = "";
+      for (let i = 1; i <= n; i++) {
+        const part = open(`${account}#${i}`).getPassword();
+        if (part === null) {
+          throw new Error(`part ${i} of ${n} of ${account} is missing`);
+        }
+        value += part;
+      }
+      return value;
+    },
+    set(connection, key, value) {
+      const account = keychainAccount(connection, key);
+      const old = partCount(account);
+      if (value.length <= CHUNK_CHARS) {
+        open(account).setPassword(value);
+        deleteParts(account, old);
+        return;
+      }
+      const parts: string[] = [];
+      for (let i = 0; i < value.length; i += CHUNK_CHARS) {
+        parts.push(value.slice(i, i + CHUNK_CHARS));
+      }
+      // Parts first, header last: a crash in between leaves the old value
+      // readable rather than a header pointing at missing parts.
+      parts.forEach((part, i) => open(`${account}#${i + 1}`).setPassword(part));
+      open(account).setPassword(`${CHUNK_HEADER}${parts.length}`);
+      if (old > parts.length) {
+        for (let i = parts.length + 1; i <= old; i++) {
+          open(`${account}#${i}`).deletePassword();
+        }
+      }
+    },
+    delete(connection, key) {
+      const account = keychainAccount(connection, key);
+      deleteParts(account, partCount(account));
+      return open(account).deletePassword();
+    },
+  };
+}
+
 let osStore: Promise<SecretStore> | undefined;
 
 /**
@@ -90,17 +165,8 @@ let osStore: Promise<SecretStore> | undefined;
  */
 export function keychainStore(): Promise<SecretStore> {
   osStore ??= import("@napi-rs/keyring").then(
-    ({ Entry }): SecretStore => {
-      const entry = (connection: string, key: SecretKey) =>
-        new Entry(KEYCHAIN_SERVICE, keychainAccount(connection, key));
-      return {
-        get: (connection, key) =>
-          entry(connection, key).getPassword() ?? undefined,
-        set: (connection, key, value) =>
-          entry(connection, key).setPassword(value),
-        delete: (connection, key) => entry(connection, key).deletePassword(),
-      };
-    },
+    ({ Entry }): SecretStore =>
+      chunkedStore((account) => new Entry(KEYCHAIN_SERVICE, account)),
     (err: unknown) => {
       osStore = undefined;
       const reason = err instanceof Error ? err.message : String(err);
