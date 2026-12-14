@@ -6,6 +6,7 @@ import {
   type ProfileOptions,
 } from "./tm1-client/connection/profile.js";
 import { getTm1Dispatcher, tm1Fetch } from "./tm1-client/dispatcher.js";
+import { cookiePairs } from "./tm1-client/cookies.js";
 import { USER_AGENT } from "./tm1-client/http.js";
 import { TM1Error, TM1ErrorCode } from "./types.js";
 import type pino from "pino";
@@ -147,21 +148,21 @@ export class SessionManager {
     try {
       loginReq = await this.profile.buildLoginRequest();
     } catch (err) {
-      // The token login refuses before TM1 is asked: no sign-in stored, Entra
-      // or CAM rejected it. Latched like a TM1 401 — retrying only repeats it.
+      // The profile refused before TM1 was asked (token login: no sign-in
+      // stored, Entra or CAM rejected it). Latched like a TM1 401 — retrying
+      // only repeats it.
       if (err instanceof TM1Error && err.code === TM1ErrorCode.AUTH_FAILED) {
-        this.rejectedLogin = err;
-        this.logger.error(
+        throw this.latch(
+          err,
           { err: err.message },
-          "Token login rejected; login attempts stopped until the credentials change",
+          "Login rejected before TM1 was asked; login attempts stopped until the credentials change",
         );
-        this.stopKeepAlive();
       }
       throw err;
     }
 
     this.logger.info(
-      { endpoint: loginReq.url, authMode: this.authMode() },
+      { endpoint: loginReq.url, authMode: this.profile.authMode },
       "Authenticating with TM1",
     );
 
@@ -185,24 +186,19 @@ export class SessionManager {
     );
 
     if (response.status === 401 || response.status === 403) {
-      this.rejectedLogin = new TM1Error({
-        code: TM1ErrorCode.AUTH_FAILED,
-        message:
-          `Authentication failed with status ${response.status}: ${response.statusText}. ` +
-          "No further login attempts are made, so the account is not locked out; " +
-          (this.config.camToken
-            ? "TM1 refused the CAM passport, so the signed-in user is probably not a TM1 client; " +
-              "sign in as another user with `login <connection>`. No restart is needed."
-            : "fix the credentials (secrets set) and retry; no restart is needed."),
-        httpStatus: response.status,
-        endpoint: loginReq.url,
-      });
-      this.logger.error(
+      throw this.latch(
+        new TM1Error({
+          code: TM1ErrorCode.AUTH_FAILED,
+          message:
+            `Authentication failed with status ${response.status}: ${response.statusText}. ` +
+            "No further login attempts are made, so the account is not locked out; " +
+            this.profile.rejectionHint,
+          httpStatus: response.status,
+          endpoint: loginReq.url,
+        }),
         { endpoint: loginReq.url, status: response.status },
         "Authentication rejected; login attempts stopped until the credentials change",
       );
-      this.stopKeepAlive();
-      throw this.rejectedLogin;
     }
 
     if (!response.ok) {
@@ -226,6 +222,17 @@ export class SessionManager {
     this.logger.info("Authentication successful, session established");
     this.runOnLogin();
     return cookie;
+  }
+
+  /**
+   * Latch a rejected login (see rejectedLogin): every later authenticate()
+   * throws `err` without asking TM1 again. Returns `err` for the caller to throw.
+   */
+  private latch(err: TM1Error, logObj: object, logMsg: string): TM1Error {
+    this.rejectedLogin = err;
+    this.logger.error(logObj, logMsg);
+    this.stopKeepAlive();
+    return err;
   }
 
   /**
@@ -443,16 +450,6 @@ export class SessionManager {
     }
   }
 
-  /** Human-readable auth mode for logging (never logs the credential itself). */
-  private authMode(): string {
-    if (this.config.version === 12)
-      return `v12:${this.config.authMode ?? "s2s"}`;
-    if (this.config.camToken) return "CAMToken";
-    if (this.config.camPassport) return "CAMPassport";
-    if (this.config.namespace) return "CAMNamespace";
-    return "Basic";
-  }
-
   /** The Cookie request header for a session token from ensureSession/authenticate. */
   cookieHeader(cookie: string): string {
     return this.gatewayCookies ? cookie : `TM1SessionId=${cookie}`;
@@ -464,10 +461,7 @@ export class SessionManager {
    * TM1SessionId_<db> — every cookie the login set (see gatewayCookies).
    */
   private extractSessionCookie(response: Response): string | null {
-    const pairs = response.headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0]?.trim() ?? "")
-      .filter((p) => p.includes("="));
+    const pairs = cookiePairs(response);
     const direct = pairs.find((p) => p.startsWith("TM1SessionId="));
     if (direct) {
       this.gatewayCookies = false;

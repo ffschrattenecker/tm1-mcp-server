@@ -102,21 +102,22 @@ interface RawEntry {
 
 /** A SecretStore over raw single-entry access, with chunking for long values. */
 export function chunkedStore(open: (account: string) => RawEntry): SecretStore {
-  const partCount = (account: string): number => {
-    const head = open(account).getPassword();
+  /** Part count a main entry announces; 0 for a plain (unchunked) value. */
+  const partsOf = (head: string | null): number => {
     if (!head?.startsWith(CHUNK_HEADER)) return 0;
     const n = Number(head.slice(CHUNK_HEADER.length));
     return Number.isInteger(n) && n > 0 ? n : 0;
   };
-  const deleteParts = (account: string, n: number) => {
-    for (let i = 1; i <= n; i++) open(`${account}#${i}`).deletePassword();
+  /** Deletes parts `from`..`to`, both inclusive. */
+  const deleteParts = (account: string, from: number, to: number) => {
+    for (let i = from; i <= to; i++) open(`${account}#${i}`).deletePassword();
   };
   return {
     get(connection, key) {
       const account = keychainAccount(connection, key);
-      const head = open(account).getPassword() ?? undefined;
-      if (!head?.startsWith(CHUNK_HEADER)) return head;
-      const n = partCount(account);
+      const head = open(account).getPassword();
+      if (!head?.startsWith(CHUNK_HEADER)) return head ?? undefined;
+      const n = partsOf(head);
       let value = "";
       for (let i = 1; i <= n; i++) {
         const part = open(`${account}#${i}`).getPassword();
@@ -129,10 +130,10 @@ export function chunkedStore(open: (account: string) => RawEntry): SecretStore {
     },
     set(connection, key, value) {
       const account = keychainAccount(connection, key);
-      const old = partCount(account);
+      const old = partsOf(open(account).getPassword());
       if (value.length <= CHUNK_CHARS) {
         open(account).setPassword(value);
-        deleteParts(account, old);
+        deleteParts(account, 1, old);
         return;
       }
       const parts: string[] = [];
@@ -143,15 +144,11 @@ export function chunkedStore(open: (account: string) => RawEntry): SecretStore {
       // readable rather than a header pointing at missing parts.
       parts.forEach((part, i) => open(`${account}#${i + 1}`).setPassword(part));
       open(account).setPassword(`${CHUNK_HEADER}${parts.length}`);
-      if (old > parts.length) {
-        for (let i = parts.length + 1; i <= old; i++) {
-          open(`${account}#${i}`).deletePassword();
-        }
-      }
+      deleteParts(account, parts.length + 1, old);
     },
     delete(connection, key) {
       const account = keychainAccount(connection, key);
-      deleteParts(account, partCount(account));
+      deleteParts(account, 1, partsOf(open(account).getPassword()));
       return open(account).deletePassword();
     },
   };

@@ -14,12 +14,29 @@ interface LoginRequest {
 }
 
 export interface ConnectionProfile {
+  /** Human-readable auth mode for logging; never the credential itself. */
+  authMode: string;
+  /** What to do after TM1 rejected the login (401/403), as a sentence. */
+  rejectionHint: string;
   resolveApiPath(path: string): string;
+  /**
+   * May throw TM1Error AUTH_FAILED before TM1 is asked (token login: no
+   * sign-in stored, Entra or CAM refused); SessionManager latches on it.
+   */
   buildLoginRequest(): Promise<LoginRequest>;
 }
 
+const FIX_CREDENTIALS_HINT =
+  "fix the credentials (secrets set) and retry; no restart is needed.";
+
 function buildBasicToken(user: string, password: string): string {
   return "Basic " + Buffer.from(`${user}:${password}`).toString("base64");
+}
+
+function v11AuthMode(config: TM1Config): string {
+  if (config.camPassport) return "CAMPassport";
+  if (config.namespace) return "CAMNamespace";
+  return "Basic";
 }
 
 // v11 Authorization header (Basic / CAMNamespace / CAMPassport). Lives here
@@ -53,10 +70,15 @@ export function createConnectionProfile(
   const { camToken } = config;
   if (camToken) {
     const login = new CamTokenLogin(
-      { ...config, camToken },
+      camToken,
+      config.requestTimeoutMs,
       options.onRefreshToken,
     );
     return {
+      authMode: "CAMToken",
+      rejectionHint:
+        "TM1 refused the CAM passport, so the signed-in user is probably not a TM1 client; " +
+        "sign in as another user with `login <connection>`. No restart is needed.",
       resolveApiPath: (path) => path,
       buildLoginRequest: async () => ({
         url: `${config.baseUrl}/api/v1/Configuration/ProductVersion`,
@@ -67,6 +89,8 @@ export function createConnectionProfile(
   }
 
   return {
+    authMode: v11AuthMode(config),
+    rejectionHint: FIX_CREDENTIALS_HINT,
     resolveApiPath: (path) => path,
     buildLoginRequest: () =>
       Promise.resolve({
@@ -145,6 +169,8 @@ function createSaasProfile(config: TM1Config): ConnectionProfile {
     `/api/${encodeURIComponent(config.tenant ?? "")}/v0/tm1/` +
     `${encodeURIComponent(config.database ?? "")}/api/v1`;
   return {
+    authMode: "v12:saas",
+    rejectionHint: FIX_CREDENTIALS_HINT,
     resolveApiPath: (path) => path.replace(/^\/api\/v1/, () => dbRoot),
     buildLoginRequest: () =>
       Promise.resolve({
@@ -165,6 +191,8 @@ function createV12Profile(config: TM1Config): ConnectionProfile {
   // not an OData quoted key — no apostrophe-doubling needed, just percent-encoding.
   const dbRoot = `/${encodeURIComponent(instance)}/api/v1/Databases('${odataKey(database)}')`;
   return {
+    authMode: `v12:${config.authMode ?? "s2s"}`,
+    rejectionHint: FIX_CREDENTIALS_HINT,
     // Replacement FUNCTION, not a string: String.replace treats "$&"/"$$"/"$1"
     // in a string replacement specially, which would corrupt dbRoot if instance
     // or database contained a literal "$". A function return is used verbatim.

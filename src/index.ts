@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import "./load-env.js";
-import { closeTm1Dispatchers } from "./tm1-client/dispatcher.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type pino from "pino";
@@ -35,7 +34,6 @@ async function main(): Promise<void> {
     // TM1 check are still closing trips a libuv assertion on Windows.
     const { runLoginCli } = await import("./login-cli.js");
     process.exitCode = await runLoginCli(process.argv.slice(3), process.env);
-    await closeTm1Dispatchers();
     return;
   }
 

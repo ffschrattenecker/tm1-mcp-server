@@ -9,13 +9,14 @@
 // activity. Nothing here watches the clock: TM1 answers 401 once the visa is
 // gone, the transport's re-auth asks the profile for a new login request, and
 // that mints a fresh token and passport (http.ts → SessionManager).
-import type { CamTokenConfig, TM1Config } from "../../config.js";
+import type { CamTokenConfig } from "../../config.js";
 import {
   EntraGrantError,
   refreshAccessToken,
   type EntraTokens,
 } from "../../lib/entra.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
+import { cookieValue } from "../cookies.js";
 
 // Renew the access token this long before Entra's exp, so a passport is
 // never minted from a token about to die.
@@ -27,9 +28,8 @@ const EXPIRY_MARGIN_MS = 5 * 60 * 1000;
  */
 export type RefreshTokenSink = (refreshToken: string, previous: string) => void;
 
-function loginHint(): string {
-  return "Run `npx -y @ffschrattenecker/tm1-mcp-server login <connection>` to sign in again; no restart is needed.";
-}
+const LOGIN_HINT =
+  "Run `npx -y @ffschrattenecker/tm1-mcp-server login <connection>` to sign in again; no restart is needed.";
 
 /** A login failure retrying cannot fix: SessionManager latches on it. */
 function rejected(message: string, hint?: string): TM1Error {
@@ -39,8 +39,6 @@ function rejected(message: string, hint?: string): TM1Error {
     ...(hint ? { hint } : {}),
   });
 }
-
-type CamFetchConfig = Pick<TM1Config, "requestTimeoutMs">;
 
 /**
  * Exchange an access token for a CAM passport. A 4xx means CAM refused the
@@ -56,7 +54,7 @@ type CamFetchConfig = Pick<TM1Config, "requestTimeoutMs">;
 export async function fetchCamPassport(
   cam: CamTokenConfig,
   accessToken: string,
-  config: CamFetchConfig,
+  timeoutMs: number,
 ): Promise<string> {
   const url = `${cam.camUrl}/api/v1/session`;
   const response = await fetch(url, {
@@ -71,14 +69,10 @@ export async function fetchCamPassport(
         { name: cam.tokenField, value: accessToken },
       ],
     }),
-    signal: AbortSignal.timeout(config.requestTimeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const body = await response.text();
-  const passport = response.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0]?.trim() ?? "")
-    .find((p) => p.startsWith("cam_passport="))
-    ?.slice("cam_passport=".length);
+  const passport = cookieValue(response, "cam_passport");
   if (response.ok && passport) return passport;
   const detail = body
     .replace(/<[^>]*>/g, " ")
@@ -102,16 +96,17 @@ export class CamTokenLogin {
   private refreshToken: string | undefined;
 
   constructor(
-    private readonly config: TM1Config & { camToken: CamTokenConfig },
+    private readonly cam: CamTokenConfig,
+    private readonly timeoutMs: number,
     private readonly onRefreshToken?: RefreshTokenSink,
   ) {
-    this.refreshToken = config.camToken.refreshToken;
+    this.refreshToken = cam.refreshToken;
   }
 
   /** A fresh CAM passport. */
   async passport(): Promise<string> {
     const accessToken = await this.accessToken();
-    return fetchCamPassport(this.config.camToken, accessToken, this.config);
+    return fetchCamPassport(this.cam, accessToken, this.timeoutMs);
   }
 
   private async accessToken(): Promise<string> {
@@ -121,19 +116,19 @@ export class CamTokenLogin {
     if (!this.refreshToken) {
       throw rejected(
         "No sign-in stored for this connection (TM1_ENTRA_REFRESH_TOKEN is not in the keychain).",
-        loginHint(),
+        LOGIN_HINT,
       );
     }
     let tokens: EntraTokens;
     try {
       tokens = await refreshAccessToken(
-        this.config.camToken,
+        this.cam,
         this.refreshToken,
-        this.config.requestTimeoutMs,
+        this.timeoutMs,
       );
     } catch (err) {
       if (err instanceof EntraGrantError) {
-        throw rejected(err.message, loginHint());
+        throw rejected(err.message, LOGIN_HINT);
       }
       throw err;
     }

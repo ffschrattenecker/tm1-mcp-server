@@ -352,6 +352,29 @@ describe("token login in the registry", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(setSpy).not.toHaveBeenCalled();
   });
+
+  it("does not read its own rotation as changed credentials", async () => {
+    const store = new MemorySecretStore();
+    store.set("sso", "TM1_ENTRA_REFRESH_TOKEN", "rt-1");
+    fetchSpy
+      .mockResolvedValueOnce(entraOk("rt-2"))
+      .mockResolvedValueOnce(new Response("denied", { status: 441 }));
+    const registry = ConnectionRegistry.fromEnvironment(
+      { TM1_CONNECTIONS_DIR: dir },
+      silent,
+      { secretStore: store },
+    );
+    const first = await registry.get("sso");
+    expect(first.loginRejected).toBe(true);
+    await vi.waitFor(() =>
+      expect(store.get("sso", "TM1_ENTRA_REFRESH_TOKEN")).toBe("rt-2"),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    const calls = fetchSpy.mock.calls.length;
+    // A reload would log in again with rt-2: one more refused login.
+    await expect(registry.get("sso")).resolves.toBe(first);
+    expect(fetchSpy.mock.calls.length).toBe(calls);
+  });
 });
 
 describe("login command", () => {
@@ -388,31 +411,69 @@ describe("login command", () => {
     refreshToken: "rt-login",
   }));
 
-  it("stores the refresh token and names the TM1 user", async () => {
-    const store = new MemorySecretStore();
-    const code = await runLoginCli(["sso"], env(), io, {
-      store,
-      signIn,
-      passport: async () => "pp",
-      activeUser: async () => "NS:someone",
+  const TM1_ACTIVE_USER =
+    "https://tm1.example:12345/api/v1/ActiveUser?$select=Name,FriendlyName";
+  const TM1_CLOSE = "https://tm1.example:12345/api/v1/ActiveSession/tm1.Close";
+
+  // Answers each request by URL; `answers` overrides the happy path.
+  function stubServers(answers: Record<string, () => Response> = {}): FnSpy {
+    const routes: Record<string, () => Response> = {
+      [CAM_SESSION]: () => camOk("pp-login"),
+      [TM1_LOGIN]: tm1Ok,
+      [TM1_ACTIVE_USER]: () =>
+        json({ Name: "NS:someone", FriendlyName: "Some One" }),
+      [TM1_CLOSE]: () => new Response(null, { status: 204 }),
+      ...answers,
+    };
+    const spy: FnSpy = vi.fn(async (url: unknown) => {
+      const route = routes[String(url)];
+      if (!route) throw new Error(`unexpected fetch ${String(url)}`);
+      return route();
     });
+    stubContractCheckedFetch(spy);
+    return spy;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("stores the refresh token and names the TM1 user", async () => {
+    const fetchSpy = stubServers();
+    const store = new MemorySecretStore();
+    const code = await runLoginCli(["sso"], env(), io, { store, signIn });
     expect(code).toBe(0);
     expect(store.get("sso", "TM1_ENTRA_REFRESH_TOKEN")).toBe("rt-login");
-    expect(lines.join("\n")).toContain("logs this connection in as NS:someone");
+    expect(lines.join("\n")).toContain(
+      "logs this connection in as NS:someone (Some One)",
+    );
     expect(lines.join("\n")).not.toContain("rt-login");
+    const calls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(calls).toEqual([CAM_SESSION, TM1_LOGIN, TM1_ACTIVE_USER, TM1_CLOSE]);
+    expect(fetchSpy.mock.calls[1][1].headers.Authorization).toBe(
+      "CAMPassport pp-login",
+    );
   });
 
   it("stores nothing when CAM refuses the token", async () => {
-    const store = new MemorySecretStore();
-    const code = await runLoginCli(["sso"], env(), io, {
-      store,
-      signIn,
-      passport: async () => {
-        throw new Error("441");
-      },
+    const fetchSpy = stubServers({
+      [CAM_SESSION]: () => new Response("{}", { status: 441 }),
     });
+    const store = new MemorySecretStore();
+    const code = await runLoginCli(["sso"], env(), io, { store, signIn });
     expect(code).toBe(1);
     expect(store.entries.size).toBe(0);
+    expect(lines.join("\n")).toMatch(/CAM refused the token; nothing stored/);
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([CAM_SESSION]);
+  });
+
+  it("keeps the refresh token when the TM1 check fails", async () => {
+    stubServers({
+      [TM1_LOGIN]: () => new Response("{}", { status: 401 }),
+    });
+    const store = new MemorySecretStore();
+    const code = await runLoginCli(["sso"], env(), io, { store, signIn });
+    expect(code).toBe(1);
+    expect(store.get("sso", "TM1_ENTRA_REFRESH_TOKEN")).toBe("rt-login");
+    expect(lines.join("\n")).toMatch(/TM1 check failed: .*401/);
   });
 
   it("refuses a connection without the token login", async () => {

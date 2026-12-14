@@ -158,3 +158,32 @@ describe("v12 buildLoginRequest", () => {
     expect(req.body).toBeUndefined();
   });
 });
+
+describe("authMode and rejectionHint", () => {
+  const fixCredentials = /^fix the credentials \(secrets set\)/;
+  const cam = {
+    camUrl: "https://cam",
+    namespace: "NS",
+    tokenField: "T",
+    tenant: "t",
+    clientId: "c",
+    scope: "s",
+  };
+
+  it.each<[Partial<TM1Config>, string, RegExp]>([
+    [{}, "Basic", fixCredentials],
+    [{ namespace: "LDAP" }, "CAMNamespace", fixCredentials],
+    [{ camPassport: "pp" }, "CAMPassport", fixCredentials],
+    [{ camToken: cam }, "CAMToken", /CAM passport.*`login <connection>`/],
+    [v12Config({ authMode: "iam" }), "v12:iam", fixCredentials],
+    [
+      baseConfig({ version: 12, authMode: "saas", tenant: "t", apiKey: "k" }),
+      "v12:saas",
+      fixCredentials,
+    ],
+  ])("%o -> %s", (overrides, authMode, hint) => {
+    const p = createConnectionProfile(baseConfig(overrides));
+    expect(p.authMode).toBe(authMode);
+    expect(p.rejectionHint).toMatch(hint);
+  });
+});

@@ -143,8 +143,6 @@ interface Entry {
   envMtime?: number | undefined;
   /** Hash of the keychain secrets the current config was built from. */
   secretHash?: string | undefined;
-  /** The keychain secrets themselves, to rehash after a token rotation. */
-  secretEnv?: NodeJS.ProcessEnv | undefined;
   client?: TM1Client;
   connecting?: Promise<void> | undefined;
   lastError?: string | undefined;
@@ -615,8 +613,9 @@ export class ConnectionRegistry {
    * Persist the refresh token Entra rotated to, so the sign-in outlives the
    * one it was issued from. Only replaces the token this client started
    * from: a different value means `login` ran meanwhile (maybe as another
-   * user), and that one wins. The hash follows, so our own write never
-   * reads as "credentials changed" to the rejected-login latch.
+   * user), and that one wins. The hash is then re-read from the keychain, so
+   * our own write never reads as "credentials changed" to the rejected-login
+   * latch, and no secret is kept in memory to recompute it.
    */
   private saveRefreshToken(
     entry: Entry,
@@ -629,7 +628,7 @@ export class ConnectionRegistry {
     void (
       this.secretStore ? Promise.resolve(this.secretStore) : keychainStore()
     )
-      .then((store) => {
+      .then(async (store) => {
         if (store.get(name, key) !== previous) {
           logger.info(
             "keychain holds a newer sign-in; rotated token not saved",
@@ -637,8 +636,9 @@ export class ConnectionRegistry {
           return;
         }
         store.set(name, key, token);
-        entry.secretEnv = { ...entry.secretEnv, [key]: token };
-        entry.secretHash = secretHashOf(entry.secretEnv);
+        entry.secretHash = secretHashOf(
+          await withKeychainSecrets(name, { TM1_SECRETS: "keychain" }, store),
+        );
       })
       .catch((err: unknown) => {
         logger.warn({ err }, "saving the rotated refresh token failed");
@@ -650,9 +650,6 @@ export class ConnectionRegistry {
     const { name } = entry.info;
     const env = await withKeychainSecrets(name, entry.env!, this.secretStore);
     entry.secretHash = secretHashOf(env);
-    entry.secretEnv = Object.fromEntries(
-      SECRET_KEYS.filter((k) => env[k] !== undefined).map((k) => [k, env[k]]),
-    );
     try {
       return loadConfig(env);
     } catch (err) {

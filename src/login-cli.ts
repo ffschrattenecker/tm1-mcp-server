@@ -5,7 +5,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseDotenv } from "dotenv";
-import { loadConfig, type TM1Config } from "./config.js";
+import pino from "pino";
+import { loadConfig, type CamTokenConfig, type TM1Config } from "./config.js";
 import { connectionsDir } from "./connections.js";
 import {
   pollDeviceCode,
@@ -15,8 +16,9 @@ import {
 } from "./lib/entra.js";
 import { keychainStore, type SecretStore } from "./secrets.js";
 import { fetchCamPassport } from "./tm1-client/connection/cam-token.js";
-import { getTm1Dispatcher, tm1Fetch } from "./tm1-client/dispatcher.js";
-import { USER_AGENT } from "./tm1-client/http.js";
+import { closeTm1Dispatchers } from "./tm1-client/dispatcher.js";
+import { SessionManager } from "./session-manager.js";
+import { TM1Client } from "./tm1-client.js";
 
 const USAGE = `Usage: tm1-mcp-server login <connection>
 
@@ -37,8 +39,6 @@ export interface LoginDeps {
     io: LoginIo,
     timeoutMs: number,
   ) => Promise<EntraTokens>;
-  passport?: typeof fetchCamPassport;
-  activeUser?: (config: TM1Config, passport: string) => Promise<string>;
 }
 
 async function deviceSignIn(
@@ -53,52 +53,37 @@ async function deviceSignIn(
   return pollDeviceCode(client, code, timeoutMs);
 }
 
-/** Who TM1 says the passport belongs to; closes the session it opened. */
+/**
+ * Who TM1 says the passport belongs to. A plain CAMPassport login through the
+ * regular client, so the session is opened and closed like any other.
+ */
 async function tm1ActiveUser(
   config: TM1Config,
   passport: string,
 ): Promise<string> {
-  const dispatcher = getTm1Dispatcher(config);
-  const headers = {
-    Accept: "application/json",
-    "User-Agent": USER_AGENT,
-    "TM1-SessionContext": USER_AGENT,
+  const logger = pino({ level: "silent" });
+  const passportConfig = {
+    ...config,
+    camToken: undefined,
+    camPassport: passport,
   };
-  const response = await tm1Fetch(
-    `${config.baseUrl}/api/v1/ActiveUser?$select=Name,FriendlyName`,
-    {
-      headers: { ...headers, Authorization: `CAMPassport ${passport}` },
-      signal: AbortSignal.timeout(config.requestTimeoutMs),
-      dispatcher,
-    } as unknown as RequestInit,
-  );
-  const body = await response.text();
-  if (!response.ok) {
-    throw new Error(`TM1 answered ${response.status}: ${body.slice(0, 300)}`);
+  const sessionManager = new SessionManager(passportConfig, logger);
+  const client = new TM1Client(passportConfig, sessionManager, logger);
+  // No post-login sandboxing probe: it would race the logout below.
+  sessionManager.onLogin = undefined;
+  try {
+    await client.connect();
+    const body = await client.rest.get("ActiveUser?$select=Name,FriendlyName");
+    const user = (body.kind === "json" ? body.json : {}) as {
+      Name?: string;
+      FriendlyName?: string;
+    };
+    return user.FriendlyName && user.FriendlyName !== user.Name
+      ? `${user.Name} (${user.FriendlyName})`
+      : String(user.Name);
+  } finally {
+    await client.disconnect();
   }
-  const session = response.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0]?.trim() ?? "")
-    .find((p) => p.startsWith("TM1SessionId="));
-  if (session) {
-    await tm1Fetch(`${config.baseUrl}/api/v1/ActiveSession/tm1.Close`, {
-      method: "POST",
-      body: "{}",
-      headers: {
-        ...headers,
-        "Content-Type": "application/json",
-        Cookie: session,
-      },
-      signal: AbortSignal.timeout(config.requestTimeoutMs),
-      dispatcher,
-    } as unknown as RequestInit)
-      .then((r) => r.text())
-      .catch(() => {});
-  }
-  const user = JSON.parse(body) as { Name?: string; FriendlyName?: string };
-  return user.FriendlyName && user.FriendlyName !== user.Name
-    ? `${user.Name} (${user.FriendlyName})`
-    : String(user.Name);
 }
 
 export async function runLoginCli(
@@ -147,6 +132,23 @@ export async function runLoginCli(
     return 1;
   }
 
+  try {
+    return await signInAndStore(connection, config, cam, store, io, deps);
+  } finally {
+    // The CAM and TM1 calls leave pooled sockets open; close them so the CLI
+    // process can end.
+    await closeTm1Dispatchers();
+  }
+}
+
+async function signInAndStore(
+  connection: string,
+  config: TM1Config,
+  cam: CamTokenConfig,
+  store: SecretStore,
+  io: LoginIo,
+  deps: LoginDeps,
+): Promise<number> {
   let tokens: EntraTokens;
   try {
     tokens = await (deps.signIn ?? deviceSignIn)(
@@ -168,10 +170,10 @@ export async function runLoginCli(
 
   let passport: string;
   try {
-    passport = await (deps.passport ?? fetchCamPassport)(
+    passport = await fetchCamPassport(
       cam,
       tokens.accessToken,
-      config,
+      config.requestTimeoutMs,
     );
   } catch (err) {
     io.err(
@@ -189,7 +191,7 @@ export async function runLoginCli(
   );
 
   try {
-    const user = await (deps.activeUser ?? tm1ActiveUser)(config, passport);
+    const user = await tm1ActiveUser(config, passport);
     io.out(`TM1 ${config.baseUrl} logs this connection in as ${user}.`);
     return 0;
   } catch (err) {
