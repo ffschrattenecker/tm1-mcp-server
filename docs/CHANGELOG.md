@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.7.0] - 2026-12-14
+
 ### Added
 
 - **Prolog dynamic datasource tracing (`tm1_trace_data_flow`)**: extracts `DataSourceType`, `DatasourceNameForServer`, `DatasourceCubeview`, and `DatasourceDimensionSubset` assignments in Prolog (literals, local variables, `|` concatenation, continued lines), marks them `datasourceSetInCode`, surfaces conditional/dynamic assignments in `unresolvedDatasources`, and lists unreadable views/subsets in `element.datasourceFetchErrors`.
