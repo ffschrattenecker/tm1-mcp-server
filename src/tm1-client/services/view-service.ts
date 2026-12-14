@@ -255,4 +255,31 @@ export class ViewService {
       },
     };
   }
+
+  /**
+   * List all public + private view names across all cubes in a single OData
+   * round-trip.
+   *
+   * Returns a Map keyed by cube name.
+   */
+  async listAllNames(): Promise<Map<string, string[]>> {
+    const path =
+      "/api/v1/Cubes?$select=Name&$expand=Views($select=Name),PrivateViews($select=Name)";
+    const response = await this.http.request<{
+      value?: Array<{
+        Name: string;
+        Views?: Array<{ Name: string }>;
+        PrivateViews?: Array<{ Name: string }>;
+      }>;
+    }>("GET", path);
+    const out = new Map<string, string[]>();
+    for (const c of response.value ?? []) {
+      const names = [
+        ...(c.Views ?? []).map((v) => v.Name),
+        ...(c.PrivateViews ?? []).map((v) => v.Name),
+      ];
+      out.set(c.Name, names);
+    }
+    return out;
+  }
 }

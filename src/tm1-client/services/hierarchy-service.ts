@@ -92,4 +92,22 @@ export class HierarchyService {
       type: e.Type as HierarchyElement["type"],
     }));
   }
+
+  /**
+   * Names of all consolidated (`Type eq 3`) elements in a hierarchy.
+   *
+   * GET /api/v1/Dimensions('{d}')/Hierarchies('{h}')/Elements?$select=Name&$filter=Type%20eq%203
+   */
+  async getConsolidatedNames(
+    dimensionName: string,
+    hierarchyName: string,
+  ): Promise<string[]> {
+    const path =
+      `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')` +
+      `/Elements?$select=Name&$filter=${encodeURIComponent("Type eq 3")}`;
+    const response = await this.http.request<{
+      value?: Array<{ Name: string }>;
+    }>("GET", path);
+    return (response.value ?? []).map((e) => e.Name);
+  }
 }

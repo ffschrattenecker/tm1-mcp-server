@@ -7,7 +7,7 @@ import { HIERARCHY_NAME_OPTIONAL, resolveHierarchy } from "../hierarchy.js";
 export const registerDeleteElements = defineTool({
   name: "tm1_delete_elements",
   description: [
-    "Delete many elements from one TM1 dimension hierarchy in a single call ($batch where the server supports it).",
+    "Delete many elements from one TM1 dimension hierarchy in a single call via $batch.",
     "Not all-or-nothing: each element reports deleted or its error, and success is true only when every one was deleted. Irreversible.",
     "Data loss: a leaf that exists in no other hierarchy of the dimension takes its cell values in every cube that uses the dimension, and its attribute values, with it.",
   ],

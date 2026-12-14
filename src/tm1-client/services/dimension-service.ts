@@ -3,23 +3,19 @@
 // sibling services. See docs/ARCHITECTURE.md for the layering.
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import type { Dimension } from "../../types.js";
+import {
+  inferredDefaultMember,
+  type DefaultMemberResolution,
+  type DefaultMemberSource,
+} from "../../lib/default-member.js";
+import { escapeMdxName } from "../../lib/mdx.js";
+import { tm1NameEquals } from "../../lib/tm1-name.js";
 import type { TM1HttpClient } from "../http.js";
+import { freeCellset } from "./cellset-transform.js";
+import { rethrowIfSystemic } from "./fallback.js";
 import { odataKey } from "./odata-page.js";
 
-type DefaultMemberSource = "defined" | "single_root" | "first_root" | "index_1";
-
-export interface DefaultMemberResolution {
-  dimension: string;
-  hierarchy: string;
-  resolved: { name: string; level: number };
-  source: DefaultMemberSource;
-  confidence: "high" | "medium" | "low";
-  alternatives?: {
-    roots: Array<{ name: string; level: number }>;
-    indexOne?: string;
-  };
-  warning?: string;
-}
+export type { DefaultMemberResolution, DefaultMemberSource };
 
 export interface DimensionListOpts {
   includeElementCount?: boolean;
@@ -85,19 +81,80 @@ export class DimensionService {
     const hier = hierarchyName ?? dimensionName;
     const base = `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hier)}')`;
 
-    // Tier 1: explicit DefaultMember attribute.
+    // Tier 1: explicit DefaultMember attribute, verified against stored default.
     try {
       const dm = await this.http.request<
-        { Name?: string; Level?: number } | undefined
-      >("GET", `${base}/DefaultMember?$select=Name,Level`);
+        { Name?: string; Element?: { Level?: number } } | undefined
+      >(
+        "GET",
+        `${base}/DefaultMember?$select=Name&$expand=Element($select=Level)`,
+      );
       if (dm && dm.Name) {
-        return {
+        const resolved = { name: dm.Name, level: dm.Element?.Level ?? 0 };
+        let stored: string | undefined;
+        try {
+          if (this.http.version === 12) {
+            const h = await this.http.request<{
+              DefaultMemberName?: string | null;
+            }>("GET", `${base}?$select=DefaultMemberName`);
+            const val = h?.DefaultMemberName;
+            if (typeof val === "string" && val.trim() !== "") {
+              stored = val;
+            }
+          } else {
+            const dimElem = tm1NameEquals(hier, dimensionName)
+              ? dimensionName
+              : `${dimensionName}:${hier}`;
+            const mdx = `SELECT {[}HierarchyProperties].[DEFAULT_MEMBER]} ON COLUMNS, {[}Dimensions].[${escapeMdxName(dimElem)}]} ON ROWS FROM [}HierarchyProperties]`;
+            const cs = await this.http.request<{
+              ID?: string;
+              Cells?: Array<{ Value?: unknown }>;
+            }>("POST", "/api/v1/ExecuteMDX?$expand=Cells($select=Value)", {
+              MDX: mdx,
+            });
+            try {
+              const val = cs?.Cells?.[0]?.Value;
+              if (typeof val === "string" && val.trim() !== "") {
+                stored = val;
+              }
+            } finally {
+              await freeCellset(this.http, cs?.ID);
+            }
+          }
+        } catch (err) {
+          rethrowIfSystemic(err);
+        }
+
+        if (stored && tm1NameEquals(stored, resolved.name)) {
+          return {
+            dimension: dimensionName,
+            hierarchy: hier,
+            resolved,
+            source: "defined",
+            confidence: "high",
+          };
+        }
+
+        const rootsResp = await this.http.request<{
+          "@odata.count"?: number;
+          value?: Array<{ Name: string; Level?: number }>;
+        }>(
+          "GET",
+          `${base}/Elements?$select=Name,Level&$filter=not Parents/any()&$orderby=Level desc,Index&$count=true&$top=50`,
+        );
+        const roots = (rootsResp?.value ?? []).map((r) => ({
+          name: r.Name,
+          level: r.Level ?? 0,
+        }));
+        const rootCount = rootsResp?.["@odata.count"] ?? roots.length;
+        return inferredDefaultMember({
           dimension: dimensionName,
           hierarchy: hier,
-          resolved: { name: dm.Name, level: dm.Level ?? 0 },
-          source: "defined",
-          confidence: "high",
-        };
+          resolved,
+          stored,
+          roots,
+          rootCount,
+        });
       }
     } catch (err) {
       // 404/204 = no default member set; fall through. Other errors bubble.

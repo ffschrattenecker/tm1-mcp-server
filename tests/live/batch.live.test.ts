@@ -22,7 +22,6 @@ import {
   seg,
   type LiveHarness,
 } from "./harness.js";
-import { BatchUnsupportedError } from "../../src/tm1-client/services/batch-service.js";
 
 const PROBE_DIM = `${SANDBOX}_BATCH_CHUNK_DIM`;
 
@@ -36,55 +35,9 @@ describe.skipIf(!LIVE_ENABLED)("live: $batch", () => {
     await dropIfExists(h, seg("Dimensions", PROBE_DIM));
   });
 
-  // ---- $batch counter-probe: must run FIRST (needs an undecided tri-state) --
-  describe("$batch counter-probe on an ambiguous 400", () => {
-    it("does not mistake a payload-400 for a missing endpoint", async () => {
-      if (h.client.batch.isKnownUnsupported) {
-        console.log(
-          "[probe] connection already marked unsupported — nothing to prove",
-        );
-        return;
-      }
-
-      // Duplicate correlation ids. The envelope is well-formed JSON but invalid
-      // per the OData batch spec, so a server that HAS $batch rejects the whole
-      // envelope with 400 — exactly the shape that used to be misread as
-      // "this server has no $batch".
-      let thrown: unknown;
-      try {
-        await h.client.batch.execute([
-          { id: "dup", method: "GET", path: "/api/v1/Configuration" },
-          { id: "dup", method: "GET", path: "/api/v1/Configuration" },
-        ]);
-      } catch (err) {
-        thrown = err;
-      }
-
-      if (thrown === undefined) {
-        // Server tolerated duplicate ids. Then this server cannot produce the
-        // ambiguous case at all — report it rather than assert a false pass.
-        console.log(
-          "[probe] server accepted duplicate sub-request ids; no envelope-level 400 available here",
-        );
-        expect(h.client.batch.isKnownUnsupported).toBe(false);
-        return;
-      }
-
-      console.log(
-        `[probe] envelope rejected with: ${(thrown as Error).name}: ${(thrown as Error).message}`,
-      );
-
-      // The point of the fix: whatever went wrong, it must not have been
-      // recorded as "no $batch on this server".
-      expect(thrown).not.toBeInstanceOf(BatchUnsupportedError);
-      expect(h.client.batch.isKnownUnsupported).toBe(false);
-    });
-
-    it("still serves a well-formed batch after the rejected one", async () => {
-      if (h.client.batch.isKnownUnsupported) {
-        console.log("[probe] connection unsupported — skipping");
-        return;
-      }
+  // ---- $batch basic execution ----------------------------------------------
+  describe("$batch execution", () => {
+    it("serves a well-formed batch", async () => {
       const results = await h.client.batch.execute([
         {
           id: "r1",
@@ -94,11 +47,6 @@ describe.skipIf(!LIVE_ENABLED)("live: $batch", () => {
       ]);
       expect(results).toHaveLength(1);
       expect(results[0].id).toBe("r1");
-      console.log(
-        `[probe] probe-path sub-status: ${results[0].status}, ok=${results[0].ok}`,
-      );
-      // The probe judges the ENVELOPE, not this status — a locked-down account
-      // may legitimately be refused the read. Both outcomes prove $batch works.
       expect(typeof results[0].status).toBe("number");
     });
   });

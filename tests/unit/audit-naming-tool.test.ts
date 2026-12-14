@@ -16,7 +16,8 @@ function elementServiceFrom(
   // never reaches. Leaving it unset keeps the runtime identical to what this
   // test always did and makes the test blow up loudly if that path changes.
   const cells = undefined as unknown as Ctor[1];
-  return new ElementService({ request } as unknown as Ctor[0], cells);
+  const batch = undefined as unknown as Ctor[2];
+  return new ElementService({ request } as unknown as Ctor[0], cells, batch);
 }
 
 interface AuditNamingClientStubArgs {
@@ -65,12 +66,43 @@ function makeAuditNamingClientStub(args: AuditNamingClientStubArgs) {
     processes: {
       list: async () => args.processes ?? [],
       getVariables: async (p: string) => args.variables?.[p] ?? [],
+      getAllVariables: async (includeControl = false) => {
+        const m = new Map<string, Array<{ name: string }>>();
+        for (const [p, vars] of Object.entries(args.variables ?? {})) {
+          if (!includeControl && p.startsWith("}")) continue;
+          m.set(p, vars);
+        }
+        return m;
+      },
     },
     chores: { list: async () => args.chores ?? [] },
-    views: { list: async (cube: string) => args.views?.[cube] ?? [] },
+    views: {
+      list: async (cube: string) => args.views?.[cube] ?? [],
+      listAllNames: async () => {
+        const m = new Map<string, string[]>();
+        for (const [cube, vs] of Object.entries(args.views ?? {})) {
+          m.set(
+            cube,
+            vs.map((v) => v.name),
+          );
+        }
+        return m;
+      },
+    },
     subsets: {
       list: async (dim: string, hier: string) =>
         args.subsets?.[`${dim}/${hier}`] ?? [],
+      listAllNames: async () => {
+        const m = new Map<string, string[]>();
+        for (const [key, ss] of Object.entries(args.subsets ?? {})) {
+          const [d, h] = key.split("/");
+          m.set(
+            `${d}|${h}`,
+            ss.map((s) => s.name),
+          );
+        }
+        return m;
+      },
     },
     request,
     elements: elementServiceFrom(request),
@@ -379,6 +411,26 @@ describe("tm1_audit_naming tool", () => {
       expect(cubeGroup.dimension).toBeUndefined();
       expect(cubeGroup.sampleNames).toEqual(["Bad;X", "Bad;Y"]);
       expect(procGroup.totalCount).toBe(1);
+    });
+
+    it("skips processes.list when only processVariables is requested", async () => {
+      let listCalled = false;
+      const stub = makeAuditNamingClientStub({
+        productVersion: "11.8.01100",
+        variables: {
+          Load_Sales: [{ name: "pYear" }, { name: "1BadVar" }],
+        },
+      });
+      (
+        stub as unknown as { processes: { list: () => Promise<unknown> } }
+      ).processes.list = async () => {
+        listCalled = true;
+        return [];
+      };
+      const out = await audit(stub, { scope: ["processVariables"] });
+      expect(listCalled).toBe(false);
+      expect(out.scanned.processVariables).toBe(2);
+      expect(out.invalidCount).toBe(1);
     });
   });
 });

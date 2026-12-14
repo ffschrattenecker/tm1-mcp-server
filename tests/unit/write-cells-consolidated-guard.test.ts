@@ -7,6 +7,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { z, type ZodRawShape } from "zod";
 import { registerWriteCells } from "../../src/tools/celldata/write-cells.js";
+import { tm1NameKey } from "../../src/lib/tm1-name.js";
 import { ElementService } from "../../src/tm1-client/services/element-service.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
@@ -59,18 +60,26 @@ function makeClient(
       /\$filter=([^&]*)/.exec(query)?.[1] ?? "",
     );
     expect(filter.startsWith("Type eq 3 and (")).toBe(true);
-    const asked = [...filter.matchAll(/Name eq '((?:[^']|'')*)'/g)].map((x) =>
-      x[1].replace(/''/g, "'"),
-    );
-    const known = consolidated[`${dim}/${hier}`] ?? [];
+    const asked = [
+      ...filter.matchAll(
+        /replace\(tolower\(Name\),' ',''\) eq '((?:[^']|'')*)'/g,
+      ),
+    ].map((x) => x[1].replace(/''/g, "'"));
+    const known = (consolidated[`${dim}/${hier}`] ?? []).map((n) => ({
+      name: n,
+      key: tm1NameKey(n),
+    }));
     return {
-      value: asked.filter((n) => known.includes(n)).map((n) => ({ Name: n })),
+      value: known
+        .filter((k) => asked.includes(k.key))
+        .map((k) => ({ Name: k.name })),
     };
   };
   type Ctor = ConstructorParameters<typeof ElementService>;
   const elements = new ElementService(
     { request } as unknown as Ctor[0],
     undefined as unknown as Ctor[1],
+    undefined as unknown as Ctor[2],
   );
   const writeCells = vi.fn(async () => undefined);
   return {
@@ -184,5 +193,71 @@ describe("tm1_write_cells consolidated guard", () => {
       }),
     ).rejects.toThrow(/Nothing was sent/);
     expect(writeCells).not.toHaveBeenCalled();
+  });
+
+  it("catches a consolidation despite case and space differences", async () => {
+    const { client, writeCells } = makeClient({
+      "Region/Region": ["North America"],
+    });
+    await expect(
+      handlerFor(client)({
+        cubeName: "Sales",
+        dimensions: ["Region", "Month"],
+        cells: [CELL(["northamerica", "Jan"])],
+      }),
+    ).rejects.toThrow(/Region:North America/);
+    expect(writeCells).not.toHaveBeenCalled();
+  });
+
+  it("preserves hierarchy order for consolidated hits and first error when probing in parallel", async () => {
+    const elements = {
+      consolidatedAmong: async (dim: string) => {
+        if (dim === "Product") {
+          await new Promise((r) => setTimeout(r, 15));
+          return ["AllProducts"];
+        }
+        if (dim === "Region") {
+          await new Promise((r) => setTimeout(r, 1));
+          return ["Europe"];
+        }
+        return [];
+      },
+    };
+    const client = {
+      elements,
+      cells: { writeCells: vi.fn(async () => undefined) },
+      cubes: { getDimensionNames: async () => ["Product", "Region", "Time"] },
+    } as unknown as TM1Client;
+
+    await expect(
+      handlerFor(client)({
+        cubeName: "Sales",
+        dimensions: ["Product", "Region", "Time"],
+        cells: [CELL(["AllProducts", "Europe", "Jan"])],
+      }),
+    ).rejects.toThrow(/Product:AllProducts, Region:Europe/);
+
+    const errElements = {
+      consolidatedAmong: async (dim: string) => {
+        if (dim === "Product") {
+          await new Promise((r) => setTimeout(r, 15));
+          throw new Error("first-in-order");
+        }
+        throw new Error("second-in-order");
+      },
+    };
+    const errClient = {
+      elements: errElements,
+      cells: { writeCells: vi.fn(async () => undefined) },
+      cubes: { getDimensionNames: async () => ["Product", "Region"] },
+    } as unknown as TM1Client;
+
+    await expect(
+      handlerFor(errClient)({
+        cubeName: "Sales",
+        dimensions: ["Product", "Region"],
+        cells: [CELL(["A", "B"])],
+      }),
+    ).rejects.toThrow(/first-in-order/);
   });
 });

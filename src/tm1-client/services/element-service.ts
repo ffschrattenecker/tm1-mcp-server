@@ -6,34 +6,40 @@
 // through CellService for the underlying MDX read and cellset PATCH.
 //
 // See docs/ARCHITECTURE.md for the layering.
-import { mapSettledWithConcurrency } from "../../lib/concurrency.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import type { CellValue, ElementCreate } from "../../types.js";
 import type { TM1HttpClient } from "../http.js";
-import { BatchUnsupportedError } from "./batch-service.js";
 import type {
   BatchRequest,
   BatchService,
   BatchSubResult,
 } from "./batch-service.js";
 import type { CellService } from "./cell-service.js";
-import { rethrowIfSystemic } from "./fallback.js";
 import { escapeOdataLiteral, odataKey } from "./odata-page.js";
 import { escapeMdxName } from "../../lib/mdx.js";
-import { tm1NameKey } from "../../lib/tm1-name.js";
+import { tm1NameEquals, tm1NameKey } from "../../lib/tm1-name.js";
 
-// Max in-flight REST calls when requests go one at a time (no $batch). Bounds
-// pressure on TM1's worker pool (mirrors the cap the feeder-audit fan-out uses)
-// while removing the serialized 2-3N round-trips on an explicitly-bulk op.
-const BULK_UPSERT_CONCURRENCY = 8;
+/** Options for {@link ElementService.bulkUpsert}. */
+export interface BulkUpsertOptions {
+  allowStructureLoss?: boolean;
+  dryRun?: boolean;
+}
 
-/** Read-only preview of {@link ElementService.bulkUpsert}. */
+/** Read-only preview returned when `bulkUpsert` is called with `dryRun: true`. */
 export interface BulkUpsertPlan {
-  creates: string[];
-  updates: string[];
+  create: string[];
+  update: string[];
   typeChanges: Array<{ name: string; from: string; to: string }>;
-  /** Existing children a components list would drop, per consolidation. */
-  removals: Array<{ parent: string; children: string[] }>;
+  childrenReplaced: Array<{
+    parent: string;
+    existing: string[];
+    dropped: string[];
+  }>;
+}
+
+export interface BulkUpsertResult {
+  typeChanges: Array<{ name: string; from: string; to: string }>;
+  plan?: BulkUpsertPlan;
 }
 
 /** Outcome of one element in {@link ElementService.deleteMany}. */
@@ -47,19 +53,6 @@ export interface ElementDeleteResult {
 // inside any proxy URL limit while still costing one round-trip for the
 // element count a normal write carries.
 const CONSOLIDATED_PROBE_CHUNK = 50;
-
-// TM1 signals "element already exists" with different HTTP statuses across
-// versions: some return 409 Conflict, but v11.x (REST 11.8) returns 400 with
-// the message "An element with name ... already exists". Detect both so bulk
-// upsert stays idempotent (update existing) rather than throwing on re-upsert.
-export function isAlreadyExists(err: TM1Error): boolean {
-  if (err.httpStatus === 409) return true;
-  if (err.httpStatus === 400) {
-    const text = `${err.message} ${err.details ?? ""}`.toLowerCase();
-    return text.includes("already exists");
-  }
-  return false;
-}
 
 // TM1 may report an element's Type as the enum name ("Numeric"|"String"|
 // "Consolidated") or its ordinal (1|2|3). Normalize to the name so callers can
@@ -104,152 +97,19 @@ function throwFirstFailure(
   if (firstError) throw firstError;
 }
 
-/**
- * One HTTP call per request, with the same contract as BatchService.execute:
- * one result per request, in the order given. Calls fan out with the bulk
- * concurrency cap. A failed call is data (`ok: false`, the TM1Error it threw).
- * A systemic transport/auth failure throws, as a whole-envelope failure does on
- * the batch path. Used only when the server has no usable `$batch`, through
- * ElementService.execute.
- *
- * The per-request path never sees a success's HTTP status, so a success reports
- * `status: 0`; a failure reports the status its error carried.
- */
-async function executePerRequest(
-  http: TM1HttpClient,
-  requests: BatchRequest[],
-): Promise<BatchSubResult[]> {
-  const settled = await mapSettledWithConcurrency(
-    requests,
-    BULK_UPSERT_CONCURRENCY,
-    (r) => http.request<unknown>(r.method, r.path, r.body),
-  );
-  return settled.map((s, i): BatchSubResult => {
-    const { id } = requests[i]!;
-    if (s.status === "fulfilled") {
-      return { id, status: 0, ok: true, body: s.value };
-    }
-    rethrowIfSystemic(s.reason);
-    const error = s.reason as TM1Error;
-    return { id, status: error.httpStatus ?? 0, ok: false, error };
-  });
-}
-
 export class ElementService {
   constructor(
     private readonly http: TM1HttpClient,
     private readonly cells: CellService,
-    // Optional so a caller (and the existing unit tests) can build an
-    // ElementService that only ever uses the per-request path. Production wires
-    // it, which turns bulkUpsert's N round-trips into a handful of $batch calls.
-    private readonly batch?: BatchService,
+    private readonly batch: BatchService,
   ) {}
 
   /**
-   * Run `requests` through `$batch` when the server has it, one request per
-   * call otherwise. This is the only place the fallback happens. Both branches
-   * honour the BatchService.execute contract: one result per request, in the
-   * order given; a failing request is data; a systemic failure throws.
-   *
-   * Falls back only on BatchUnsupportedError. BatchService raises that only
-   * before the first successful batch on the connection, and skips the batch
-   * outright once it is known unsupported. See bulkUpsert's pass 1a for why
-   * that is safe.
-   */
-  private async execute(requests: BatchRequest[]): Promise<BatchSubResult[]> {
-    if (this.batch && !this.batch.isKnownUnsupported) {
-      try {
-        return await this.batch.execute(requests);
-      } catch (err) {
-        if (!(err instanceof BatchUnsupportedError)) throw err;
-      }
-    }
-    return executePerRequest(this.http, requests);
-  }
-
-  /**
-   * What a bulkUpsert of `elements` would do, read-only: which elements it
-   * creates, which it updates, which change type in place (a Numeric ->
-   * Consolidated/String conversion discards leaf data), and which existing
-   * children a `components` list would drop — components REPLACE the child
-   * set, they do not append.
-   *
-   * Computed BEFORE any write on purpose: bulkUpsert's $batch pass commits its
-   * creates as it goes (TM1's $batch is non-atomic), so a plan worked out
-   * afterwards could only report damage, not prevent it.
-   *
-   * One filtered read per 40 names — `Elements?$filter=Name eq … or …` with
-   * the edges expanded — instead of loading the hierarchy.
-   */
-  async planBulkUpsert(
-    dimensionName: string,
-    hierarchyName: string,
-    elements: ElementCreate[],
-  ): Promise<BulkUpsertPlan> {
-    const base = `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')/Elements`;
-    const lit = (n: string) => `'${escapeOdataLiteral(n)}'`;
-    const current = new Map<string, { type: string; children: string[] }>();
-    const names = [...new Set(elements.map((e) => e.name))];
-    for (let i = 0; i < names.length; i += 40) {
-      const chunk = names.slice(i, i + 40);
-      const filter = chunk.map((n) => `Name eq ${lit(n)}`).join(" or ");
-      const page = await this.http.request<{
-        value: Array<{
-          Name: string;
-          Type: string;
-          Edges?: Array<{ ComponentName: string }>;
-        }>;
-      }>(
-        "GET",
-        `${base}?$select=Name,Type&$expand=Edges($select=ComponentName)&$filter=${encodeURIComponent(filter)}`,
-      );
-      for (const e of page.value)
-        current.set(e.Name.toLowerCase(), {
-          type: e.Type,
-          children: (e.Edges ?? []).map((x) => x.ComponentName),
-        });
-    }
-    const plan: BulkUpsertPlan = {
-      creates: [],
-      updates: [],
-      typeChanges: [],
-      removals: [],
-    };
-    for (const el of elements) {
-      const now = current.get(el.name.toLowerCase());
-      if (!now) {
-        plan.creates.push(el.name);
-        continue;
-      }
-      plan.updates.push(el.name);
-      if (now.type !== el.type)
-        plan.typeChanges.push({ name: el.name, from: now.type, to: el.type });
-      if (
-        el.type === "Consolidated" &&
-        el.components &&
-        el.components.length > 0
-      ) {
-        const keep = new Set(el.components.map((c) => c.name.toLowerCase()));
-        const dropped = now.children.filter((c) => !keep.has(c.toLowerCase()));
-        if (dropped.length > 0)
-          plan.removals.push({ parent: el.name, children: dropped });
-      }
-    }
-    return plan;
-  }
-
-  /**
-   * Delete many elements of one hierarchy, one DELETE per element. Through
-   * `$batch` when the server has it, otherwise one request per element.
+   * Delete many elements of one hierarchy, one DELETE per element via `$batch`.
    *
    * Never all-or-nothing: TM1's `$batch` is non-atomic, so each element gets
    * its own result and one missing name does not stop the rest. A systemic
    * failure (auth, transport) still aborts the call.
-   *
-   * Falling back after BatchUnsupportedError is safe: that error is only raised
-   * before the first successful batch on the connection. Should a refused
-   * envelope still have removed some elements, their per-request replay
-   * reports NOT_FOUND instead of claiming a second delete.
    */
   async deleteMany(
     dimensionName: string,
@@ -263,7 +123,7 @@ export class ElementService {
       deleted: false,
       error: { code: e.code, message: e.message },
     });
-    const results = await this.execute(
+    const results = await this.batch.execute(
       elementNames.map((name, i): BatchRequest => ({
         id: `d${i}`,
         method: "DELETE",
@@ -443,7 +303,10 @@ export class ElementService {
     for (let i = 0; i < names.length; i += CONSOLIDATED_PROBE_CHUNK) {
       const clause = names
         .slice(i, i + CONSOLIDATED_PROBE_CHUNK)
-        .map((n) => `Name eq '${escapeOdataLiteral(n)}'`)
+        .map(
+          (n) =>
+            `replace(tolower(Name),' ','') eq '${escapeOdataLiteral(tm1NameKey(n))}'`,
+        )
         .join(" or ");
       const filter = encodeURIComponent(`Type eq 3 and (${clause})`);
       const page = await this.http.request<{ value: Array<{ Name: string }> }>(
@@ -455,175 +318,398 @@ export class ElementService {
     return hits;
   }
 
+  private async readTypes(
+    baseUrl: string,
+  ): Promise<Map<string, { name: string; type: string }>> {
+    const resp = await this.http.request<{
+      value?: Array<{ Name: string; Type: number | string }>;
+    }>("GET", `${baseUrl}?$select=Name,Type`);
+    const map = new Map<string, { name: string; type: string }>();
+    for (const e of resp.value ?? []) {
+      map.set(tm1NameKey(e.Name), {
+        name: e.Name,
+        type: normalizeElementType(e.Type),
+      });
+    }
+    return map;
+  }
+
+  private async checkComponents(
+    hierBaseUrl: string,
+    serverTypes: Map<string, { name: string; type: string }>,
+    lastOf: Map<string, ElementCreate>,
+    kidsAt: Map<string, NonNullable<ElementCreate["components"]>>,
+  ): Promise<void> {
+    if (kidsAt.size === 0) return;
+
+    const displayName = (k: string): string =>
+      lastOf.get(k)?.name ?? serverTypes.get(k)?.name ?? k;
+
+    let needServerEdges = false;
+    for (const [ownerKey, kids] of kidsAt) {
+      const ownerName = displayName(ownerKey);
+      for (const c of kids) {
+        const ck = tm1NameKey(c.name);
+        const cType = lastOf.get(ck)?.type ?? serverTypes.get(ck)?.type;
+        if (!cType) {
+          throw new TM1Error({
+            code: TM1ErrorCode.VALIDATION_ERROR,
+            message: `Consolidated element '${ownerName}' references missing child '${c.name}'.`,
+          });
+        }
+        if (cType === "String") {
+          throw new TM1Error({
+            code: TM1ErrorCode.VALIDATION_ERROR,
+            message: `Consolidated element '${ownerName}' cannot contain String child '${c.name}'.`,
+          });
+        }
+        if (
+          !kidsAt.has(ck) &&
+          cType === "Consolidated" &&
+          serverTypes.get(ck)?.type === "Consolidated"
+        ) {
+          needServerEdges = true;
+        }
+      }
+    }
+
+    const adj = new Map<string, string[]>();
+    if (needServerEdges) {
+      const edgesResp = await this.http.request<{
+        value?: Array<{ ParentName: string; ComponentName: string }>;
+      }>("GET", `${hierBaseUrl}/Edges?$select=ParentName,ComponentName`);
+      for (const edge of edgesResp.value ?? []) {
+        const pk = tm1NameKey(edge.ParentName);
+        if (kidsAt.has(pk)) continue;
+        const fin = lastOf.get(pk);
+        if (fin && fin.type !== "Consolidated") continue;
+        const list = adj.get(pk);
+        const ck = tm1NameKey(edge.ComponentName);
+        if (list) list.push(ck);
+        else adj.set(pk, [ck]);
+      }
+    }
+
+    for (const [ownerKey, kids] of kidsAt) {
+      adj.set(
+        ownerKey,
+        kids.map((c) => tm1NameKey(c.name)),
+      );
+    }
+
+    // O(V + E) 3-color DFS with a single mutable pathKeys stack.
+    const color = new Map<string, 1 | 2>();
+    const pathKeys: string[] = [];
+    const dfs = (u: string): void => {
+      color.set(u, 1);
+      pathKeys.push(u);
+      for (const v of adj.get(u) ?? []) {
+        const c = color.get(v);
+        if (c === 1) {
+          const idx = pathKeys.indexOf(v);
+          const cycle = [...pathKeys.slice(idx), v].map(displayName);
+          throw new TM1Error({
+            code: TM1ErrorCode.VALIDATION_ERROR,
+            message: `Cycle detected in consolidation hierarchy: ${cycle.join(" -> ")}.`,
+          });
+        }
+        if (c === undefined) {
+          dfs(v);
+        }
+      }
+      pathKeys.pop();
+      color.set(u, 2);
+    };
+
+    for (const startKey of kidsAt.keys()) {
+      if (!color.has(startKey)) dfs(startKey);
+    }
+  }
+
+  private async checkTypeChanges(
+    baseUrl: string,
+    serverTypes: Map<string, { name: string; type: string }>,
+    firsts: ElementCreate[],
+    lastOf: Map<string, ElementCreate>,
+    allowStructureLoss: boolean,
+  ): Promise<Array<{ name: string; from: string; to: string }>> {
+    const typeChanges: Array<{ name: string; from: string; to: string }> = [];
+    const needProbe: Array<{
+      srvName: string;
+      name: string;
+      from: string;
+      to: string;
+    }> = [];
+
+    for (const first of firsts) {
+      const k = tm1NameKey(first.name);
+      const srv = serverTypes.get(k);
+      if (!srv) continue;
+      const fin = lastOf.get(k)!;
+      if (srv.type === fin.type) continue;
+      typeChanges.push({ name: fin.name, from: srv.type, to: fin.type });
+      if (
+        fin.type === "String" ||
+        (srv.type === "Consolidated" && !allowStructureLoss)
+      ) {
+        needProbe.push({
+          srvName: srv.name,
+          name: fin.name,
+          from: srv.type,
+          to: fin.type,
+        });
+      }
+    }
+
+    if (needProbe.length > 0) {
+      const probed = await this.batch.execute(
+        needProbe.map((item, i): BatchRequest => ({
+          id: `p${i}`,
+          method: "GET",
+          path: `${baseUrl}('${odataKey(item.srvName)}')?$select=Name&$expand=Parents($select=Name),Components($select=Name)`,
+        })),
+      );
+      for (let i = 0; i < probed.length; i++) {
+        const r = probed[i]!;
+        if (!r.ok) throw r.error;
+        const item = needProbe[i]!;
+        const body = (r.body ?? {}) as {
+          Parents?: Array<{ Name: string }>;
+          Components?: Array<{ Name: string }>;
+        };
+        const parents = body.Parents ?? [];
+        const components = body.Components ?? [];
+        if (item.to === "String" && parents.length > 0) {
+          throw new TM1Error({
+            code: TM1ErrorCode.VALIDATION_ERROR,
+            message: `Cannot change '${item.name}' to String while it has parent consolidation(s): ${parents.map((p) => p.Name).join(", ")}.`,
+          });
+        }
+        if (
+          !allowStructureLoss &&
+          item.from === "Consolidated" &&
+          item.to !== "Consolidated" &&
+          components.length > 0
+        ) {
+          throw new TM1Error({
+            code: TM1ErrorCode.VALIDATION_ERROR,
+            message: `Changing Consolidated element '${item.name}' to ${item.to} would drop ${components.length} child component(s). Pass allowStructureLoss=true to proceed.`,
+          });
+        }
+      }
+    }
+
+    return typeChanges;
+  }
+
+  private async computeChildrenReplaced(
+    baseUrl: string,
+    serverTypes: Map<string, { name: string; type: string }>,
+    owners: ElementCreate[],
+    kidsAt: Map<string, NonNullable<ElementCreate["components"]>>,
+  ): Promise<Array<{ parent: string; existing: string[]; dropped: string[] }>> {
+    const existingOwners = owners.filter(
+      (fin) => serverTypes.get(tm1NameKey(fin.name))?.type === "Consolidated",
+    );
+    if (existingOwners.length === 0) return [];
+
+    const results = await this.batch.execute(
+      existingOwners.map((fin, i): BatchRequest => ({
+        id: `r${i}`,
+        method: "GET",
+        path: `${baseUrl}('${odataKey(fin.name)}')/Components?$select=Name`,
+      })),
+    );
+    const replaced: Array<{
+      parent: string;
+      existing: string[];
+      dropped: string[];
+    }> = [];
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i]!;
+      if (!r.ok) throw r.error;
+      const fin = existingOwners[i]!;
+      const existing = (
+        (r.body as { value?: Array<{ Name: string }> } | null)?.value ?? []
+      ).map((x) => x.Name);
+      const keep = new Set(
+        kidsAt.get(tm1NameKey(fin.name))!.map((c) => tm1NameKey(c.name)),
+      );
+      const dropped = existing.filter((n) => !keep.has(tm1NameKey(n)));
+      if (dropped.length > 0) {
+        replaced.push({ parent: fin.name, existing, dropped });
+      }
+    }
+    return replaced;
+  }
+
   /**
-   * Bulk upsert elements into a hierarchy. Four passes so that leaves exist
-   * before consolidations reference them: pass 1 creates/upserts every element
-   * (type PATCH when an existing element's type differs), pass 2 sets
-   * Components for Consolidated elements, pass 3 sets the edge weights.
-   * POST/PATCH /api/v1/Dimensions('{d}')/Hierarchies('{h}')/Elements(...)
-   *
-   * Every pass goes through `execute`: one `$batch` envelope per chunk when the
-   * server has `$batch`, one request per call otherwise. Both give the same
-   * result and the same throw-on-any-failure contract; only the number of HTTP
-   * calls differs.
+   * Bulk upsert elements into a hierarchy:
+   * 1. Deduplicate repeated names by `tm1NameKey` (keeping first-seen Index order and last-seen Type).
+   * 2. Read existing element types upfront (fail-closed).
+   * 3. Validate components (missing children, String children, cycles incl. server Edges).
+   * 4. Validate type changes (String under consolidation, structure loss unless `allowStructureLoss`).
+   * 5. On `dryRun`, return `{ typeChanges, plan }` without writing.
+   * 6. Create missing elements in one atomic `POST /Elements` JSON array.
+   * 7. Batch-PATCH type changes, then Components, then non-1 Edge weights.
    */
   async bulkUpsert(
     dimensionName: string,
     hierarchyName: string,
     elements: ElementCreate[],
-  ): Promise<{
-    typeChanges: Array<{ name: string; from: string; to: string }>;
-  }> {
-    const baseUrl = `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')/Elements`;
-    // Correlate by element INDEX, not name: names are caller-supplied and could
-    // repeat, which would collapse two sub-responses onto one id.
-    const idOf = (i: number): string => `e${i}`;
-    const indexOf = (id: string): number => Number(id.slice(1));
-
-    // Pass 1a — create every element. TM1 runs the requests in payload order and
-    // continues past failures, so one result comes back per element.
-    //
-    // This is the only call that can fall back to one-request-at-a-time. `execute`
-    // falls back only on BatchUnsupportedError, which BatchService raises only
-    // before the first successful batch on the connection, and this is the first
-    // call of the method. So a fallback replays only creates: an element an
-    // aborted envelope already created takes the "already exists" branch, sees
-    // the type it was created with, and patches nothing.
-    //
-    // The destructive passes never run inside that window. Pass 1c (Type PATCH)
-    // and pass 2 (Components) start only after pass 1a has returned, and if that
-    // went through $batch the connection is now marked supported, which turns
-    // the fallback off for good. A batch that fails after that (flaky gateway
-    // mid-chunk) propagates as a real error instead, because replaying an
-    // already-applied Type PATCH would re-probe, see the new type, and report no
-    // typeChange for a conversion that did discard leaf values.
-    //
-    // tests/unit/batch-fallback-safety.test.ts pins both halves.
-    const created = await this.execute(
-      elements.map((el, i): BatchRequest => ({
-        id: idOf(i),
-        method: "POST",
-        path: baseUrl,
-        body: { Name: el.name, Type: el.type },
-      })),
-    );
-
-    // Split the failures: "already exists" is the upsert path, anything else is
-    // a genuine error that must abort the whole op. Keep element order so the
-    // thrown error is the first failure in element order, not the first to be
-    // noticed.
-    const existing: number[] = [];
-    for (const r of created) {
-      if (r.ok) continue;
-      const i = indexOf(r.id);
-      if (isAlreadyExists(r.error)) existing.push(i);
-      else throw r.error;
+    opts: BulkUpsertOptions = {},
+  ): Promise<BulkUpsertResult> {
+    const allowStructureLoss = opts.allowStructureLoss ?? false;
+    const dryRun = opts.dryRun ?? false;
+    if (elements.length === 0) {
+      return dryRun
+        ? {
+            typeChanges: [],
+            plan: {
+              create: [],
+              update: [],
+              typeChanges: [],
+              childrenReplaced: [],
+            },
+          }
+        : { typeChanges: [] };
     }
 
-    // Pass 1b — read the current Type of the elements that already existed, so
-    // a type change can be reported (and skipped when it is a no-op). A failed
-    // probe means "type unreadable" and falls through to the unconditional
-    // PATCH below.
-    const probed = await this.execute(
-      existing.map((i): BatchRequest => ({
-        id: idOf(i),
-        method: "GET",
-        path: `${baseUrl}('${odataKey(elements[i]!.name)}')?$select=Type`,
-      })),
+    const hierBaseUrl = `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')`;
+    const baseUrl = `${hierBaseUrl}/Elements`;
+
+    // 1. Deduplicate repeated names by tm1NameKey.
+    const firstOf = new Map<string, ElementCreate>();
+    const firsts: ElementCreate[] = [];
+    const lastOf = new Map<string, ElementCreate>();
+    const rawKids = new Map<string, NonNullable<ElementCreate["components"]>>();
+    for (const el of elements) {
+      const k = tm1NameKey(el.name);
+      if (!firstOf.has(k)) {
+        firstOf.set(k, el);
+        firsts.push(el);
+      }
+      lastOf.set(k, el);
+      if (
+        el.type === "Consolidated" &&
+        el.components &&
+        el.components.length > 0
+      ) {
+        rawKids.set(k, el.components);
+      }
+    }
+
+    const kidsAt = new Map<string, NonNullable<ElementCreate["components"]>>();
+    const owners: ElementCreate[] = [];
+    for (const first of firsts) {
+      const k = tm1NameKey(first.name);
+      const fin = lastOf.get(k)!;
+      if (fin.type === "Consolidated") {
+        const kids = rawKids.get(k);
+        if (kids && kids.length > 0) {
+          kidsAt.set(k, kids);
+          owners.push(fin);
+        }
+      }
+    }
+
+    // 2. Single upfront readTypes (fail-closed).
+    const serverTypes = await this.readTypes(baseUrl);
+
+    // 3. Upfront component & cycle validation.
+    await this.checkComponents(hierBaseUrl, serverTypes, lastOf, kidsAt);
+
+    // 4. Upfront type-change validation.
+    const typeChanges = await this.checkTypeChanges(
+      baseUrl,
+      serverTypes,
+      firsts,
+      lastOf,
+      allowStructureLoss,
     );
-    const typeById = new Map<number, string | null>();
-    for (const r of probed) {
-      // A transport/auth outage must NOT collapse into "type unreadable": that
-      // would silently PATCH the type below and discard the element's leaf cell
-      // values on a network blip or an expired session — and report nothing in
-      // typeChanges, because an unreadable prior type yields no entry. Only a
-      // genuine, non-systemic failure (e.g. NOT_FOUND) may degrade to null.
-      if (!r.ok) rethrowIfSystemic(r.error);
-      const raw = r.ok
-        ? (r.body as { Type?: number | string } | null)?.Type
-        : undefined;
-      typeById.set(
-        indexOf(r.id),
-        raw === undefined || raw === null ? null : normalizeElementType(raw),
+
+    // 5. Dry-run preview without writing.
+    if (dryRun) {
+      const create = firsts
+        .filter((el) => !serverTypes.has(tm1NameKey(el.name)))
+        .map((el) => lastOf.get(tm1NameKey(el.name))!.name);
+      const update = firsts
+        .filter((el) => serverTypes.has(tm1NameKey(el.name)))
+        .map((el) => lastOf.get(tm1NameKey(el.name))!.name);
+      const childrenReplaced = await this.computeChildrenReplaced(
+        baseUrl,
+        serverTypes,
+        owners,
+        kidsAt,
+      );
+      return {
+        typeChanges,
+        plan: { create, update, typeChanges, childrenReplaced },
+      };
+    }
+
+    // 6. Create missing elements in firsts order via ONE atomic POST JSON array.
+    const toCreate = firsts
+      .filter((el) => !serverTypes.has(tm1NameKey(el.name)))
+      .map((el) => {
+        const fin = lastOf.get(tm1NameKey(el.name))!;
+        return { Name: fin.name, Type: fin.type };
+      });
+    if (toCreate.length > 0) {
+      await this.http.request<unknown>("POST", baseUrl, toCreate);
+    }
+
+    // 7a. Batch-PATCH existing type changes.
+    if (typeChanges.length > 0) {
+      const patches: BatchRequest[] = typeChanges.map((tc, i) => ({
+        id: `t${i}`,
+        method: "PATCH",
+        path: `${baseUrl}('${odataKey(tc.name)}')`,
+        body: { Type: tc.to },
+      }));
+      throwFirstFailure(await this.batch.execute(patches), (id) =>
+        Number(id.slice(1)),
       );
     }
 
-    // Pass 1c — patch the types that actually differ, plus the unreadable ones.
-    const typeChanges: Array<{ name: string; from: string; to: string }> = [];
-    const patches: BatchRequest[] = [];
-    for (const i of existing) {
-      const el = elements[i]!;
-      const from = typeById.get(i) ?? null;
-      if (from !== null && from === el.type) continue;
-      patches.push({
-        id: idOf(i),
-        method: "PATCH",
-        path: `${baseUrl}('${odataKey(el.name)}')`,
-        body: { Type: el.type },
+    // 7b. Batch-PATCH Components for owners.
+    if (owners.length > 0) {
+      const components: BatchRequest[] = owners.map((fin, i) => {
+        const kids = kidsAt.get(tm1NameKey(fin.name))!;
+        return {
+          id: `c${i}`,
+          method: "PATCH",
+          path: `${baseUrl}('${odataKey(fin.name)}')`,
+          body: {
+            Components: kids.map((c) => ({
+              "@odata.id": `Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')/Elements('${odataKey(c.name)}')`,
+              Weight: c.weight,
+            })),
+          },
+        };
       });
-      // A Numeric->Consolidated / Numeric->String conversion discards the
-      // element's leaf cell values, so report it rather than let it happen
-      // silently. An unreadable prior type yields no entry.
-      if (from !== null) typeChanges.push({ name: el.name, from, to: el.type });
+      throwFirstFailure(await this.batch.execute(components), (id) =>
+        Number(id.slice(1)),
+      );
     }
-    throwFirstFailure(await this.execute(patches), indexOf);
 
-    // Pass barrier: every leaf write above has settled before any consolidation
-    // references it via Components. Pass 1 already threw on any hard failure.
-    //
-    // Pass 2 — PATCH {Components:[...]} is FULL-REPLACE, not append (verified
-    // live vs TM1 v11). Consolidations with no/empty components are skipped, so
-    // an upsert that omits components leaves existing children intact.
-    const components: BatchRequest[] = [];
-    for (const [i, el] of elements.entries()) {
-      if (
-        el.type !== "Consolidated" ||
-        !el.components ||
-        el.components.length === 0
-      )
-        continue;
-      components.push({
-        id: idOf(i),
-        method: "PATCH",
-        path: `${baseUrl}('${odataKey(el.name)}')`,
-        body: {
-          Components: el.components.map((c) => ({
-            "@odata.id": `Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')/Elements('${odataKey(c.name)}')`,
-            Weight: c.weight,
-          })),
-        },
-      });
-    }
-    throwFirstFailure(await this.execute(components), indexOf);
-
-    // Pass 3 — the weights. TM1 accepts `Weight` inside the Components link
-    // above and ignores it: every edge it creates has weight 1 (measured). The
-    // weight lives on the Edge entity and has to be PATCHed once the link
-    // exists, which is only true after pass 2. Only deviating weights cost a
-    // request.
-    //
-    // Own id space: one element can own several edges, and a repeated id makes
-    // v12 reject the whole envelope. `edgeOwner` maps each request back to the
-    // element that asked for it, so a failure still names the right one.
+    // 7c. Batch-PATCH non-1 Edges weights.
     const edges: BatchRequest[] = [];
-    const edgeOwner: number[] = [];
-    for (const [i, el] of elements.entries()) {
-      if (el.type !== "Consolidated" || !el.components) continue;
-      for (const c of el.components) {
+    for (const fin of owners) {
+      const kids = kidsAt.get(tm1NameKey(fin.name))!;
+      for (const c of kids) {
         if (c.weight === undefined || c.weight === 1) continue;
         edges.push({
-          id: `e${edgeOwner.length}`,
+          id: `w${edges.length}`,
           method: "PATCH",
-          path: `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')/Edges(ParentName='${odataKey(el.name)}',ComponentName='${odataKey(c.name)}')`,
+          path: `${hierBaseUrl}/Edges(ParentName='${odataKey(fin.name)}',ComponentName='${odataKey(c.name)}')`,
           body: { Weight: c.weight },
         });
-        edgeOwner.push(i);
       }
     }
     if (edges.length > 0) {
-      throwFirstFailure(
-        await this.execute(edges),
-        (id) => edgeOwner[Number(id.slice(1))] ?? Number.POSITIVE_INFINITY,
+      throwFirstFailure(await this.batch.execute(edges), (id) =>
+        Number(id.slice(1)),
       );
     }
 
@@ -684,7 +770,8 @@ export class ElementService {
       .filter(
         (a) =>
           a.type === "Alias" ||
-          (a.type === "String" && stringAttributes.includes(a.name)),
+          (a.type === "String" &&
+            stringAttributes.some((s) => tm1NameEquals(s, a.name))),
       )
       .map((a) => a.name);
     const term = searchTerm.toLowerCase();

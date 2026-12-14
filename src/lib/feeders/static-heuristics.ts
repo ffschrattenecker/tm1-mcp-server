@@ -148,8 +148,7 @@ export async function detectFeederToConsolidated(
     if (!resolved) continue;
     const elems = entryElems(e);
     for (const elem of elems) {
-      const t = await cache.getType(resolved.dim, resolved.hier, elem);
-      if (t === "Consolidated") {
+      if (await cache.isConsolidated(resolved.dim, resolved.hier, elem)) {
         return { dim: resolved.dim, elem };
       }
     }

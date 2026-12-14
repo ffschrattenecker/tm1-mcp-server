@@ -397,7 +397,7 @@ describe.skipIf(!LIVE_ENABLED)("live: element batches", () => {
     expect(l00.Attributes).toMatchObject({ Weight: 12.5, Caption: "zero" });
   });
 
-  it("bulk_upsert refuses to drop children without confirm; dryRun shows it", async () => {
+  it("dryRun shows childrenReplaced before and after dropping a child", async () => {
     await createDimension(h, REMOVE, [
       "A",
       "B",
@@ -415,25 +415,21 @@ describe.skipIf(!LIVE_ENABLED)("live: element batches", () => {
     });
     expect(dry.json).toMatchObject({
       dryRun: true,
-      creates: [],
-      updates: ["Total"],
-      removals: [{ parent: "Total", children: ["B"] }],
+      plan: {
+        create: [],
+        update: ["Total"],
+        childrenReplaced: [{ parent: "Total", dropped: ["B"] }],
+      },
     });
-    const refused = await h.call("tm1_bulk_upsert_elements", onlyA);
-    expect(refused.isError).toBe(true);
-    expect(refused.json.message).toContain("would remove 1 existing child");
-    const still = await names(
-      h,
-      `${seg("Dimensions", REMOVE)}/${seg("Hierarchies", REMOVE)}/Elements('Total')/Components`,
-    );
-    expect(still).toContain("B");
 
-    await h.ok("tm1_bulk_upsert_elements", { ...onlyA, confirm: REMOVE });
+    await h.ok("tm1_bulk_upsert_elements", onlyA);
     const after = await h.ok("tm1_bulk_upsert_elements", {
       ...onlyA,
       dryRun: true,
     });
-    expect(after.json.removals).toEqual([]);
+    expect(
+      (after.json.plan as { childrenReplaced: unknown[] }).childrenReplaced,
+    ).toEqual([]);
   });
 
   it("delete_elements removes many and reports the missing one", async () => {

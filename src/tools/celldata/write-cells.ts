@@ -6,6 +6,7 @@ import { defineTool } from "../define-tool.js";
 import { memberRef } from "./member-ref.js";
 import { dimensionCountMismatch } from "../../lib/coordinate-error.js";
 import { resolveCellAddress, sandboxPosition } from "../../lib/cell-address.js";
+import { mapSettledWithConcurrency } from "../../lib/concurrency.js";
 import { tm1NameEquals } from "../../lib/tm1-name.js";
 import {
   requireModelCube,
@@ -142,20 +143,24 @@ export const registerWriteCells = defineTool({
       });
     }
 
+    const hierarchyList = [...byHierarchy.values()];
+    const settled = await mapSettledWithConcurrency(
+      hierarchyList,
+      8,
+      ({ dimension, hierarchy, names }) =>
+        tm1Client.elements.consolidatedAmong(dimension, hierarchy, [...names]),
+    );
+
     const consolidated: string[] = [];
-    for (const { dimension, hierarchy, names } of byHierarchy.values()) {
-      try {
-        const hits = await tm1Client.elements.consolidatedAmong(
-          dimension,
-          hierarchy,
-          [...names],
-        );
-        for (const hit of hits) consolidated.push(`${dimension}:${hit}`);
-      } catch (e) {
+    for (let i = 0; i < settled.length; i++) {
+      const r = settled[i]!;
+      const { dimension, hierarchy } = hierarchyList[i]!;
+      if (r.status === "rejected") {
         // Fail closed. A probe that did not answer is not evidence that the
         // coordinates are leaves, and the tool promises every coordinate is
         // checked before anything is sent — so an unanswered probe stops the
         // write instead of reading as "no consolidations found".
+        const e: unknown = r.reason;
         throw new TM1Error({
           code: e instanceof TM1Error ? e.code : "TM1_ERROR",
           message: `Could not check the elements of ${dimension}:${hierarchy} for consolidations: ${e instanceof Error ? e.message : String(e)}. Nothing was sent.`,
@@ -165,6 +170,7 @@ export const registerWriteCells = defineTool({
             : {}),
         });
       }
+      for (const hit of r.value) consolidated.push(`${dimension}:${hit}`);
     }
 
     if (consolidated.length > 0) {

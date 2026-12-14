@@ -328,4 +328,107 @@ describe("TM1Client – Metadata Methods", () => {
       expect(await client.chores.list()).toEqual([]);
     });
   });
+
+  describe("elements.searchElements() String attributes", () => {
+    it("matches stringAttributes case- and space-insensitively", async () => {
+      fetchSpy
+        .mockResolvedValueOnce(
+          mockResponse({
+            value: [
+              { Name: "Caption", Type: "Alias" },
+              { Name: "Region Code", Type: "String" },
+              { Name: "Population", Type: "Numeric" },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          mockResponse({
+            Cardinality: 1,
+            Tuples: [
+              {
+                Members: [
+                  {
+                    Name: "Germany",
+                    Attributes: { "Region Code": "EU-DE" },
+                    Element: { Type: "Numeric", Level: 0 },
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+
+      const res = await client.elements.searchElements(
+        "Region",
+        "Region",
+        "eu-de",
+        10,
+        ["regioncode"],
+      );
+      expect(res.total).toBe(1);
+      expect(res.elements[0]).toMatchObject({
+        name: "Germany",
+        matchedOn: "Region Code",
+        matchedValue: "EU-DE",
+      });
+    });
+  });
+
+  describe("subsets.listAllNames()", () => {
+    it("returns public and private subset names keyed by dim|hier", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        mockResponse({
+          value: [
+            {
+              Name: "Region",
+              Hierarchies: [
+                {
+                  Name: "Region",
+                  Subsets: [{ Name: "AllRegions" }],
+                  PrivateSubsets: [{ Name: "MyRegions" }],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const map = await client.subsets.listAllNames();
+      expect(map.get("Region|Region")).toEqual(["AllRegions", "MyRegions"]);
+    });
+  });
+
+  describe("views.listAllNames()", () => {
+    it("returns public and private view names keyed by cube", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        mockResponse({
+          value: [
+            {
+              Name: "Sales",
+              Views: [{ Name: "Default" }],
+              PrivateViews: [{ Name: "Scratch" }],
+            },
+          ],
+        }),
+      );
+      const map = await client.views.listAllNames();
+      expect(map.get("Sales")).toEqual(["Default", "Scratch"]);
+    });
+  });
+
+  describe("hierarchies.getConsolidatedNames()", () => {
+    it("queries Type eq 3 and returns element names", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        mockResponse({
+          value: [{ Name: "Total Region" }, { Name: "Europe" }],
+        }),
+      );
+      const names = await client.hierarchies.getConsolidatedNames(
+        "Region",
+        "Region",
+      );
+      expect(names).toEqual(["Total Region", "Europe"]);
+      const [url] = fetchSpy.mock.calls[0];
+      expect(url).toContain("Type%20eq%203");
+    });
+  });
 });

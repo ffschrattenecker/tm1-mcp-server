@@ -33,7 +33,7 @@ export const registerBulkUpsertElements = defineTool({
     "Existing elements are updated; new elements are created.",
     "IMPORTANT: List all Numeric/String leaf elements BEFORE Consolidated elements to avoid reference errors.",
     "For a Consolidated element, a non-empty components list REPLACES its full child set (existing children not listed are dropped); omit components to leave children unchanged.",
-    "Pass dryRun=true to preview the plan (creates, updates, typeChanges, removals) without writing.",
+    "Pass dryRun=true to preview the plan (create, update, typeChanges, childrenReplaced) without writing.",
   ],
   annotations: IDEMPOTENT_DESTRUCTIVE,
   input: {
@@ -43,37 +43,42 @@ export const registerBulkUpsertElements = defineTool({
       .array(ElementSchema)
       .min(1)
       .describe("Elements to create or update"),
+    allowStructureLoss: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        "Allow converting a Consolidated element that has children into a Numeric/String leaf (which drops its child edges). Default false.",
+      ),
     dryRun: z
       .boolean()
       .optional()
       .default(false)
       .describe(
-        "Return the plan (creates, updates, typeChanges, removals) and write nothing.",
+        "Return the plan (create, update, typeChanges, childrenReplaced) and write nothing.",
       ),
   },
   handler: async (
-    { dimensionName, hierarchyName, elements, dryRun },
+    { dimensionName, hierarchyName, elements, allowStructureLoss, dryRun },
     tm1Client,
   ) => {
     const hier = resolveHierarchy(dimensionName, hierarchyName);
+    const { typeChanges, plan } = await withToolHint(
+      tm1Client.elements.bulkUpsert(dimensionName, hier, elements, {
+        dryRun,
+        allowStructureLoss,
+      }),
+      "Bulk upsert failed. Common causes: Consolidated element references a missing/String child or forms a cycle, dimension/hierarchy name mismatch (verify with tm1_rest_read Dimensions('D')/Hierarchies?$select=Name), or type change causing structure loss (pass allowStructureLoss=true if intended).",
+    );
     if (dryRun) {
-      const plan = await tm1Client.elements.planBulkUpsert(
-        dimensionName,
-        hier,
-        elements,
-      );
       return actionResponse({
         success: true,
         dryRun: true,
         dimensionName,
         hierarchyName: hier,
-        ...plan,
+        plan,
       });
     }
-    const { typeChanges } = await withToolHint(
-      tm1Client.elements.bulkUpsert(dimensionName, hier, elements),
-      "Bulk upsert failed. Common causes: Consolidated element references a child that is not in this batch and does not exist yet (list leafs first), dimension/hierarchy name mismatch (verify with tm1_rest_read Dimensions('D')/Hierarchies?$select=Name), or attempt to change an element's type (delete + recreate instead).",
-    );
     const counts = {
       N: elements.filter((e) => e.type === "Numeric").length,
       C: elements.filter((e) => e.type === "Consolidated").length,

@@ -6,6 +6,7 @@ import {
   type TM1MajorVersion,
   type Violation,
 } from "../../lib/naming/rules.js";
+import { mapSettledWithConcurrency } from "../../lib/concurrency.js";
 import { elementViolationFilter } from "../../lib/naming/odata-filter.js";
 import { isControlName } from "../../lib/control-name.js";
 import { READ_ONLY } from "../annotations.js";
@@ -227,55 +228,57 @@ export const registerAuditNaming = defineTool({
     const elementsTruncated: TruncatedElementGroup[] = [];
     let totalElementsInScope = 0;
     if (want("elements") && dimensionsForChildren) {
-      let elemCount = 0;
-      for (const d of dimensionsForChildren) {
-        for (const h of d.hierarchies) {
-          const {
-            names,
-            total,
-            scanned: scannedHere,
-            truncated,
-          } = await tm1Client.elements.scanElementNames(d.name, h, {
+      const hierTargets = dimensionsForChildren.flatMap((d) =>
+        d.hierarchies.map((h) => ({
+          dim: d.name,
+          hier: h,
+          scopeTotal: d.elementCounts?.[h],
+        })),
+      );
+      const settled = await mapSettledWithConcurrency(
+        hierTargets,
+        4,
+        ({ dim, hier, scopeTotal }) =>
+          tm1Client.elements.scanElementNames(dim, hier, {
             pageSize: elementsPageSize,
             maxScan: maxElementsPerDim,
             filter: elementViolationFilter(),
-            ...(d.elementCounts?.[h] !== undefined
-              ? { scopeTotal: d.elementCounts[h] }
-              : {}),
+            ...(scopeTotal !== undefined ? { scopeTotal } : {}),
+          }),
+      );
+      let elemCount = 0;
+      for (let i = 0; i < settled.length; i++) {
+        const r = settled[i]!;
+        if (r.status === "rejected") throw r.reason;
+        const { dim, hier } = hierTargets[i]!;
+        const { names, total, scanned: scannedHere, truncated } = r.value;
+        totalElementsInScope += total;
+        elemCount += scannedHere;
+        for (const name of names) {
+          addIfInvalid(name, "element", `${dim} / ${hier}`);
+        }
+        if (truncated) {
+          elementsTruncated.push({
+            dimension: dim,
+            hierarchy: hier,
+            elementCount: total,
+            scannedCount: scannedHere,
           });
-          totalElementsInScope += total;
-          // `scanned` counts what was EXAMINED, which is the whole
-          // hierarchy — the server applied the rules to every element and
-          // returned the candidates. Counting the candidates instead would
-          // report "5 elements scanned" for a 171k dimension with 5
-          // offenders.
-          elemCount += scannedHere;
-          for (const name of names) {
-            addIfInvalid(name, "element", `${d.name} / ${h}`);
-          }
-          if (truncated) {
-            elementsTruncated.push({
-              dimension: d.name,
-              hierarchy: h,
-              elementCount: total,
-              scannedCount: scannedHere,
-            });
-          }
         }
       }
       scanned.elements = elemCount;
     }
 
-    // ── Subsets (per dim/hier list) ────────────────────────────────────
+    // ── Subsets (bulk list across all dim/hier) ────────────────────────
     if (want("subsets") && dimensionsForChildren) {
+      const subsetsByHier = await tm1Client.subsets.listAllNames();
       let count = 0;
       for (const d of dimensionsForChildren) {
         for (const h of d.hierarchies) {
-          const subs = await tm1Client.subsets.list(d.name, h);
-          for (const s of subs) {
-            if (!includeControl && isControlName(s.name)) continue;
+          for (const name of subsetsByHier.get(`${d.name}|${h}`) ?? []) {
+            if (!includeControl && isControlName(name)) continue;
             count++;
-            addIfInvalid(s.name, "subset", `${d.name} / ${h}`);
+            addIfInvalid(name, "subset", `${d.name} / ${h}`);
           }
         }
       }
@@ -283,24 +286,23 @@ export const registerAuditNaming = defineTool({
     }
 
     // ── Processes + (optional) variables ───────────────────────────────
-    let processNames: string[] = [];
-    if (want("processes") || want("processVariables")) {
-      const procs = await tm1Client.processes.list({ namesOnly: true });
-      processNames = (
-        includeControl ? procs : procs.filter((p) => !isControlName(p.name))
-      ).map((p) => p.name);
-    }
     if (want("processes")) {
-      scanned.processes = processNames.length;
-      for (const p of processNames) addIfInvalid(p, "process");
+      const procs = await tm1Client.processes.list({ namesOnly: true });
+      const filtered = includeControl
+        ? procs
+        : procs.filter((p) => !isControlName(p.name));
+      scanned.processes = filtered.length;
+      for (const p of filtered) addIfInvalid(p.name, "process");
     }
     if (want("processVariables")) {
+      const varsByProc =
+        await tm1Client.processes.getAllVariables(includeControl);
       let count = 0;
-      for (const p of processNames) {
-        const vars = await tm1Client.processes.getVariables(p);
+      for (const [procName, vars] of varsByProc) {
+        if (!includeControl && isControlName(procName)) continue;
         for (const v of vars) {
           count++;
-          addIfInvalid(v.name, "processVariable", p);
+          addIfInvalid(v.name, "processVariable", procName);
         }
       }
       scanned.processVariables = count;
@@ -316,19 +318,16 @@ export const registerAuditNaming = defineTool({
       for (const c of filtered) addIfInvalid(c.name, "chore");
     }
 
-    // ── Views (per-cube) ───────────────────────────────────────────────
+    // ── Views (bulk list across all cubes) ─────────────────────────────
     if (want("views")) {
-      const cubes = await tm1Client.cubes.list();
-      const filteredCubes = includeControl
-        ? cubes
-        : cubes.filter((c) => !isControlName(c.name));
+      const viewsByCube = await tm1Client.views.listAllNames();
       let count = 0;
-      for (const c of filteredCubes) {
-        const views = await tm1Client.views.list(c.name);
-        for (const v of views) {
-          if (!includeControl && isControlName(v.name)) continue;
+      for (const [cubeName, viewNames] of viewsByCube) {
+        if (!includeControl && isControlName(cubeName)) continue;
+        for (const vName of viewNames) {
+          if (!includeControl && isControlName(vName)) continue;
           count++;
-          addIfInvalid(v.name, "view", c.name);
+          addIfInvalid(vName, "view", cubeName);
         }
       }
       scanned.views = count;

@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { ElementTypeCache } from "../../src/lib/feeders/element-type-cache.js";
 import { registerAuditFeeders } from "../../src/tools/analysis/audit-feeders.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import { captureParsedTool } from "../helpers/client-harness.js";
@@ -70,6 +71,13 @@ function makeAuditFeedersClientStub(args: FakeArgs) {
         const key = `${dim}|${hier}`;
         const elems = args.elements?.[key] ?? {};
         return Object.entries(elems).map(([name, type]) => ({ name, type }));
+      },
+      getConsolidatedNames: async (dim: string, hier: string) => {
+        const key = `${dim}|${hier}`;
+        const elems = args.elements?.[key] ?? {};
+        return Object.entries(elems)
+          .filter(([, type]) => type === "Consolidated")
+          .map(([name]) => name);
       },
     },
     cells: {
@@ -766,5 +774,32 @@ describe("tm1_audit_feeders dimension resolution", () => {
     expect(out.scanned.dimResolveFailures).toBe(0);
     expect(out.summary.byRule.feeder_broader_than_rule).toBe(2);
     expect(out.findings[0].detail).toBe("pins 2 vs rule 5");
+  });
+});
+
+describe("ElementTypeCache", () => {
+  it("deduplicates in-flight loads and matches case/space-insensitively", async () => {
+    const getConsolidatedNames = vi.fn(async () => ["North America"]);
+    const cache = new ElementTypeCache({ getConsolidatedNames });
+    const [a, b] = await Promise.all([
+      cache.isConsolidated("Region", "Region", "northamerica"),
+      cache.isConsolidated("Region", "Region", "North America"),
+    ]);
+    expect(a).toBe(true);
+    expect(b).toBe(true);
+    expect(getConsolidatedNames).toHaveBeenCalledTimes(1);
+    expect(await cache.isConsolidated("Region", "Region", "Berlin")).toBe(
+      false,
+    );
+  });
+
+  it("caches load failures as null -> false without retrying", async () => {
+    const getConsolidatedNames = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    const cache = new ElementTypeCache({ getConsolidatedNames });
+    expect(await cache.isConsolidated("Region", "Region", "Total")).toBe(false);
+    expect(await cache.isConsolidated("Region", "Region", "Total")).toBe(false);
+    expect(getConsolidatedNames).toHaveBeenCalledTimes(1);
   });
 });

@@ -177,13 +177,13 @@ export const registerAuditFeeders = defineTool({
     });
     const targetSet = cubes && cubes.length > 0 ? new Set(cubes) : null;
 
+    const parsedRulesMap = new Map<string, ReturnType<typeof parseRules>>();
     const skipcheckMap = new Map<string, boolean>();
     for (const c of all) {
       if (!c.rulesText) continue;
-      skipcheckMap.set(
-        c.cubeName.toLowerCase(),
-        parseRules(c.rulesText).hasSkipcheck,
-      );
+      const ast = parseRules(c.rulesText);
+      parsedRulesMap.set(c.cubeName, ast);
+      skipcheckMap.set(c.cubeName.toLowerCase(), ast.hasSkipcheck);
     }
     const lookupSkipcheck = (cubeName: string): boolean | null => {
       const v = skipcheckMap.get(cubeName.toLowerCase());
@@ -207,7 +207,7 @@ export const registerAuditFeeders = defineTool({
       if (!c.rulesText || c.rulesText.trim() === "") continue;
       if (!wantsStatic) continue;
 
-      const ast = parseRules(c.rulesText);
+      const ast = parsedRulesMap.get(c.cubeName) ?? parseRules(c.rulesText);
 
       // Normal path: the names rode along on the bulk rules request. The
       // per-cube fetch stays as a fallback for a server that answered
