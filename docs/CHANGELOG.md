@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.6.1] - 2026-12-14
+
 ### Fixed
 
 - **Install size ~825 MB → ~54 MB**: the published `npm-shrinkwrap.json` carried every dev dependency (eslint, vitest, typescript and their native binaries for every OS), and npm installs all of a dependency's shrinkwrap entries. It is now stripped to production entries at pack time (`scripts/pack-shrinkwrap.mjs`), so dev-only advisories no longer reach users either. Affected every release since 6.1.0.
