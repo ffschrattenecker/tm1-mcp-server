@@ -12,10 +12,9 @@ import {
 } from "../format.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
+import { extraSignal } from "../context.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { CONTAINER_SCHEMA } from "./container.js";
-import { FilenameItemSchema } from "../schemas/items.js";
-import { pageShapeFor } from "../schemas/common.js";
 
 // Below the server's 80k-character response limit (TM1_MAX_RESPONSE_CHARS)
 // once JSON escaping is added.
@@ -26,40 +25,6 @@ const DEFAULT_BASE64_MAX_BYTES = 48 * 1024;
 const HARD_MAX_BYTES = 4 * 1024 * 1024;
 
 type Op = "list" | "search" | "get";
-
-// One object for all three ops. A z.union output cannot be published (the
-// SDK's zod-compat drops the outputSchema entirely, see
-// ../schemas/markdown-capable.ts), so every key is optional and each op fills
-// its own subset: list/search the page envelope plus echoed filters, get the
-// file-content fields. The key sets do not overlap.
-const page = pageShapeFor(FilenameItemSchema);
-const FilesReadResultSchema = z.object({
-  path: z.string().optional().describe("list/search: folder (echoes input)"),
-  startswith: z.string().nullable().optional(),
-  contains: z.array(z.string()).nullable().optional(),
-  operator: z.enum(["and", "or"]).optional(),
-  total: page.total.optional(),
-  count: page.count.optional(),
-  offset: page.offset.optional(),
-  has_more: page.has_more.optional(),
-  next_offset: page.next_offset.optional(),
-  items: page.items.optional(),
-  fileName: z.string().optional(),
-  totalBytes: z.number().int().optional(),
-  returnedBytes: z.number().int().optional(),
-  truncated: z.boolean().optional(),
-  truncationReason: z.string().optional(),
-  encoding: z.enum(["text", "base64"]).optional(),
-  content: z.string().optional(),
-  writtenTo: z
-    .string()
-    .optional()
-    .describe("get with writeToFile: host path the whole file was saved to"),
-  sha256: z
-    .string()
-    .optional()
-    .describe("get with writeToFile: SHA-256 of the saved bytes"),
-});
 
 // Fields that belong to one op only and carry no schema default, so their
 // presence on another op is a real mistake by the caller, not a parse artifact.
@@ -87,7 +52,6 @@ export const registerFilesRead = defineTool({
     "container='applications' addresses the Applications tree instead; there a folder or a view reference carries no content and get refuses it by name.",
   ],
   annotations: READ_ONLY,
-  output: FilesReadResultSchema,
   input: {
     op: z.enum(["list", "search", "get"]),
     path: z
@@ -148,8 +112,10 @@ export const registerFilesRead = defineTool({
     ...PAGINATION_SCHEMA,
     ...FORMAT_SCHEMA,
   },
-  handler: async (args, tm1Client) => {
+  handler: async (args, tm1Client, extra) => {
     const { op, container } = args;
+    const signal = extraSignal(extra);
+    const reqOpts = signal ? { signal } : undefined;
     for (const [field, ops] of Object.entries(OWNED_BY)) {
       if (args[field as keyof typeof args] !== undefined && !ops.includes(op)) {
         throw validationError(
@@ -231,7 +197,11 @@ export const registerFilesRead = defineTool({
       }
       // Confined before the download, so a refused path costs no request.
       const target = resolveLocalPath(writeToFile, "writeToFile");
-      const bytes = await tm1Client.files.getContentBytes(fileName, container);
+      const bytes = await tm1Client.files.getContentBytes(
+        fileName,
+        container,
+        ...(reqOpts ? [reqOpts] : []),
+      );
       await fs.mkdir(nodePath.dirname(target), { recursive: true });
       await fs.writeFile(target, bytes);
       return jsonResult({
@@ -244,7 +214,11 @@ export const registerFilesRead = defineTool({
     const maxBytes =
       requestedMaxBytes ??
       (encoding === "base64" ? DEFAULT_BASE64_MAX_BYTES : DEFAULT_MAX_BYTES);
-    const bytes = await tm1Client.files.getContentBytes(fileName, container);
+    const bytes = await tm1Client.files.getContentBytes(
+      fileName,
+      container,
+      ...(reqOpts ? [reqOpts] : []),
+    );
     const totalBytes = bytes.byteLength;
 
     let body: string;

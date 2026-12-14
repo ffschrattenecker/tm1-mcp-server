@@ -7,8 +7,6 @@
 // like Kiro) and as `structuredContent: { markdown }` (read by clients like
 // Claude Code, which discard `content` whenever structuredContent is present).
 // Shipping it only one way makes format:"markdown" a no-op on one of them.
-// defineTool() applies `markdownCapable()` automatically to any tool whose
-// input shape carries `format` — see ./schemas/markdown-capable.ts for the why.
 import { z } from "zod";
 import type { Page } from "./pagination.js";
 

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { DEFAULT_MAX_RESPONSE_CHARS } from "../../config.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
+import { extraSignal } from "../context.js";
 import { planRead } from "./guard.js";
 import { dataBudget, ENVELOPE_CHARS, shapeBody } from "./shape.js";
 import { jsonResult } from "../format.js";
@@ -38,10 +39,8 @@ export const registerRestRead = defineTool({
     "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements?$select=Name,Type&$filter=Type eq 'Consolidated'&$top=50 (…/Elements/$count);",
     "…/Hierarchies('H')/Subsets; Cubes('C')/Views; Chores?$expand=Tasks; Users?$expand=Groups($select=Name); Groups; Threads; Sessions;",
     "MessageLogEntries?$orderby=TimeStamp desc&$top=50 (also TransactionLogEntries, AuditLogEntries); ErrorLogFiles('f')/Content; Configuration; ActiveConfiguration.",
-    "Cellsets, Execute* and $batch are refused with the tool to use.",
   ],
   annotations: READ_ONLY,
-  output: RestReadResultSchema,
   input: {
     path: z
       .string()
@@ -62,7 +61,7 @@ export const registerRestRead = defineTool({
   },
   handler: async ({ path, maxChars }, tm1Client, extra) => {
     const plan = planRead(path);
-    const opts = { signal: extra?.signal };
+    const opts = { signal: extraSignal(extra) };
     const body =
       plan.method === "POST"
         ? await tm1Client.rest.send("POST", plan.path, undefined, opts)

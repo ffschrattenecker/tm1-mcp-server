@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { IDEMPOTENT_WRITE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 export const registerUpdateChore = defineTool({
@@ -9,7 +8,6 @@ export const registerUpdateChore = defineTool({
   description:
     "Update an existing TM1 chore. Only the provided fields are changed.",
   annotations: IDEMPOTENT_WRITE,
-  output: MutationResultSchema,
   input: {
     choreName: z.string().describe("Chore name (case-sensitive)"),
     startTime: z

@@ -12,11 +12,9 @@
 // variant, `outcome` names the third state, and the success variant pins
 // `processErrorStatus` to the one status that can accompany it.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
 import type { ProcessResult } from "../../src/types.js";
-import { ProcessResultSchema } from "../../src/tools/schemas/items-processes.js";
 import { classifyExecution } from "../../src/tm1-client/services/process-status.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
 import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
@@ -38,7 +36,7 @@ describe("ProcessResult — a missing status code is not success (T-4)", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
     const config = makeTestConfig({ requestTimeoutMs: 5000 });
     client = stubbedClient(config);
   });
@@ -176,53 +174,5 @@ describe("ProcessResult — contradictory states are unrepresentable (T-4)", () 
       r.success ? r.processErrorStatus : `!${r.processErrorStatus}`,
     );
     expect(statuses).toEqual(["CompletedSuccessfully", "!Aborted"]);
-  });
-});
-
-describe("ProcessResultSchema carries the new field (strict output gate)", () => {
-  it.each([
-    [
-      "the indeterminate payload the handler returns",
-      {
-        success: false,
-        outcome: "indeterminate",
-        processErrorStatus: "Unknown: TM1 returned no ProcessExecuteStatusCode",
-      },
-      true,
-    ],
-    [
-      "a successful payload",
-      {
-        success: true,
-        outcome: "succeeded",
-        processErrorStatus: "CompletedSuccessfully",
-      },
-      true,
-    ],
-    [
-      "a completed_with_errors payload",
-      {
-        success: false,
-        outcome: "completed_with_errors",
-        processErrorStatus: "QuitCalled",
-      },
-      true,
-    ],
-    [
-      "a rolled_back payload",
-      {
-        success: false,
-        outcome: "rolled_back",
-        processErrorStatus: "QuitCalled",
-      },
-      true,
-    ],
-    [
-      "an unknown outcome value",
-      { success: false, outcome: "probably-fine", processErrorStatus: "?" },
-      false,
-    ],
-  ])("accepts or rejects %s", (_label, payload, valid) => {
-    expect(ProcessResultSchema.safeParse(payload).success).toBe(valid);
   });
 });

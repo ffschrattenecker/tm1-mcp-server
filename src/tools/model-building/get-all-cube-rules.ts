@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { CubeRules } from "../../types.js";
-import { CubeRulesSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -35,26 +34,11 @@ function summarize(c: CubeRules): CubeRuleSummary {
 export const registerGetAllCubeRules = defineTool({
   name: "tm1_get_all_cube_rules",
   description: [
-    "Bulk-load rules text for every cube in one call.",
-    "Cubes without rules are returned with empty rulesText.",
-    "Ordered by name; truncated=true when limit cut some.",
-    "Use summary=true for aggregate metrics per cube in place of rulesText.",
+    "Bulk-load rules text (or per-cube metrics with summary=true) for all cubes in one call.",
+    "For keyword searches prefer tm1_search_rules.",
   ],
+  keywords: ["bulk rules", "all cubes", "rule metrics", "summary"],
   annotations: READ_ONLY,
-  output: {
-    count: z
-      .number()
-      .int()
-      .describe(
-        "Total cubes matched before limit (lower bound if countIsExact=false)",
-      ),
-    countIsExact: z
-      .boolean()
-      .describe("False when count is only a lower bound"),
-    returned: z.number().int().describe("Cubes in this response after limit"),
-    truncated: z.boolean().describe("True when limit dropped cubes"),
-    cubes: z.array(CubeRulesSchema).describe("Per-cube rule bundles"),
-  },
   input: {
     includeControl: z
       .boolean()

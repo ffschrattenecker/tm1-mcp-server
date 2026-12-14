@@ -3,9 +3,8 @@
 // connections. A call on a server without sandboxes answers with the reason,
 // so the caller learns what to fix rather than seeing a bare refusal.
 import { describe, it, expect, vi } from "vitest";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
 import type pino from "pino";
 import { withAnnotations } from "../../src/tools/with-annotations.js";
 import { registerAllTools } from "../../src/tools/index.js";
@@ -80,9 +79,9 @@ describe("a call on a server with sandboxing off says why", () => {
   it.each([
     ["tm1_list_sandboxes", {}],
     ["tm1_create_sandbox", { sandboxName: "mcp-a" }],
-    ["tm1_discard_sandbox", { sandboxName: "mcp-a", confirm: "mcp-a" }],
-    ["tm1_delete_sandbox", { sandboxName: "mcp-a", confirm: "mcp-a" }],
-    ["tm1_publish_sandbox", { sandboxName: "mcp-a", confirm: "mcp-a" }],
+    ["tm1_discard_sandbox", { sandboxName: "mcp-a" }],
+    ["tm1_delete_sandbox", { sandboxName: "mcp-a" }],
+    ["tm1_publish_sandbox", { sandboxName: "mcp-a" }],
     [
       "tm1_compare_sandbox",
       { sandboxName: "mcp-a", mdx: "SELECT {} ON 0 FROM [Sales]" },

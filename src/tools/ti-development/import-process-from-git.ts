@@ -4,30 +4,23 @@ import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { resolveLocalPath } from "../local-file.js";
 import { parseProcessFromGit, toCodeBlob } from "../../lib/git-process.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { ImportProcessFromGitResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
-import {
-  OVERWRITE_CONFIRM_SCHEMA,
-  requireOverwriteConfirm,
-} from "../confirm.js";
 import {
   deployModeError,
   installHints,
   runPreflight,
   writeInstall,
 } from "./preflight.js";
-import { backupProcess } from "./process-backup.js";
 import { jsonError, jsonResult } from "../format.js";
 
 export const registerImportProcessFromGit = defineTool({
   name: "tm1_import_process_from_git",
   description: [
-    "Deploy a TM1 process from the tm1-git two-file layout ('{name}.json' + '{name}.ti'). Provide the pair inline (jsonContent + tiContent) or as host paths (jsonPath + tiPath). The .json is the server's REST payload (as tm1_export_process_to_git and the VS Code extension write it); files in the older lowercase layout are read too.",
-    "Modes: 'create' (fail if exists), 'update' (fail if missing), 'upsert' (default).",
-    "If the source datasource is ODBC, pass dataSourcePassword to re-inject the credential that export strips.",
+    "Deploy one TI process from the tm1-git two-file layout ('{name}.json' + '{name}.ti', via paths or inline content); supports create, update, or upsert (default).",
+    "For ODBC processes pass dataSourcePassword to re-inject the credential stripped on export.",
   ],
+  keywords: ["deploy git", "tm1-git", "import ti", "json ti"],
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: ImportProcessFromGitResultSchema,
   input: {
     jsonContent: z
       .string()
@@ -60,13 +53,12 @@ export const registerImportProcessFromGit = defineTool({
       .describe(
         "ODBC password to re-inject, in clear text; the target server encrypts it. Overrides whatever the .json carries. Export omits the password unless includeDataSourcePassword was set, which is possible on v12 only — so on v11 this is the only way to deploy a working ODBC process. Ignored for non-ODBC datasources.",
       ),
-    ...OVERWRITE_CONFIRM_SCHEMA,
     preflight: z
       .boolean()
       .optional()
-      .default(true)
+      .default(false)
       .describe(
-        "Run the syntax check (tm1_check_process_code) AND the reference check (tm1_validate_process_refs) on the exact payload before applying; abort on either. Default true. false skips both.",
+        "Run TM1's native syntax check (tm1.CompileProcess) on the payload before applying; abort on syntax error. Default false.",
       ),
   },
   handler: async (
@@ -79,7 +71,6 @@ export const registerImportProcessFromGit = defineTool({
       mode,
       dataSourcePassword,
       preflight,
-      confirm,
     },
     tm1Client,
   ) => {
@@ -138,11 +129,6 @@ export const registerImportProcessFromGit = defineTool({
     const modeError = deployModeError(mode, exists, processName);
     if (modeError) throw modeError;
 
-    // Replacing an installed process is not undoable through the API.
-    if (exists) requireOverwriteConfirm(confirm, processName, "process");
-    // Last step before the first write: a failed backup throws, nothing is written.
-    const backup = exists ? await backupProcess(tm1Client, processName) : null;
-
     // Write code via TM1's native Code property and let the server split it
     // into the four tabs. This is a full replace — tabs whose region is absent
     // are cleared. toCodeBlob sends the .ti as is (CRLF, as TM1 expects) and
@@ -157,7 +143,6 @@ export const registerImportProcessFromGit = defineTool({
     return jsonResult({
       action: exists ? "updated" : "created",
       processName,
-      ...(backup ? { backup } : {}),
       ...(parsed.hasSecurityAccess !== undefined
         ? { hasSecurityAccess: parsed.hasSecurityAccess }
         : {}),

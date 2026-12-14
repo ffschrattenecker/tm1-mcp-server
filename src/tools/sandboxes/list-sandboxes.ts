@@ -1,9 +1,7 @@
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
 import { FORMAT_SCHEMA, pageResponse, columnsOf } from "../format.js";
-import { SandboxItemSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
-import { pageShapeFor } from "../schemas/common.js";
 import { isManagedSandbox, sandboxingOff } from "../../lib/sandbox-policy.js";
 
 export const registerListSandboxes = defineTool({
@@ -15,7 +13,6 @@ export const registerListSandboxes = defineTool({
   ],
   annotations: READ_ONLY,
   unavailable: sandboxingOff,
-  output: pageShapeFor(SandboxItemSchema),
   input: {
     ...PAGINATION_SCHEMA,
     ...FORMAT_SCHEMA,

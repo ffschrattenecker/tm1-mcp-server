@@ -3,7 +3,6 @@
 // `/{instance}/api/v1/Databases('{db}')/...`. v11 is covered by the identity
 // reroot in the http-network-error and http-mutation-events tests.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { SessionManager } from "../../src/session-manager.js";
@@ -24,10 +23,12 @@ function makeV12Config(): TM1Config {
     httpHost: "127.0.0.1",
     httpPort: 0,
     httpAllowedOrigins: [],
+    httpAllowedHosts: [],
     mode: "readonly",
     sandboxPrefix: "mcp-",
     responseMode: "structured",
     maxResponseChars: 80_000,
+    toolDiscovery: "full",
     version: 12,
     instance: "tm1",
     database: "db1",
@@ -58,7 +59,7 @@ describe("v12 rerooting: TM1HttpClient prefixes request paths with the database 
     client = new TM1HttpClient(cfg, sm, mockLogger);
 
     fetchSpy = vi.fn().mockResolvedValue(okResponse());
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
   });
 
   afterEach(() => {

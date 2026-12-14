@@ -24,7 +24,6 @@ import { registerDiscardSandbox } from "../../src/tools/sandboxes/discard-sandbo
 import { registerDeleteSandbox } from "../../src/tools/sandboxes/delete-sandbox.js";
 import { registerPublishSandbox } from "../../src/tools/sandboxes/publish-sandbox.js";
 import { captureTool } from "../helpers/client-harness.js";
-import { contractCheckedClient } from "../helpers/service-contract.js";
 import { TM1Error, TM1ErrorCode, type MdxResult } from "../../src/types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 import type { ClientSource } from "../../src/tools/define-tool.js";
@@ -107,7 +106,7 @@ function fakeTm1(
     cells,
   };
   return {
-    tm1: contractCheckedClient(raw) as unknown as TM1Client,
+    tm1: raw as unknown as TM1Client,
     sandboxes,
     cells,
   };
@@ -225,48 +224,6 @@ describe("tm1_publish_sandbox", () => {
     await call({ sandboxName: "Proposal-1", confirm: "Proposal-1" });
     expect(f.sandboxes.publish).toHaveBeenCalledWith("Proposal-1");
   });
-});
-
-describe("confirm is required on the destructive sandbox tools", () => {
-  const CONFIRMED = [
-    {
-      label: "tm1_discard_sandbox",
-      register: registerDiscardSandbox,
-      method: "discardChanges" as const,
-    },
-    {
-      label: "tm1_delete_sandbox",
-      register: registerDeleteSandbox,
-      method: "delete" as const,
-    },
-    {
-      label: "tm1_publish_sandbox",
-      register: registerPublishSandbox,
-      method: "publish" as const,
-    },
-  ];
-
-  it.each(CONFIRMED)(
-    "$label input rejects a missing confirm",
-    ({ register }) => {
-      const f = fakeTm1("readwrite");
-      const { schema } = captureTool(register, f.tm1);
-      const parser = z.object(schema);
-      expect(parser.safeParse({ sandboxName: "mcp-a" }).success).toBe(false);
-    },
-  );
-
-  it.each(CONFIRMED)(
-    "$label refuses a mismatched confirm and changes nothing",
-    async ({ register, method }) => {
-      const f = fakeTm1("readwrite");
-      const call = toolOn(register, f.tm1, "readwrite");
-      await expect(
-        call({ sandboxName: "mcp-a", confirm: "mcp-b" }),
-      ).rejects.toMatchObject({ code: TM1ErrorCode.VALIDATION_ERROR });
-      expect(f.sandboxes[method]).not.toHaveBeenCalled();
-    },
-  );
 });
 
 // ── DisableSandboxing ───────────────────────────────────────────────────────

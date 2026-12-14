@@ -335,14 +335,12 @@ describe("server-level keys in a connection .env", () => {
       "TM1_BASE_URL=http://d:1",
       ...CREDS,
       "TM1_LOCAL_FILE_ROOT=/srv/git",
-      "TM1_PROCESS_BACKUP_DIR=off",
       "TM1_MCP_TRANSPORT=http",
     ]);
 
     expect(serverLevelKeysIn(join(root, "dev"))).toEqual([
       "TM1_LOCAL_FILE_ROOT",
       "TM1_MCP_TRANSPORT",
-      "TM1_PROCESS_BACKUP_DIR",
     ]);
     expect(
       connectionEnv(join(root, "dev"), {}).TM1_LOCAL_FILE_ROOT,

@@ -1,4 +1,5 @@
 // ── Error codes ──────────────────────────────────────────────────────────────
+import { NAME } from "./version.js";
 
 export const TM1ErrorCode = {
   CONNECTION_FAILED: "CONNECTION_FAILED",
@@ -80,7 +81,7 @@ export class TM1Error extends Error {
 export function hintForCode(code: TM1ErrorCode | string): string {
   switch (code) {
     case TM1ErrorCode.AUTH_FAILED:
-      return "TM1 rejected the credentials. Fix TM1_USER and the password: in the connection's .env, or in the OS keychain (`npx -y @ffschrattenecker/tm1-mcp-server secrets set <connection>`) when it sets TM1_SECRETS=keychain. A rejected login is not retried, so restart the MCP server afterwards.";
+      return `TM1 rejected the credentials. Fix TM1_USER and the password: in the connection's .env, or in the OS keychain (\`npx -y ${NAME} secrets set <connection>\`) when it sets TM1_SECRETS=keychain. A rejected login is not retried, so restart the MCP server afterwards.`;
     case TM1ErrorCode.PERMISSION_DENIED:
       return `Caller lacks rights for this object/operation. Inspect membership with tm1_rest_read ActiveUser/Groups?$select=Name; assign with tm1_rest_write POST Users('<user>')/Groups/$ref and body {"@odata.id":"Groups('<group>')"}.`;
     case TM1ErrorCode.NOT_FOUND:
@@ -111,6 +112,9 @@ export function hintForCode(code: TM1ErrorCode | string): string {
 // are imported here (other declarations below build on them) and re-exported,
 // because every consumer already imports them from this module.
 import type {
+  ActivityItem,
+  CellItem,
+  CellMetadataProperty,
   CellValue,
   Chore,
   Client,
@@ -122,15 +126,25 @@ import type {
   HierarchyElement,
   IgnoredColumn,
   MdxAxis,
+  MdxSetMember,
+  MdxSetTuple,
+  MessageLogEntry,
+  ObjectSecurityRight,
   Process,
   ProcessCode,
   ProcessParameter,
   ProcessVariable,
+  SecurityRight,
+  SessionItem,
   Subset,
+  TransactionLogEntry,
   ViewAxisSubsetRef,
 } from "./schemas/index.js";
 
 export type {
+  ActivityItem,
+  CellItem,
+  CellMetadataProperty,
   CellValue,
   Chore,
   Client,
@@ -142,11 +156,18 @@ export type {
   HierarchyElement,
   IgnoredColumn,
   MdxAxis,
+  MdxSetMember,
+  MdxSetTuple,
+  MessageLogEntry,
+  ObjectSecurityRight,
   Process,
   ProcessCode,
   ProcessParameter,
   ProcessVariable,
+  SecurityRight,
+  SessionItem,
   Subset,
+  TransactionLogEntry,
 };
 
 // NOT derived from a Zod schema, on purpose. The similarly-named schemas in
@@ -164,7 +185,7 @@ export type {
 // Anything else belongs in src/schemas/ — see the single-source test in
 // tests/unit/schema-single-source.test.ts.
 export interface MdxResult {
-  cells: Array<{ value: CellValue; formattedValue: string }>;
+  cells: CellItem[];
   axes: MdxAxis[];
   totalCellCount: number;
 }
@@ -192,7 +213,8 @@ export interface CalculationTraceNode {
 export interface ViewResult {
   cubeName: string;
   viewName: string;
-  cells: Array<{ value: CellValue; formattedValue: string }>;
+  private?: boolean;
+  cells: CellItem[];
   axes: MdxAxis[];
   totalCellCount: number;
 }

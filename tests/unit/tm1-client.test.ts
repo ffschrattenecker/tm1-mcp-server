@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { TM1Client } from "../../src/tm1-client.js";
 import { TM1HttpClient } from "../../src/tm1-client/http.js";
@@ -53,7 +52,7 @@ describe("TM1Client", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
 
     const config = makeTestConfig({ requestTimeoutMs: 5000 });
     sessionManager = new SessionManager(config, mockLogger);

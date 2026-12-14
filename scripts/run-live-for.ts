@@ -101,7 +101,7 @@ async function main(): Promise<void> {
       join("node_modules", "vitest", "vitest.mjs"),
       "run",
       "--config",
-      "vitest.live.config.ts",
+      "tests/vitest.live.config.ts",
       ...rest,
     ],
     { env, stdio: "inherit" },

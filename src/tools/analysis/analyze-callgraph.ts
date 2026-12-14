@@ -14,7 +14,6 @@ import {
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
-import { CallgraphResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -241,7 +240,6 @@ export const registerAnalyzeCallgraph = defineTool({
   description:
     "Build a process call graph (ExecuteProcess/RunProcess) for a TI process. direction='downstream' shows what `start` calls (with parameter env propagation: literal/passthrough/dynamic); direction='upstream' shows callers. Omit `start` for a global ranking by fan-out or fan-in. Calls whose target is computed or a process parameter cannot be resolved; they are flagged per node via `unresolvedCalls` (full/compact) or `unresolvedCount` (summary).",
   annotations: READ_ONLY,
-  output: CallgraphResultSchema,
   input: {
     start: z
       .string()

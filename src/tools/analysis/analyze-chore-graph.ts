@@ -8,7 +8,6 @@ import {
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
-import { ChoreGraphResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -28,7 +27,6 @@ export const registerAnalyzeChoreGraph = defineTool({
   description:
     "Build downstream call graphs for every task of a TM1 chore. Each task's tree is seeded with the chore's task params (literals) which propagate through ExecuteProcess calls. Returns one tree per task plus the chore's own params per task.",
   annotations: READ_ONLY,
-  output: ChoreGraphResultSchema,
   input: {
     choreName: z.string().describe("Chore name (case-insensitive)"),
     includeSystem: z

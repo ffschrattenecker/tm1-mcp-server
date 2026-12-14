@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
-import { DefaultMembersBulkResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -12,7 +11,6 @@ export const registerResolveDefaultMembers = defineTool({
     "Per-item failures surface as result entries with an `error` field instead of `resolved`; the call itself does not fail unless input is empty/invalid.",
   ],
   annotations: READ_ONLY,
-  output: DefaultMembersBulkResultSchema,
   input: {
     items: z
       .array(

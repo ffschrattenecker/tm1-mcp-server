@@ -3,12 +3,11 @@
 // markdown list.
 //
 //   npm run tools:list           -> print the full list to stdout
-//   npm run tools:update-readme  -> write BOTH generated blocks in one run:
-//                                     docs/TOOLS.md  full list, grouped
-//                                     README.md      compact category table
-//   npm run lint:tool-docs       -> --check: fail if either block is stale
+//   npm run tools:update-readme  -> update docs/TOOLS.md (full list, grouped)
+//                                   and keep the prose tool count in README.md in sync
+//   npm run lint:tool-docs       -> --check: fail if either file is stale
 //
-// Both files carry the same sentinels; only the text between them is replaced,
+// docs/TOOLS.md carries sentinels; only the text between them is replaced,
 // so hand-written prose around the block survives:
 //   <!-- TOOLS-AUTOGEN:START -->
 //   <!-- TOOLS-AUTOGEN:END -->
@@ -36,6 +35,47 @@ for (const t of scanTools(toolsDir)) {
 }
 const sorted = [...groups.entries()].sort();
 
+const ABBREVIATIONS = /(?:e\.g|i\.e|etc|vs|incl|excl|approx|fig|no|ref)$/i;
+
+/**
+ * Extract the first sentence from a tool description without splitting inside
+ * parentheses, decimal/version numbers (`11.8`), dotted extensions (`.env`),
+ * or Latin/common abbreviations (`e.g.`, `i.e.`, `etc.`, `vs.`), and without
+ * chopping mid-word when truncating to `maxLen`.
+ */
+function firstSentenceOf(desc, maxLen = 160) {
+  const clean = desc.replace(/\s+/g, " ").trim();
+  let depth = 0;
+  let sentenceEnd = -1;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (ch === "(") {
+      depth++;
+    } else if (ch === ")" && depth > 0) {
+      depth--;
+    } else if (ch === "." && depth === 0) {
+      const next = clean[i + 1];
+      const atEnd = next === undefined;
+      const followedBySpace = next === " ";
+      if (!atEnd && !followedBySpace) continue;
+      const before = clean.slice(0, i);
+      if (/\d$/.test(before) && /^\d/.test(clean[i + 1] ?? "")) continue;
+      if (ABBREVIATIONS.test(before)) continue;
+      // Avoid ending right after a bare single-letter token or dotted filename.
+      const prevChar = clean[i - 1] ?? "";
+      if (prevChar === " " || prevChar === ".") continue;
+      sentenceEnd = i;
+      break;
+    }
+  }
+  const sentence = sentenceEnd === -1 ? clean : clean.slice(0, sentenceEnd);
+  if (sentence.length <= maxLen) return sentence;
+  const budget = maxLen - 1;
+  const lastSpace = sentence.lastIndexOf(" ", budget);
+  const cut = lastSpace > Math.floor(maxLen * 0.4) ? lastSpace : budget;
+  return sentence.slice(0, cut).replace(/[\s,;:\-—(]+$/, "") + "…";
+}
+
 /** Full list: every tool with its first description sentence, grouped. */
 function render(headingLevel = "#") {
   const lines = [];
@@ -43,29 +83,10 @@ function render(headingLevel = "#") {
   for (const [group, tools] of sorted) {
     lines.push(`${headingLevel}# ${group} (${tools.length})`, "");
     for (const t of tools.sort((a, b) => a.name.localeCompare(b.name))) {
-      // .trim(): the 160-char slice can land mid-space, and a trailing space
-      // would make the generated file fail `prettier --check`.
-      const firstSentence = t.desc.split(". ")[0].slice(0, 160).trim();
-      lines.push(`- \`${t.name}\` — ${firstSentence}`);
+      lines.push(`- \`${t.name}\` — ${firstSentenceOf(t.desc, 160)}`);
     }
     lines.push("");
   }
-  return lines.join("\n");
-}
-
-/** Compact table for the README: category, count, total, link to the detail. */
-function renderCompact() {
-  const lines = [];
-  lines.push(`## Tools (${total})`, "");
-  lines.push(
-    "Names and one-line descriptions: [docs/TOOLS.md](docs/TOOLS.md).",
-    "",
-  );
-  lines.push("| Category | Tools |", "|---|---|");
-  for (const [group, tools] of sorted) {
-    lines.push(`| ${group} | ${tools.length} |`);
-  }
-  lines.push(`| **Total** | **${total}** |`, "");
   return lines.join("\n");
 }
 
@@ -112,19 +133,27 @@ function writeBlock(path, label, block, extra = (s) => s) {
   console.log(`${label} updated (${total} tools).`);
 }
 
+/** Keep the prose tool/category count in README.md in sync with the scan. */
+function syncProseCount(path, label) {
+  const before = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+  const next = before.replace(
+    /\b\d+ tools across \d+ categories\b/g,
+    `${total} tools across ${sorted.length} categories`,
+  );
+  if (next === before) {
+    console.log(`${label} already in sync.`);
+    return;
+  }
+  if (checkOnly) {
+    stale.push(label);
+    return;
+  }
+  writeFileSync(path, next);
+  console.log(`${label} updated (${total} tools).`);
+}
+
 writeBlock(join(root, "docs", "TOOLS.md"), "docs/TOOLS.md", render("##"));
-writeBlock(
-  join(root, "README.md"),
-  "README.md tool table",
-  renderCompact(),
-  // Keep the prose tool count (outside the sentinels) in sync; the category
-  // count is derived from the same scan.
-  (s) =>
-    s.replace(
-      /\b\d+ tools across \d+ categories\b/g,
-      `${total} tools across ${sorted.length} categories`,
-    ),
-);
+syncProseCount(join(root, "README.md"), "README.md tool count");
 
 if (stale.length > 0) {
   console.error(

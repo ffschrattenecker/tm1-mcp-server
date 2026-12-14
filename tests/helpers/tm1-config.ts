@@ -32,10 +32,12 @@ export const baseTestConfig: TM1Config = {
   httpHost: "127.0.0.1",
   httpPort: 3000,
   httpAllowedOrigins: ["http://127.0.0.1:3000", "http://localhost:3000"],
+  httpAllowedHosts: [],
   mode: "readonly",
   sandboxPrefix: "mcp-",
   responseMode: "legacy",
   maxResponseChars: 80_000,
+  toolDiscovery: "full",
   version: 11,
 };
 

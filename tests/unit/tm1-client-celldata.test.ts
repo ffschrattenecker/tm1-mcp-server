@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { TM1ErrorCode } from "../../src/types.js";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
@@ -18,7 +17,7 @@ describe("TM1Client – Cell Data Methods", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
 
     const config = makeConfig();
     client = stubbedClient(config);

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { WRITE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import {
@@ -20,7 +19,6 @@ export const registerCreateSandbox = defineTool({
   annotations: WRITE,
   unavailable: sandboxingOff,
   sandboxScoped: true,
-  output: MutationResultSchema,
   input: {
     sandboxName: z.string().describe("Name of the new sandbox"),
   },

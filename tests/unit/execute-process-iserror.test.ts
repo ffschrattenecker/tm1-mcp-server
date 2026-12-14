@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { contractCheckedClient } from "../helpers/service-contract.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import { registerExecuteProcess } from "../../src/tools/ti-development/execute-process.js";
@@ -21,10 +20,10 @@ function captureHandler(
   execute: TM1Client["processes"]["execute"],
   getErrorLogContent?: (f: string) => Promise<string>,
 ) {
-  const client = contractCheckedClient({
+  const client = {
     processes: { execute },
     ...(getErrorLogContent ? { server: { getErrorLogContent } } : {}),
-  } as unknown as TM1Client);
+  } as unknown as TM1Client;
   return captureTool<Args>(registerExecuteProcess, client).cb;
 }
 

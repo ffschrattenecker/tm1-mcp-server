@@ -13,11 +13,10 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { z, type ZodObject, type ZodRawShape } from "zod";
+import { z, type ZodRawShape } from "zod";
 import { registerFilesRead } from "../../src/tools/fileops/files-read.js";
 import { registerFilesWrite } from "../../src/tools/fileops/files-write.js";
-import { specFor, type ToolRegistrar } from "../../src/tools/define-tool.js";
-import { strictVariants } from "../../src/tools/schemas/markdown-capable.js";
+import type { ToolRegistrar } from "../../src/tools/define-tool.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 
 interface ToolResult {
@@ -45,13 +44,12 @@ function setup(register: ToolRegistrar, files = fakeFiles()) {
   let captured: ToolHandler | null = null;
   let parser: z.ZodObject<ZodRawShape> | null = null;
   const server = {
-    tool: (
+    registerTool: (
       _name: string,
-      _desc: string,
-      schema: ZodRawShape,
+      cfg: { inputSchema: ZodRawShape },
       handler: ToolHandler,
     ) => {
-      parser = z.object(schema);
+      parser = z.object(cfg.inputSchema);
       captured = handler;
     },
   };
@@ -81,24 +79,6 @@ interface FileContent {
 const asFileContent = (payload: Record<string, unknown>) =>
   payload as unknown as FileContent;
 
-// The harness bypasses the Proxy, so check payloads against the strict JSON
-// variant the Proxy would pick, with .strict() standing in for the client's
-// additionalProperties:false.
-function readSchema(): ZodObject<ZodRawShape> {
-  const spec = specFor("tm1_files_read");
-  expect(spec?.outputSchema).toBeDefined();
-  const variants = strictVariants(spec!.outputSchema);
-  expect(variants).toBeDefined();
-  return (variants!.json as ZodObject<ZodRawShape>).strict();
-}
-
-function expectConforms(payload: unknown) {
-  const result = readSchema().safeParse(payload);
-  if (!result.success) {
-    throw new Error(JSON.stringify(result.error.issues, null, 2));
-  }
-}
-
 describe("tm1_files_read op=list", () => {
   it("lists the folder, echoes path and pages the names", async () => {
     const { call, files } = setup(registerFilesRead);
@@ -113,7 +93,6 @@ describe("tm1_files_read op=list", () => {
       next_offset: 2,
       items: ["a.csv", "b.csv"],
     });
-    expectConforms(out);
   });
 
   it("passes container='applications' through and defaults path to root", async () => {
@@ -156,7 +135,6 @@ describe("tm1_files_read op=search", () => {
       operator: "or",
       items: ["sales_1.csv"],
     });
-    expectConforms(out);
   });
 });
 
@@ -173,7 +151,6 @@ describe("tm1_files_read op=get, base64 encoding", () => {
     expect(out.totalBytes).toBe(BINARY.byteLength);
     expect(out.returnedBytes).toBe(BINARY.byteLength);
     expect(out.truncated).toBe(false);
-    expectConforms(out);
   });
 
   it("truncates to maxBytes and counts the bytes, not the base64 characters", async () => {
@@ -241,7 +218,6 @@ describe("tm1_files_read op=get, text encoding", () => {
       truncated: true,
       truncationReason: "headLines=2 (of 4)",
     });
-    expectConforms(out);
   });
 
   it("returns the whole file untruncated when it fits", async () => {
@@ -356,14 +332,6 @@ describe("tm1_files_write op=upload", () => {
     });
   });
 
-  it("refuses without a matching confirm and writes nothing", async () => {
-    const { call, files } = setup(registerFilesWrite);
-    await expect(
-      call({ op: "upload", fileName: "a.csv", content: "x", confirm: "b.csv" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    expect(files.upload).not.toHaveBeenCalled();
-  });
-
   it("refuses a missing content", async () => {
     const { call, files } = setup(registerFilesWrite);
     await expect(
@@ -390,12 +358,11 @@ describe("tm1_files_write op=upload", () => {
 });
 
 describe("tm1_files_write op=delete", () => {
-  it("deletes with a matching confirm", async () => {
+  it("deletes the file", async () => {
     const { call, files } = setup(registerFilesWrite);
     const res = await call({
       op: "delete",
       fileName: "old.csv",
-      confirm: "old.csv",
     });
     expect(files.delete).toHaveBeenCalledWith("old.csv", "files");
     expect(res.structuredContent).toEqual({
@@ -403,17 +370,6 @@ describe("tm1_files_write op=delete", () => {
       fileName: "old.csv",
       deleted: true,
     });
-  });
-
-  it("refuses a missing confirm at parse time and a mismatch at run time", async () => {
-    const { call, files, parser } = setup(registerFilesWrite);
-    expect(parser.safeParse({ op: "delete", fileName: "a" }).success).toBe(
-      false,
-    );
-    await expect(
-      call({ op: "delete", fileName: "a.csv", confirm: "A.csv" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    expect(files.delete).not.toHaveBeenCalled();
   });
 
   it("refuses content on delete", async () => {
@@ -449,13 +405,10 @@ describe("tm1_files_write op=create_folder", () => {
     });
   });
 
-  it("refuses content and a confirm mismatch", async () => {
+  it("refuses content on create_folder", async () => {
     const { call, files } = setup(registerFilesWrite);
     await expect(
-      call({ op: "create_folder", fileName: "a", content: "x", confirm: "a" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    await expect(
-      call({ op: "create_folder", fileName: "a", confirm: "b" }),
+      call({ op: "create_folder", fileName: "a", content: "x" }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(files.createFolder).not.toHaveBeenCalled();
   });
@@ -601,7 +554,6 @@ describe("tm1_files_read op=get, writeToFile", () => {
       writtenTo: target,
       sha256: createHash("sha256").update(big).digest("hex"),
     });
-    expectConforms(payload);
     expect(await fsPromises.readFile(target)).toEqual(big);
   });
 

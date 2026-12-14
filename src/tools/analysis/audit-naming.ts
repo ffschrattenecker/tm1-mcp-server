@@ -8,7 +8,6 @@ import {
 } from "../../lib/naming/rules.js";
 import { elementViolationFilter } from "../../lib/naming/odata-filter.js";
 import { isControlName } from "../../lib/control-name.js";
-import { AuditNamingResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -58,7 +57,6 @@ export const registerAuditNaming = defineTool({
     "invalid process-variable identifiers). Auto-detects TM1 version; element scan paginated per hierarchy " +
     "(default cap 100k, oversized hierarchies reported in elementsTruncated).",
   annotations: READ_ONLY,
-  output: AuditNamingResultSchema,
   input: {
     scope: z
       .array(z.enum(SCOPE_VALUES))

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { tabCodeDiff } from "../../lib/line-diff.js";
 import { tm1NameEquals, withoutSandboxes } from "../../lib/tm1-name.js";
-import { DiffCubeRulesResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -11,11 +10,11 @@ const FEEDERS = /^\s*FEEDERS\s*;/im;
 export const registerDiffCubeRules = defineTool({
   name: "tm1_diff_cube_rules",
   description: [
-    "Diff a cube's rules across connections (connectionB) or against cubeB, as unified hunks; also compares the dimension lists and SKIPCHECK/FEEDERS presence.",
+    "Diff a cube's rules across connections (connectionB) or against cubeB as unified hunks, including dimension lists and SKIPCHECK/FEEDERS presence.",
   ],
+  keywords: ["compare rules", "diff rules", "dev vs prod"],
   annotations: READ_ONLY,
   peer: true,
-  output: DiffCubeRulesResultSchema,
   input: {
     cube: z.string().describe("Cube name (case-sensitive)."),
     cubeB: z

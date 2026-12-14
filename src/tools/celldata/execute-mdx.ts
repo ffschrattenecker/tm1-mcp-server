@@ -1,12 +1,13 @@
 import { z } from "zod";
-import type { MdxAxis, CellValue } from "../../types.js";
+import type { CellItem, CellValue, MdxAxis } from "../../types.js";
+import { CellMetadataPropertySchema } from "../../schemas/cells.js";
 import { PAGINATION_SCHEMA, UNBOUNDED_MAX_ITEMS } from "../pagination.js";
 import { FORMAT_SCHEMA, mdEscape, payloadResponse } from "../format.js";
 import { withToolHint } from "../error-format.js";
 import { clipAxesToWindow } from "../../tm1-client/services/cellset-transform.js";
-import { MdxResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
+import { extraSignal } from "../context.js";
 import { cleanSandboxName } from "../../lib/sandbox-policy.js";
 
 export interface MdxEnvelope {
@@ -20,7 +21,7 @@ export interface MdxEnvelope {
   // the omitted tuples address cells outside the page. `total` stays the full
   // cell count. Absent for full/small results so their output is unchanged.
   axes_clipped?: boolean;
-  items: Array<{ value: CellValue; formattedValue: string }>;
+  items: CellItem[];
 }
 
 const tupleLabel = (tuple: MdxAxis["tuples"][number]): string =>
@@ -55,10 +56,16 @@ export function renderMdxMarkdown(env: MdxEnvelope): string {
     return `${meta}\n\n**Value:** ${scalar}`;
   }
 
+  const hasRuleDerived = items.some((c) => c.ruleDerived !== undefined);
+  const hasUpdateable = items.some((c) => c.updateable !== undefined);
+  const hasPicklist = items.some((c) => c.hasPicklist !== undefined);
+  const hasMeta = hasRuleDerived || hasUpdateable || hasPicklist;
+
   const contextAxes = axes.slice(2);
   const fullSet =
     items.length === axes.reduce((a, ax) => a * ax.tuples.length, 1);
   const isGrid =
+    !hasMeta &&
     axes.length >= 2 &&
     offset === 0 &&
     fullSet &&
@@ -86,8 +93,13 @@ export function renderMdxMarkdown(env: MdxEnvelope): string {
 
   // Flat fallback: decode each cell's coordinate from its global ordinal.
   const radices = axes.map((a) => a.tuples.length);
-  const header = `| ${[...axes.map((a) => mdEscape(axisHeader(a))), "Value"].join(" | ")} |`;
-  const sep = `| ${[...axes.map(() => "---"), "---"].join(" | ")} |`;
+  const metaHeaders = [
+    ...(hasRuleDerived ? ["RuleDerived"] : []),
+    ...(hasUpdateable ? ["Updateable"] : []),
+    ...(hasPicklist ? ["HasPicklist"] : []),
+  ];
+  const header = `| ${[...axes.map((a) => mdEscape(axisHeader(a))), "Value", ...metaHeaders].join(" | ")} |`;
+  const sep = `| ${[...axes.map(() => "---"), "---", ...metaHeaders.map(() => "---")].join(" | ")} |`;
   const body = items.map((cell, i) => {
     let ord = offset + i;
     const coords = radices.map((n, k) => {
@@ -95,7 +107,12 @@ export function renderMdxMarkdown(env: MdxEnvelope): string {
       ord = Math.floor(ord / n);
       return mdEscape(tupleLabel(axes[k]!.tuples[idx]!));
     });
-    return `| ${[...coords, mdEscape(cellText(cell))].join(" | ")} |`;
+    const metaVals = [
+      ...(hasRuleDerived ? [mdEscape(cell.ruleDerived ?? "")] : []),
+      ...(hasUpdateable ? [mdEscape(cell.updateable ?? "")] : []),
+      ...(hasPicklist ? [mdEscape(cell.hasPicklist ?? "")] : []),
+    ];
+    return `| ${[...coords, mdEscape(cellText(cell)), ...metaVals].join(" | ")} |`;
   });
   return [meta, "", header, sep, ...body].join("\n");
 }
@@ -107,7 +124,6 @@ export const registerExecuteMdx = defineTool({
     "Related: tm1_sample_cells for a cheap sparsity probe; save a query as a view with tm1_rest_write POST Cubes('C')/Views (MDXView).",
   ],
   annotations: READ_ONLY,
-  output: MdxResultSchema,
   input: {
     mdx: z.string().describe("The MDX query string to execute"),
     ...PAGINATION_SCHEMA,
@@ -125,9 +141,15 @@ export const registerExecuteMdx = defineTool({
       .string()
       .optional()
       .describe("Evaluate the MDX in this sandbox instead of base data"),
+    cellProperties: z
+      .array(CellMetadataPropertySchema)
+      .optional()
+      .describe(
+        "Optional cell metadata flags to return per cell: RuleDerived, Updateable (decoded boolean + raw bitmask), HasPicklist.",
+      ),
   },
   handler: async (
-    { mdx, limit, offset, format, timeoutMs, sandbox },
+    { mdx, limit, offset, format, timeoutMs, sandbox, cellProperties },
     tm1Client,
     extra,
   ) => {
@@ -143,10 +165,11 @@ export const registerExecuteMdx = defineTool({
         top,
         skip,
         {
-          signal: extra?.signal,
+          signal: extraSignal(extra),
           ...(timeoutMs ? { timeoutMs } : {}),
         },
         cleanSandboxName(sandbox),
+        cellProperties,
       ),
       "MDX execution failed. Common causes: missing brackets around member names ([Dim].[Hier].[Member]), unbalanced FROM/SELECT, unknown cube. Inspect details; cross-check member names with tm1_rest_read (Cubes('C')/Dimensions, Dimensions('D')/Hierarchies('D')/Elements).",
     );

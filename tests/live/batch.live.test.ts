@@ -8,7 +8,7 @@
 // That is why the probe block is first in this file, and why the file is meant
 // to be run on its own:
 //
-//   npx vitest run --config vitest.live.config.ts tests/live/batch.live.test.ts
+//   npx vitest run --config tests/vitest.live.config.ts tests/live/batch.live.test.ts
 //
 // Run inside the whole live suite it still passes, but the probe assertions
 // self-skip because another file will have marked the connection supported.

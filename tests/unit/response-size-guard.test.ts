@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
+import { McpServer } from "@modelcontextprotocol/server";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY } from "../../src/tools/annotations.js";
@@ -23,7 +22,6 @@ const register = defineTool({
   name: "tm1_spec_size_guard",
   description: "fixture",
   annotations: READ_ONLY,
-  output: z.object({ items: z.array(z.string()) }),
   input: { ...PAGINATION_SCHEMA },
   handler: async ({ limit }) => ({
     content: [
@@ -41,10 +39,10 @@ function wire(
 ) {
   const server = new McpServer({ name: "t", version: "0.0.0" });
   let cb: ((args: unknown, extra: unknown) => Promise<Result>) | undefined;
-  server.registerTool = ((...args: unknown[]) => {
+  server.registerTool = (...args: unknown[]) => {
     cb = args[2] as typeof cb;
     return {} as ReturnType<typeof server.registerTool>;
-  }) as typeof server.registerTool;
+  };
   register(
     withAnnotations(server, mockLogger, "readwrite", responseMode, maxChars),
     {} as TM1Client,

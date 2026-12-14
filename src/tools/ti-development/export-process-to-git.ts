@@ -4,29 +4,66 @@ import { z } from "zod";
 import { supportsCredentialExport } from "../../lib/credential-format.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { resolveLocalPath } from "../local-file.js";
-import { parseProcessFromGit } from "../../lib/git-process.js";
+import {
+  EMPTY_CODE_BLOB,
+  parseProcessFromGit,
+  serializeProcessToGit,
+} from "../../lib/git-process.js";
+import type { TM1Client } from "../../tm1-client.js";
 import {
   MASK_SECRETS_DESCRIPTION,
   maskCode,
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
-import { ExportProcessToGitResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
-import { readProcessAsGit } from "./process-backup.js";
 import { jsonResult } from "../format.js";
+
+interface GitPair {
+  json: string;
+  ti: string;
+  credentialsOmitted: boolean;
+  parameterCount: number;
+  variableCount: number;
+  dataSourceType: string;
+  hasSecurityAccess: boolean;
+}
+
+/** Read an installed process as the tm1-git pair. Code is returned as stored. */
+async function readProcessAsGit(
+  tm1Client: TM1Client,
+  processName: string,
+  opts?: { includePassword?: boolean },
+): Promise<GitPair> {
+  const includePassword = opts?.includePassword === true;
+  const [codeBlob, header] = await Promise.all([
+    tm1Client.processes.getCodeBlob(processName),
+    tm1Client.processes.getGitHeader(processName),
+  ]);
+  const { json, credentialsOmitted } = serializeProcessToGit(header, {
+    includePassword,
+  });
+  return {
+    json,
+    // An empty blob would not re-import: the parser rejects an empty .ti.
+    ti: codeBlob === "" ? EMPTY_CODE_BLOB : codeBlob,
+    credentialsOmitted,
+    parameterCount: header.Parameters.length,
+    variableCount: header.Variables.length,
+    dataSourceType: header.DataSource.Type,
+    hasSecurityAccess: header.HasSecurityAccess === true,
+  };
+}
 
 export const registerExportProcessToGit = defineTool({
   name: "tm1_export_process_to_git",
   description: [
-    "Serialize a TM1 process to the tm1-git two-file layout: a '{name}.json' — the server's own REST payload for the process without the code (Name, HasSecurityAccess, UIData, VariablesUIData, DataSource, Parameters, Variables; server key order, no renamed fields) — plus a '{name}.ti' (Prolog/Metadata/Data/Epilog as plain code).",
-    "The .ti holds the code in TM1's native `Code` representation (#region <Tab> / #endregion, CRLF, empty tabs omitted); the .json holds the structure.",
-    "Returns both file bodies (json + ti) inline by default. With writeToDir they go to disk instead and the response carries only metadata (filenames, counts, writtenTo paths). Files written via writeToDir re-import with tm1_import_process_from_git.",
-    "Security: the ODBC datasource password is stripped unless includeDataSourcePassword is set (which also requires writeToDir); credentialsOmitted=true flags when one was stripped.",
+    "Export one TI process to the tm1-git two-file layout ('{name}.json' structure + '{name}.ti' code); inline by default or written to writeToDir.",
+    "Round-trips with tm1_import_process_from_git; strips ODBC passwords unless includeDataSourcePassword is set with writeToDir.",
   ],
+  keywords: ["git export", "tm1-git", "ti file", "json ti"],
   annotations: READ_ONLY,
-  output: ExportProcessToGitResultSchema,
   input: {
     processName: z.string().describe("Name of the TI process to export"),
     writeToDir: z

@@ -1,0 +1,121 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **Entra ID sign-in through CAM** (`TM1_CAM_URL`, `tm1-mcp-server login <connection>`): a v11 TM1 behind an MFA-enforcing CAM namespace takes no password, and a hand-pasted `TM1_CAM_PASSPORT` died within the hour; the server now renews the passport from a keychain-held refresh token on every login.
+
+## [11.5.0] - 2026-12-08
+
+### Changed
+
+- **Smaller `tools/list` payload**: removed the published `outputSchema` layer (`src/tools/schemas/`), cutting ~38 KB of JSON schema overhead per session while keeping `structuredContent`, `TM1_RESPONSE_MODE`, and `TM1_MAX_RESPONSE_CHARS` unchanged. `tm1_describe_tool` no longer accepts `includeOutputSchema`.
+- **Streamlined TI deploys**: `preflight` on `tm1_upsert_process`, `tm1_import_pro_file`, `tm1_import_process_from_git`, and `tm1_install_pro_bundle` now defaults to `false` (opt-in) and runs TM1's native `tm1.CompileProcess` only — removing write-time static reference-checking and antipattern blocking (`tm1_validate_process_refs` remains available as an explicit tool).
+- **Streamlined cube rules writes & checks**: `tm1_set_cube_rules` keeps `preflight: true` using TM1's native `tm1.CheckRules` only (dropping the static `DB()` heuristic and redundant post-write read-back); `tm1_check_cube_rule` and `tm1_check_all_cube_rules` likewise use native `tm1.CheckRules` directly.
+- **Trimmed repository footprint**: removed wire/service contract fixtures and recorders, custom gate scripts (`check-conventions`, `check-output-schema-budget`), redundant unit tests, and verbose docs (~22k lines removed).
+
+## [11.4.0] - 2026-12-08
+
+### Changed
+
+- **Unrestricted `TM1_MODE=readwrite`**: removed `confirm` / overwrite-confirmation parameters and checks across all mutating and destructive tools so `readwrite` imposes no extra confirmation friction.
+- **Unrestricted `tm1_rest_write` / simplified `tm1_rest_read`**: removed opinionated path refusals from `src/tools/rest/guard.ts`, keeping path validation, read-only enforcement on `tm1_rest_read`, and secret/TI-code masking.
+- **Removed automatic TI process backups**: stopped silently writing local `.json`/`.ti` backup files on process overwrites and removed `TM1_PROCESS_BACKUP_DIR`.
+
+## [11.3.3] - 2026-12-08
+
+### Changed
+
+- **Updated README and package metadata**: rewrote `README.md` for clearer onboarding and updated the npm package `description`.
+
+## [11.3.2] - 2026-12-06
+
+_(11.3.1 was skipped: tag pushed before Dependabot commits on `main` were pulled.)_
+
+### Added
+
+- **Official MCP Registry publishing**: added `mcpName` (`io.github.ffschrattenecker/tm1-mcp-server`) to `package.json`, `server.json` manifest (`2025-12-11` schema), automatic version sync (`scripts/sync-server-json.mjs` + `lint:mcp-manifest`), and an OIDC-authenticated `publish-mcp` job in `.github/workflows/publish-npm.yml`.
+
+## [11.3.0] - 2026-11-27
+
+### Added
+
+- **Opt-in search-mode tool discovery (`TM1_TOOL_DISCOVERY=search`)**: exposes a small pinned top-level set (`tm1_list_connections`, `tm1_rest_read`, `tm1_execute_mdx`, plus `execution.taskSupport` tools `tm1_execute_process` and `tm1_execute_chore` when enabled) alongside `tm1_search_tools`, `tm1_describe_tool`, `tm1_call_read_tool`, and `tm1_call_write_tool`, cutting initial `tools/list` payload size by >10x while keeping all 72 tools reachable on demand.
+- **Zero-dependency field-weighted BM25F ranking (`src/tools/discovery/search-index.ts`)**: ranks `title > name > toolset > keywords > params > description` with TM1 jargon expansion (`TI` / `TurboIntegrator`, `SaveDataAll`, `ZeroOut`, `overfeeding`, `lock contention`, `PAE` / `v12`, etc.) and a 70% relative score cutoff.
+- **Split read vs. write dispatch (`tm1_call_read_tool` / `tm1_call_write_tool`)**: preserves MCP `readOnlyHint` / `destructiveHint` approval UX for clients and omits `tm1_call_write_tool` completely in `readonly` mode or read-only toolset slices.
+
+## [11.2.0] - 2026-11-27
+
+### Added
+
+- **`tm1_execute_mdx_set`** (`ExecuteMDXSetExpression`): evaluates standalone MDX set expressions and returns paginated tuples with member `uniqueName`, element `type`/`level`, and optional `attributes`.
+- **Cell metadata flags on `tm1_execute_mdx` and `tm1_get_view`**: optional `cellProperties` (`RuleDerived`, `Updateable` decoded from bit 29 alongside raw `updateableBitmask`, `HasPicklist`) plus `private` (`PrivateViews`), `sandbox`, and `timeoutMs` support on `tm1_get_view`.
+- **`tm1_get_activity`**: live activity and lock-contention snapshot normalizing v11 `Threads` and v12 `Jobs` alongside `Sessions`, highlighting waiters, lock holders, and longest elapsed/wait times.
+- **`tm1_inspect_security`**: effective security inspector resolving a user (or `ActiveUser`) -> groups -> additive effective rights (`NONE < READ < WRITE < RESERVE < LOCK < ADMIN`) across `}CubeSecurity`, `}DimensionSecurity`, `}ElementSecurity_<dim>`, and `}ProcessSecurity`, and flagging `}CellSecurity_<cube>` / `}SecurityOverlayGlobal_<cube>`.
+- **`tm1_query_logs`**: time-bounded `TransactionLogEntries` (cube/user/element filters) and `MessageLogEntries` (level/logger/search filters, secret-masked) queries on v11, with explicit `unavailable` reporting on v12.
+- **Dimension storage order & `tm1_reorder_cube_dimensions`**: paired `includeDimensionOrder` (`displayOrder`, `storageOrder`, `storageMatchesDisplay`) on `tm1_get_cube_stats` and a safe `tm1_reorder_cube_dimensions` helper (default `dryRun=true`, size heuristics, `Sandboxes` validation, `percentMemoryChange` and before/after memory delta).
+
+### Changed
+
+- **`tm1_rest_read` / `tm1_rest_write` guard**: `ExecuteMDXSetExpression` refusals now point to `tm1_execute_mdx_set`.
+- **Output schema budget**: re-baselined to `58_000` bytes (`52,902` bytes across 72 schemas).
+
+## [11.1.0] - 2026-11-26
+
+### Added
+
+- **`TM1_TOOLSETS` server-level filter** accepts presets (`all`, `core`, `dev`, `audit`), any of the 11 category names, or short aliases (`ti`, `dimensions`, `rules`, `chores`, `ops`, `files`) to trim `tools/list` context cost; `tm1_list_connections` always remains registered.
+- **`TM1_MCP_HTTP_ALLOWED_HOSTS`** allows extra reverse-proxy or container `Host` header values (hostname or exact `host:port`) past DNS-rebinding protection in HTTP mode.
+- **MCP Tasks (`io.modelcontextprotocol/tasks`)** for `tm1_execute_process` and `tm1_execute_chore`, backed directly by TM1 `/_async('id')` handles (`tasks/get`, `tasks/cancel`) over stateless HTTP when the client advertises task support, with synchronous execution fallback otherwise.
+- **OpenTelemetry W3C trace context propagation** (`traceparent`, `tracestate`, `baggage`) from MCP request `_meta` (with HTTP header fallback) into pino log bindings (`trace_id`, `span_id`, `traceparent`) and outbound TM1 HTTP requests.
+
+### Changed
+
+- **Migrated from `@modelcontextprotocol/sdk` v1 to `@modelcontextprotocol/server` v2** (`2026-07-28` stateless spec with automatic `2025-*` stateless fallback via `createMcpHandler` and `serveStdio`), removing the `logging` capability and the `setRequestHandler` monkey-patch.
+- **Memoized compiled tool validators and the slimmed `tools/list` payload** per `(registry.revision, mode, toolsets, responseMode, maxResponseChars)` instead of re-serializing 67 Zod schemas on every stateless HTTP request.
+- **Unified HTTP timeout, header, and re-auth handling**: `RequestOptions` (`signal`, `timeoutMs`) now flow into `requestBinary()` and `requestRawBytes()`, while shared TM1 headers and 401 re-authentication are consolidated across `http.ts` and `session-manager.ts`.
+- **Consolidated duplicate TI/rule comment lexing** by folding `rulesLinter.ts` into `src/lib/ti-lex.ts`.
+- **Replaced hardcoded package-name references** in CLI hints with `NAME` from `version.ts`.
+- **Updated documentation** in `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/TOOLS.md`, `.env.example`, and `README.md`.
+
+### Fixed
+
+- **Secret masking in `normalizeErrorResult`**: recursively masks secret-named keys and secret values across structured and plain-text error results while preserving `code` and `hint`.
+- **Dynamic connection refresh**: `connection` / `connectionB` validate as dynamic strings (`z.string().min(1)`) rather than a stale startup `z.enum`, so newly added connection folders work after `registry.refresh()` without restarting.
+- **TI & rules comment edge cases**: `FEEDSTRINGS;` and `FEEDERS;` markers with trailing `#` comments are recognized in `rulesParser.ts` / `referenceIndex.ts`, and `#` inside single-quoted TI string literals is preserved in `tiParser.ts`.
+- **Tool doc generator sentence splitting** (`scripts/gen-tool-list.mjs`) no longer splits on abbreviations (`e.g.`) or chops mid-word.
+
+## [11.0.0] - 2026-11-18
+
+### Added
+
+- **`tm1_files_write` op='create_folder'** creates one folder level per call; an existing folder answers `created=false`. `container='applications'` works on v11 and v12; `files` nests on v12 only, and v11 answers `UNSUPPORTED_OPERATION`.
+- **Binary files move by host path.** `tm1_files_write` upload takes `sourcePath` and sends that file byte-for-byte; `tm1_files_read` get takes `writeToFile` and saves the whole file untruncated, answering with path, size and SHA-256. Both follow `TM1_LOCAL_FILE_ROOT`.
+- **Every upload is read back and compared by SHA-256** (`sha256`, `verified`). A failed read-back leaves the upload standing and reports `verified=false`.
+
+### Changed
+
+- **BREAKING: an upload to `container='applications'` refuses a document that already exists** (`CONFLICT`) unless `overwrite=true` is passed. The `files` container replaces as before.
+- **A timed-out MDX or view read is cancelled on the server.** Cellset reads and view executions run async (`Prefer: respond-async`) and are `DELETE`d on timeout or abort; `LOCK_TIMEOUT` carries `cancelled: true|false`.
+- **`tm1_sample_cells` with `includeStrings` uses `NONEMPTY` instead of a per-tuple `FILTER`.**
+- **`TM1_LOCAL_FILE_ROOT` takes several directories**, separated by `;`.
+
+### Fixed
+
+- **`tm1_files_write` op='delete' no longer removes a v12 folder with everything in it.** Non-empty folders are refused with `UNSUPPORTED_OPERATION`; empty folders are deleted in both containers.
+- **A host path through a dangling symlink is refused** by `TM1_LOCAL_FILE_ROOT`.
+- **Sandbox mode refuses a control cube named with a leading space.**
+- **`tm1_write_cells` accepts the target sandbox as a qualified member** (`[Sandboxes].[Sandboxes].[mcp-x]`).
+- **`tm1_write_cells` reports an unanswered per-cell write as `unknown`.**
+- **An error's own hint is no longer replaced by the tool's general one.**
+- **Unread response bodies are released** on 401 re-login and uploads.
+
+---
+
+For older releases (v10.x and earlier), see `git log` / GitHub release history.

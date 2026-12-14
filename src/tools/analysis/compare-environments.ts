@@ -5,7 +5,6 @@ import { fingerprint } from "../../lib/fingerprint.js";
 import { mapSettledWithConcurrency } from "../../lib/concurrency.js";
 import { compileUserRegex } from "../../lib/safe-regex.js";
 import { tm1NameKey, withoutSandboxes } from "../../lib/tm1-name.js";
-import { CompareEnvironmentsResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -205,7 +204,6 @@ export const registerCompareEnvironments = defineTool({
   ],
   annotations: READ_ONLY,
   peer: true,
-  output: CompareEnvironmentsResultSchema,
   input: {
     objectTypes: z
       .array(z.enum(OBJECT_TYPES))

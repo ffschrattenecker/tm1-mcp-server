@@ -2,6 +2,7 @@ dist/
 coverage/
 node_modules/
 .claude/worktrees/
-CHANGELOG.md
+docs/CHANGELOG.md
+docs/NOTICE.md
 README.md
 npm-shrinkwrap.json

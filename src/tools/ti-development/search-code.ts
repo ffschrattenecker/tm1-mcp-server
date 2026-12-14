@@ -9,7 +9,6 @@ import {
 import { FORMAT_SCHEMA, wrappedPageResponse, columnsOf } from "../format.js";
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
 import { READ_ONLY } from "../annotations.js";
-import { SearchCodeResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 const COMMENT_RE = /^\s*(?:#|\/\/)/;
@@ -25,13 +24,11 @@ interface Match {
 export const registerSearchCode = defineTool({
   name: "tm1_search_code",
   description: [
-    "Regex search across all TI process code (Prolog/Metadata/Data/Epilog).",
-    "Returns matches paginated (default 50/page) with process name, tab, line number, and trimmed line text.",
-    "Use tm1_get_process on a hit to inspect the surrounding context.",
-    "Set groupBy='process' (or 'tab') for a sorted count aggregation instead of individual match lines.",
+    "Regex search across all TI process code (Prolog/Metadata/Data/Epilog); returns paginated hits or counts via groupBy='process'|'tab'.",
+    "Follow up with tm1_get_process on a hit to read the full process.",
   ],
+  keywords: ["grep process", "find in code", "regex ti", "search processes"],
   annotations: READ_ONLY,
-  output: SearchCodeResultSchema,
   input: {
     pattern: z
       .string()

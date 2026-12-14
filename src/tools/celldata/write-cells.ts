@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { TM1Error } from "../../types.js";
 import { actionResponse } from "../format.js";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { memberRef } from "./member-ref.js";
 import { dimensionCountMismatch } from "../../lib/coordinate-error.js";
@@ -35,7 +33,6 @@ export const registerWriteCells = defineTool({
   ],
   annotations: DESTRUCTIVE,
   sandboxScoped: true,
-  output: MutationResultSchema,
   input: {
     cubeName: z.string().describe("Name of the TM1 cube"),
     dimensions: z
@@ -67,16 +64,11 @@ export const registerWriteCells = defineTool({
       .describe(
         "Write into this sandbox instead of base data (required with TM1_MODE=sandbox)",
       ),
-    ...CONFIRM_SCHEMA,
   },
   handler: async (
-    { cubeName, dimensions: given, cells: givenCells, sandbox, confirm },
+    { cubeName, dimensions: given, cells: givenCells, sandbox },
     tm1Client,
   ) => {
-    // Overwrites prior cell values with no undo. Guards against an
-    // auto-approve client firing this without intent — NOT a security
-    // control: anything that can call the tool can also supply `confirm`.
-    requireConfirm(confirm, cubeName, "cube");
     // Where the write lands. In sandbox mode this refuses base data and any
     // sandbox outside the prefix, and a control cube, before a single request
     // goes out.

@@ -5,7 +5,6 @@ import {
 } from "../../lib/v12-compat/scanner.js";
 import type { TiTab } from "../../schemas/processes.js";
 import { READ_ONLY } from "../annotations.js";
-import { V12ReadinessResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
 
@@ -53,7 +52,6 @@ export const registerCheckV12Readiness = defineTool({
     "Not exhaustive: covers syntactic deprecations only (runtime/semantic differences require manual review).",
   ],
   annotations: READ_ONLY,
-  output: V12ReadinessResultSchema,
   input: {
     scope: z
       .enum(["processes", "rules", "all"])

@@ -7,7 +7,6 @@ import {
   truncateTail,
   tsFromFilename,
 } from "./error-log-helpers.js";
-import { ErrorLogContentResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -23,7 +22,6 @@ export const registerGetErrorLogContent = defineTool({
     "includeRelated also pulls sibling logs within a timestamp window — useful for tracing cascade failures in chained TI processes.",
   ],
   annotations: READ_ONLY,
-  output: ErrorLogContentResultSchema,
   input: {
     filename: z
       .string()

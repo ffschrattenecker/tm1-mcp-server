@@ -49,26 +49,7 @@ function client(
 }
 
 describe("runPreflight", () => {
-  it("fails the reference check on a cube that does not exist", async () => {
-    const calls: Calls = { check: [], writes: [] };
-    const failure = await runPreflight(client({ cubes: ["Sales"] }, calls), {
-      name: "P",
-      prolog: "CellPutN(1, 'Sales Plan', 'a');",
-      metadata: "",
-      data: "",
-      epilog: "",
-    });
-    expect(failure).toMatchObject({
-      stage: "preflight",
-      check: "references",
-      code: "VALIDATION_ERROR",
-      issues: [{ kind: "cube", name: "Sales Plan" }],
-    });
-    expect(failure!.message).toContain("cube 'Sales Plan' not found");
-    expect(failure!.hint).toContain("preflight:false skips BOTH");
-  });
-
-  it("stops at the syntax check before the reference check", async () => {
+  it("fails on a syntax error from TM1's native CompileProcess check", async () => {
     const calls: Calls = { check: [], writes: [] };
     const failure = await runPreflight(client({ syntaxOk: false }, calls), {
       name: "P",
@@ -77,16 +58,21 @@ describe("runPreflight", () => {
       data: "",
       epilog: "",
     });
-    expect(failure?.check).toBe("syntax");
+    expect(failure).toMatchObject({
+      stage: "preflight",
+      check: "syntax",
+      code: "VALIDATION_ERROR",
+    });
     expect(failure?.errors).toHaveLength(1);
+    expect(failure?.hint).toContain("preflight:false");
   });
 
-  it("passes a payload whose names resolve", async () => {
+  it("passes when TM1 syntax check succeeds (without static reference checks)", async () => {
     const calls: Calls = { check: [], writes: [] };
     expect(
-      await runPreflight(client({ cubes: ["Sales"] }, calls), {
+      await runPreflight(client({ cubes: [] }, calls), {
         name: "P",
-        prolog: "CellPutN(1, 'Sales', 'a');",
+        prolog: "CellPutN(1, 'AnyCube', 'a');",
         metadata: "",
         data: "",
         epilog: "",
@@ -104,34 +90,50 @@ describe("tm1_upsert_process preflight", () => {
     }>;
   }
 
-  it("checks the installed tabs the caller did not send, and writes nothing on failure", async () => {
+  it("defaults preflight to false and writes without calling check", async () => {
+    const calls: Calls = { check: [], writes: [] };
+    await call(client({ exists: false }, calls), {
+      processName: "P",
+      prolog: "CellGetN('Gone', 'a');",
+    });
+    expect(calls.check).toEqual([]);
+    expect(calls.writes).toEqual(["create", "updateCode"]);
+  });
+
+  it("checks the installed tabs when preflight:true, and writes nothing on syntax failure", async () => {
     const calls: Calls = { check: [], writes: [] };
     const res = await call(
       client(
         {
           exists: true,
-          cubes: ["Sales"],
+          syntaxOk: false,
           installed: { prolog: "", epilog: "CellGetN('Gone', 'a');" },
         },
         calls,
       ),
-      // Updates the prolog only; the installed epilog still names 'Gone'.
-      { processName: "P", prolog: "CellGetN('Sales', 'a');", confirm: "P" },
+      {
+        processName: "P",
+        prolog: "CellGetN('Sales', 'a');",
+        preflight: true,
+      },
     );
     expect(calls.check[0]).toMatchObject({
       prolog: "CellGetN('Sales', 'a');",
       epilog: "CellGetN('Gone', 'a');",
     });
     expect(res.isError).toBe(true);
-    expect(JSON.parse(res.content[0].text).issues[0].name).toBe("Gone");
+    expect(JSON.parse(res.content[0].text)).toMatchObject({
+      stage: "preflight",
+      check: "syntax",
+    });
     expect(calls.writes).toEqual([]);
   });
 
-  it("preflight:false skips both checks", async () => {
+  it("preflight:false skips the syntax check", async () => {
     const calls: Calls = { check: [], writes: [] };
-    await call(client({ exists: false }, calls), {
+    await call(client({ exists: false, syntaxOk: false }, calls), {
       processName: "P",
-      prolog: "CellGetN('Gone', 'a');",
+      prolog: "x",
       preflight: false,
     });
     expect(calls.check).toEqual([]);

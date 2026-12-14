@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { CellValue, MdxAxis, MdxResult } from "../../types.js";
 import type { SandboxDifference } from "../../schemas/sandboxes.js";
-import { SandboxCompareSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
+import { extraSignal } from "../context.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { cleanSandboxName, sandboxingOff } from "../../lib/sandbox-policy.js";
 import { SANDBOX_DIMENSION, tm1NameEquals } from "../../lib/tm1-name.js";
@@ -77,7 +77,6 @@ export const registerCompareSandbox = defineTool({
   ],
   annotations: READ_ONLY,
   unavailable: sandboxingOff,
-  output: SandboxCompareSchema,
   input: {
     sandboxName: z.string().describe("Sandbox to compare with base data"),
     mdx: z
@@ -114,7 +113,7 @@ export const registerCompareSandbox = defineTool({
         message: "Name the sandbox to compare.",
       });
     }
-    const opts = { signal: extra?.signal };
+    const opts = { signal: extraSignal(extra) };
     const base = await tm1Client.cells.executeMdx(mdx, maxCells, 0, opts);
     const inSandbox = await tm1Client.cells.executeMdx(
       mdx,

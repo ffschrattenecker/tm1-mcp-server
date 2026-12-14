@@ -243,7 +243,6 @@ describe("tm1_rest_read", () => {
   it.each([
     "Cubes('C')/tm1.Unload",
     "Processes('P')/tm1.ExecuteWithReturn",
-    "Cellsets('x')",
     "$batch",
   ])("refuses %s without sending anything", async (path) => {
     const { call, sent } = setup(registerRestRead);
@@ -305,45 +304,25 @@ describe("tm1_rest_write", () => {
     });
   });
 
-  it("DELETE needs confirm = the last key; a mismatch sends nothing", async () => {
+  it("sends DELETE and cancel actions without confirm", async () => {
     const { call, sent } = setup(registerRestWrite);
-    const path = "Dimensions('D')/Hierarchies('H')/Elements('e1')";
-    await expect(call({ method: "DELETE", path })).rejects.toMatchObject({
-      code: TM1ErrorCode.VALIDATION_ERROR,
+    await call({
+      method: "DELETE",
+      path: "Dimensions('D')/Hierarchies('H')/Elements('e1')",
     });
-    await expect(
-      call({ method: "DELETE", path, confirm: "D" }),
-    ).rejects.toMatchObject({
-      code: TM1ErrorCode.VALIDATION_ERROR,
-    });
-    expect(sent).toEqual([]);
-    await call({ method: "DELETE", path, confirm: "e1" });
-    expect(sent.map((s) => s.method)).toEqual(["DELETE"]);
+    await call({ method: "POST", path: "Threads(42)/tm1.CancelOperation" });
+    expect(sent.map((s) => s.method)).toEqual(["DELETE", "POST"]);
   });
 
-  it("cancel needs confirm = the thread id", async () => {
+  it("allows raw writes to any TM1 REST path (including Processes)", async () => {
     const { call, sent } = setup(registerRestWrite);
-    const path = "Threads(42)/tm1.CancelOperation";
-    await expect(
-      call({ method: "POST", path, confirm: "41" }),
-    ).rejects.toBeInstanceOf(TM1Error);
-    await call({ method: "POST", path, confirm: "42" });
+    await call({
+      method: "PATCH",
+      path: "Processes('P')",
+      body: { PrologProcedure: "" },
+    });
     expect(sent).toHaveLength(1);
-  });
-
-  it("refuses a kept tool's operation with its name in the hint", async () => {
-    const { call, sent } = setup(registerRestWrite);
-    await expect(
-      call({
-        method: "PATCH",
-        path: "Processes('P')",
-        body: { PrologProcedure: "" },
-      }),
-    ).rejects.toMatchObject({
-      code: TM1ErrorCode.UNSUPPORTED_OPERATION,
-      hint: expect.stringContaining("tm1_upsert_process"),
-    });
-    expect(sent).toEqual([]);
+    expect(sent[0]).toMatchObject({ method: "PATCH", path: "Processes('P')" });
   });
 
   it("is refused on a readonly connection before anything is sent", async () => {
@@ -466,16 +445,6 @@ describe("tm1_rest_write: string body", () => {
       body: '{"Active":true}',
     });
     expect(sent[0].body).toEqual({ Active: true });
-  });
-
-  it("refuses a stringified body that sets Rules", async () => {
-    const { call, sent } = setup(registerRestWrite);
-    await expect(
-      call({ method: "PATCH", path: "Cubes('C')", body: '{"Rules":"x"}' }),
-    ).rejects.toMatchObject({
-      hint: expect.stringContaining("tm1_set_cube_rules"),
-    });
-    expect(sent).toEqual([]);
   });
 });
 

@@ -77,7 +77,7 @@ export default tseslint.config(
   },
 
   // TypeScript: recommended + type-checked for tests/. Separate block because
-  // tests are type-checked by tsconfig.test.json — the base tsconfig excludes
+  // tests are type-checked by tests/tsconfig.json — the base tsconfig excludes
   // them (it drives the dist build), so the src parser options cannot see them.
   ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
     ...cfg,
@@ -94,7 +94,7 @@ export default tseslint.config(
     files: ["tests/**/*.ts"],
     languageOptions: {
       parserOptions: {
-        project: "./tsconfig.test.json",
+        project: "./tests/tsconfig.json",
         tsconfigRootDir: import.meta.dirname,
       },
     },

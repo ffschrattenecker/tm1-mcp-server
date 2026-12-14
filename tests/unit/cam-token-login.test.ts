@@ -8,8 +8,9 @@ import { ConnectionRegistry } from "../../src/connections.js";
 import { runLoginCli } from "../../src/login-cli.js";
 import { chunkedStore } from "../../src/secrets.js";
 import { SessionManager } from "../../src/session-manager.js";
+import { createConnectionProfile } from "../../src/tm1-client/connection/profile.js";
 import { TM1ErrorCode } from "../../src/types.js";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
+import { baseTestConfig } from "../helpers/tm1-config.js";
 import { MemorySecretStore } from "../helpers/memory-secret-store.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 
@@ -154,7 +155,7 @@ describe("token login session", () => {
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
   });
 
   afterEach(() => {
@@ -303,7 +304,7 @@ describe("token login in the registry", () => {
         .join("\n"),
     );
     fetchSpy = vi.fn();
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
   });
 
   afterEach(() => {
@@ -430,7 +431,7 @@ describe("login command", () => {
       if (!route) throw new Error(`unexpected fetch ${String(url)}`);
       return route();
     });
-    stubContractCheckedFetch(spy);
+    vi.stubGlobal("fetch", spy);
     return spy;
   }
 
@@ -483,5 +484,49 @@ describe("login command", () => {
     });
     expect(code).toBe(2);
     expect(lines.join("\n")).toMatch(/does not use the token login/);
+  });
+});
+
+describe("authMode and rejectionHint", () => {
+  const fixCredentials = /^fix the credentials \(secrets set\)/;
+  const cam = {
+    camUrl: "https://cam",
+    namespace: "NS",
+    tokenField: "T",
+    tenant: "t",
+    clientId: "c",
+    scope: "s",
+  };
+  const v12 = { version: 12, instance: "tm1", database: "db1" } as const;
+
+  it.each<[Partial<TM1Config>, string, RegExp]>([
+    [{}, "Basic", fixCredentials],
+    [{ namespace: "LDAP" }, "CAMNamespace", fixCredentials],
+    [{ camPassport: "pp" }, "CAMPassport", fixCredentials],
+    [{ camToken: cam }, "CAMToken", /CAM passport.*`login <connection>`/],
+    [
+      { ...v12, authMode: "iam", apiKey: "k", iamUrl: "https://iam" },
+      "v12:iam",
+      fixCredentials,
+    ],
+    [
+      {
+        version: 12,
+        authMode: "saas",
+        tenant: "t",
+        database: "db1",
+        apiKey: "k",
+      },
+      "v12:saas",
+      fixCredentials,
+    ],
+  ])("%o -> %s", (overrides, authMode, hint) => {
+    const p = createConnectionProfile({
+      ...baseTestConfig,
+      version: 11,
+      ...overrides,
+    });
+    expect(p.authMode).toBe(authMode);
+    expect(p.rejectionHint).toMatch(hint);
   });
 });

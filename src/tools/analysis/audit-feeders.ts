@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseRules } from "../../lib/callgraph/rulesParser.js";
 import { extractBracketLists } from "../../lib/feeders/brackets.js";
-import { neutralizeLine } from "../../lib/callgraph/rulesLinter.js";
+import { neutralizeLine } from "../../lib/ti-lex.js";
 import { findDbCalls } from "../../lib/rules-db-check.js";
 import {
   detectBroaderThanMatchedRule,
@@ -24,7 +24,6 @@ import {
   type StatsUnavailableReason,
 } from "../../lib/cube-stats/fetcher.js";
 import { isControlName } from "../../lib/control-name.js";
-import { AuditFeedersResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -74,13 +73,18 @@ interface RuntimeUnavailable {
 
 export const registerAuditFeeders = defineTool({
   name: "tm1_audit_feeders",
-  description:
-    "Static heuristics (S1–S5) scan cube rules for overfeeding: wildcard brackets, feeders into consolidated " +
-    "elements, over-broad feeders, DB() without skipcheck, orphan feeders. " +
-    "mode='runtime' returns StatsByCube fed/populated ratio + memory stats; mode='both' runs both and escalates static findings with runtime evidence. " +
-    "Where }StatsByCube is absent (TM1 v12) or unreadable, runtime evidence is reported as `runtimeUnavailable` and the static half still runs.",
+  description: [
+    "Static rule + optional cube-stats audit for overfeeding across cubes (not per-cell).",
+    "Scans rules with heuristics S1–S5 (wildcards, consolidated targets, over-broad/orphan feeders, DB() without SKIPCHECK); mode='runtime'|'both' adds }StatsByCube fed/populated and memory ratios where available.",
+  ],
+  keywords: [
+    "overfeeding",
+    "feeder memory",
+    "static analysis",
+    "StatsByCube",
+    "orphan feeder",
+  ],
   annotations: READ_ONLY,
-  output: AuditFeedersResultSchema,
   input: {
     cubes: z
       .array(z.string())

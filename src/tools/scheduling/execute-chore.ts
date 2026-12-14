@@ -1,11 +1,20 @@
 import { z } from "zod";
-import { CONFIRM_SCHEMA, requireConfirm } from "../confirm.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { ChoreResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
+import { extraSignal } from "../context.js";
 import { jsonResult } from "../format.js";
 import { startHeartbeat } from "../heartbeat.js";
 import { isOutcomeUnknown, unknownOutcomeHint } from "../error-format.js";
+import type { ChoreResult } from "../../types.js";
+
+export function formatChoreExecutionResult(result: ChoreResult) {
+  return {
+    ...jsonResult(result),
+    ...(result.success === false && result.statusUnavailable !== true
+      ? { isError: true as const }
+      : {}),
+  };
+}
 
 export const registerExecuteChore = defineTool({
   name: "tm1_execute_chore",
@@ -18,7 +27,7 @@ export const registerExecuteChore = defineTool({
     "On failure: tm1_diagnose_process_error for the failing step.",
   ],
   annotations: DESTRUCTIVE,
-  output: ChoreResultSchema,
+  taskSupport: "optional",
   input: {
     choreName: z.string().describe("Chore name (case-sensitive)"),
     timeoutMs: z
@@ -30,17 +39,13 @@ export const registerExecuteChore = defineTool({
       .describe(
         "Cap on the wait for this run (ms, 1000–3600000; default 3600000). Reaching it stops the waiting, not the chore — LOCK_TIMEOUT means still running. Cancelling the call cancels the chore; steps already committed under MultipleCommit stay.",
       ),
-    ...CONFIRM_SCHEMA,
   },
-  handler: async ({ choreName, timeoutMs, confirm }, tm1Client, extra) => {
-    // Runs every chained process; undoing the call does not undo the writes.
-    // Guards against accidental invocation — not a security control.
-    requireConfirm(confirm, choreName, "chore");
+  handler: async ({ choreName, timeoutMs }, tm1Client, extra) => {
     const stopHeartbeat = startHeartbeat(extra, choreName);
     let result;
     try {
       result = await tm1Client.chores.execute(choreName, {
-        signal: extra?.signal,
+        signal: extraSignal(extra),
         ...(timeoutMs ? { timeoutMs } : {}),
       });
     } catch (err) {
@@ -54,18 +59,6 @@ export const registerExecuteChore = defineTool({
     } finally {
       stopHeartbeat();
     }
-    return {
-      ...jsonResult(result),
-      // Same rule as tm1_execute_process: a chore that ran and reported failure
-      // is a tool failure, not a successful call carrying success:false.
-      //
-      // `statusUnavailable` is the exception and must NOT flag. It also has
-      // success:false, but it means "this build cannot report chore status" —
-      // on v11 that is EVERY chore run. Flagging it would turn a known API
-      // limitation into an error on every single call.
-      ...(result.success === false && result.statusUnavailable !== true
-        ? { isError: true as const }
-        : {}),
-    };
+    return formatChoreExecutionResult(result);
   },
 });

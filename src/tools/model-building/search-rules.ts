@@ -3,7 +3,6 @@ import { compileUserRegex } from "../../lib/safe-regex.js";
 import { FORMAT_SCHEMA, wrappedPageResponse, columnsOf } from "../format.js";
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
 import { READ_ONLY } from "../annotations.js";
-import { SearchRulesResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 
 interface Match {
@@ -16,12 +15,11 @@ interface Match {
 export const registerSearchRules = defineTool({
   name: "tm1_search_rules",
   description: [
-    "Regex search across cube rules text.",
-    "Returns matches with cube name and line number.",
-    "Use tm1_get_cube_rules on a hit to inspect the full rules.",
+    "Regex search across cube rules text; returns matching cube names, line numbers, and lines.",
+    "Follow up with tm1_get_cube_rules on a hit to read the full rule file.",
   ],
+  keywords: ["grep rules", "find in rules", "regex rules"],
   annotations: READ_ONLY,
-  output: SearchRulesResultSchema,
   input: {
     pattern: z
       .string()

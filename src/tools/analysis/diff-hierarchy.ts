@@ -7,7 +7,6 @@ import {
 } from "../../lib/hierarchy-diff.js";
 import { tm1NameEquals, tm1NameKey } from "../../lib/tm1-name.js";
 import { resolveHierarchy } from "../hierarchy.js";
-import { DiffHierarchyResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
@@ -45,7 +44,6 @@ export const registerDiffHierarchy = defineTool({
   ],
   annotations: READ_ONLY,
   peer: true,
-  output: DiffHierarchyResultSchema,
   input: {
     dimension: z.string().describe("Dimension name."),
     hierarchy: z

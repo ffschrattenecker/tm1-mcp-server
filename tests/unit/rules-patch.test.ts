@@ -102,7 +102,6 @@ describe("tm1_set_cube_rules sources", () => {
   it("patch mode reads the current text and writes the patched whole", async () => {
     const res = await call({
       cubeName: "Sales",
-      confirm: "Sales",
       edits: [{ find: "['Fcst']", replace: "['Actual']" }],
     });
     expect(written).toEqual([
@@ -111,18 +110,20 @@ describe("tm1_set_cube_rules sources", () => {
     expect(res.structuredContent).toMatchObject({
       mode: "patch",
       editsApplied: 1,
-      // The mock's getRules still returns the old text: the read-back sees it.
-      verified: { textMatches: false },
     });
+    expect(res.structuredContent.verified).toBeUndefined();
   });
 
-  it("reads the stored text back after writing", async () => {
-    const res = await call({
+  it("defaults preflight to true and aborts on syntax error before writing", async () => {
+    checkErrors = [{ lineNumber: 1, message: "Syntax error" }];
+    const err = await call({
       cubeName: "Sales",
-      confirm: "Sales",
       rules: STORED,
-    });
-    expect(res.structuredContent.verified).toEqual({ textMatches: true });
+    }).catch((e: unknown) => e);
+    expect(checked).toEqual([STORED]);
+    expect(written).toEqual([]);
+    expect(err).toBeInstanceOf(TM1Error);
+    expect((err as TM1Error).code).toBe("VALIDATION_ERROR");
   });
 
   it("a failing edit writes nothing", async () => {
@@ -167,25 +168,12 @@ describe("tm1_set_cube_rules sources", () => {
     ).rejects.toThrow(/got 2/);
   });
 
-  it("still requires confirm", async () => {
-    await expect(
-      call({ cubeName: "Sales", confirm: "Salez", rules: "SKIPCHECK;" }),
-    ).rejects.toThrow(/confirm mismatch/);
-  });
-
-  it("checks confirm before spending the preflight request", async () => {
-    await expect(
-      call({ cubeName: "Sales", confirm: "Other", rules: "SKIPCHECK;" }),
-    ).rejects.toThrow(/confirm mismatch/);
-    expect(checked).toEqual([]);
-  });
-
-  it("preflight checks the full patched text and a failure writes nothing", async () => {
+  it("preflight:true checks the full patched text and a failure writes nothing", async () => {
     checkErrors = [{ lineNumber: 2, message: "Syntax error" }];
     const err = await call({
       cubeName: "Sales",
-      confirm: "Sales",
       edits: [{ find: "['Fcst'] - ['Plan'];", replace: "['Fcst'] - ;" }],
+      preflight: true,
     }).catch((e: unknown) => e);
     expect(checked).toEqual([
       STORED.replace("['Fcst'] - ['Plan'];", "['Fcst'] - ;"),
@@ -203,7 +191,6 @@ describe("tm1_set_cube_rules sources", () => {
     checkErrors = [{ lineNumber: 1, message: "Syntax error" }];
     await call({
       cubeName: "Sales",
-      confirm: "Sales",
       rules: "SKIPCHECK;",
       preflight: false,
     });

@@ -1,12 +1,11 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { TM1Error, TM1ErrorCode } from "../../types.js";
+import { TM1Error } from "../../types.js";
 import { compileUserRegex } from "../../lib/safe-regex.js";
 import { parseProFile } from "../../lib/pro-parser.js";
 import { resolveLocalPath } from "../local-file.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
-import { InstallProBundleResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import {
   deployModeError,
@@ -14,8 +13,8 @@ import {
   writeInstall,
   type PreflightFailure,
 } from "./preflight.js";
-import { backupProcess, type ProcessBackup } from "./process-backup.js";
 import { jsonResult } from "../format.js";
+import { extraMeta, extraNotify } from "../context.js";
 
 interface FileResult {
   file: string;
@@ -23,18 +22,16 @@ interface FileResult {
   status: "created" | "updated" | "skipped" | "preflight_failed" | "error";
   error?: string;
   preflightErrors?: PreflightFailure["errors"];
-  /** Unresolved cube/dimension references found by the preflight. */
-  preflightIssues?: PreflightFailure["issues"];
-  /** Where the replaced version was saved, on an overwrite. */
-  backup?: ProcessBackup;
 }
 
 export const registerInstallProBundle = defineTool({
   name: "tm1_install_pro_bundle",
-  description:
-    "Install all .pro files from a directory in one call. Iterates the directory (non-recursive by default), applies tm1_import_pro_file logic per file, and reports per-file outcome. Stops on first failure unless continueOnError=true.",
+  description: [
+    "Deploy all .pro files from a host directory in one call using tm1_import_pro_file logic per file.",
+    "Non-recursive and stop-on-first-failure by default; pass recursive=true or continueOnError=true to change.",
+  ],
+  keywords: ["bulk import", "deploy directory", "pro bundle"],
   annotations: IDEMPOTENT_DESTRUCTIVE,
-  output: InstallProBundleResultSchema,
   input: {
     directory: z
       .string()
@@ -58,9 +55,9 @@ export const registerInstallProBundle = defineTool({
     preflight: z
       .boolean()
       .optional()
-      .default(true)
+      .default(false)
       .describe(
-        "Per file: the syntax check AND the reference check on the exact payload; a failure marks the file preflight_failed. Default true. false skips both.",
+        "Per file: run TM1's native syntax check (tm1.CompileProcess) on the payload; a failure marks the file preflight_failed. Default false.",
       ),
     continueOnError: z
       .boolean()
@@ -68,12 +65,6 @@ export const registerInstallProBundle = defineTool({
       .default(false)
       .describe(
         "Continue installing remaining files after a failure. Default false (stop on first error).",
-      ),
-    confirm: z
-      .string()
-      .optional()
-      .describe(
-        "Required when any file would overwrite an installed process: the directory's last path segment, verbatim. dryRun lists the overwrites without needing it. Each replaced process is saved first; its result entry names the backup .json/.ti pair.",
       ),
     dryRun: z
       .boolean()
@@ -84,16 +75,7 @@ export const registerInstallProBundle = defineTool({
       ),
   },
   handler: async (
-    {
-      directory,
-      recursive,
-      pattern,
-      mode,
-      preflight,
-      continueOnError,
-      dryRun,
-      confirm,
-    },
+    { directory, recursive, pattern, mode, preflight, continueOnError, dryRun },
     tm1Client,
     extra,
   ) => {
@@ -102,19 +84,19 @@ export const registerInstallProBundle = defineTool({
     // client opted in by passing _meta.progressToken in the tool call;
     // sendNotification is fire-and-forget so a non-progress-aware client
     // can't break the install loop.
-    const progressToken = extra?._meta?.progressToken;
+    const progressToken = extraMeta(extra)?.progressToken as
+      string | number | undefined;
+    const notify = extraNotify(extra);
     const sendProgress = (
       progress: number,
       total: number,
       message: string,
     ): void => {
-      if (progressToken === undefined) return;
-      void extra
-        .sendNotification({
-          method: "notifications/progress",
-          params: { progressToken, progress, total, message },
-        })
-        .catch(() => undefined);
+      if (progressToken === undefined || notify === undefined) return;
+      void notify({
+        method: "notifications/progress",
+        params: { progressToken, progress, total, message },
+      }).catch(() => undefined);
     };
 
     const safeDir = resolveLocalPath(directory, "directory");
@@ -146,9 +128,7 @@ export const registerInstallProBundle = defineTool({
       installed.map((p: { name: string }) => p.name),
     );
 
-    // Which files would replace an installed process. Worked out before the
-    // first write so a missing confirm stops the bundle with nothing
-    // installed, and a dryRun can show the list to the user.
+    // Which files would replace an installed process (reported in summary / dryRun).
     const overwrites: string[] = [];
     if (mode !== "create") {
       for (const file of files) {
@@ -159,15 +139,6 @@ export const registerInstallProBundle = defineTool({
           /* unreadable or unparseable — reported per file below */
         }
       }
-    }
-    const bundle = path.basename(safeDir);
-    if (!dryRun && overwrites.length > 0 && confirm !== bundle) {
-      throw new TM1Error({
-        code: TM1ErrorCode.VALIDATION_ERROR,
-        message: `${overwrites.length} file(s) would overwrite installed processes (${overwrites.slice(0, 20).join(", ")}${overwrites.length > 20 ? ", …" : ""}). Nothing was installed.`,
-        hint: `Show the user the overwrite list (dryRun=true returns it), then re-issue with confirm="${bundle}". mode="create" installs only processes that do not exist yet.`,
-        details: JSON.stringify({ overwrites }),
-      });
     }
 
     const results: FileResult[] = [];
@@ -213,7 +184,6 @@ export const registerInstallProBundle = defineTool({
               status: "preflight_failed",
               error: failure.message,
               ...(failure.errors ? { preflightErrors: failure.errors } : {}),
-              ...(failure.issues ? { preflightIssues: failure.issues } : {}),
             });
             if (!continueOnError) stopped = true;
             continue;
@@ -242,11 +212,6 @@ export const registerInstallProBundle = defineTool({
           continue;
         }
 
-        // A failed backup throws into the catch below: this file is not
-        // installed, and without continueOnError the run stops.
-        const backup = exists
-          ? await backupProcess(tm1Client, processName)
-          : null;
         await writeInstall(tm1Client.processes, processName, parsed, {
           exists,
           skipEmptyIfNew: true,
@@ -256,7 +221,6 @@ export const registerInstallProBundle = defineTool({
           file,
           processName,
           status: exists ? "updated" : "created",
-          ...(backup ? { backup } : {}),
         });
       } catch (err) {
         const msg =

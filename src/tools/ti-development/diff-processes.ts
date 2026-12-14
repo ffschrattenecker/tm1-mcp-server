@@ -12,7 +12,6 @@ import {
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
-import { DiffProcessesResultSchema } from "../schemas/items.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { tabCodeDiff } from "../../lib/line-diff.js";
@@ -160,14 +159,12 @@ export function diffDs(a: DataSource, b: DataSource) {
 export const registerDiffProcesses = defineTool({
   name: "tm1_diff_processes",
   description: [
-    "Compare two installed TI processes tab-by-tab (Prolog/Metadata/Data/Epilog), on one connection or across two (connectionB, e.g. DEV vs PROD).",
-    "Returns per-tab identical flag, line counts, and unified diff hunks for changed tabs.",
-    "Also diffs parameters, variables, and datasource.",
-    "Server-side: no .pro file needed.",
+    "Diff two installed TI processes (code tabs, parameters, variables, datasource) on one server or across connections (connectionB, e.g. DEV vs PROD).",
+    "To compare a server process against a local .pro file, use tm1_diff_process_with_file.",
   ],
+  keywords: ["compare processes", "dev vs prod", "server diff"],
   annotations: READ_ONLY,
   peer: true,
-  output: DiffProcessesResultSchema,
   input: {
     processA: z.string().describe("First process name (case-sensitive)"),
     processB: z

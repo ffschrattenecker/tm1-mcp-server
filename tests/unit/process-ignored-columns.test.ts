@@ -6,7 +6,6 @@
 // encoding, the single request that fetches both, and the write paths that
 // used to lose the flag (copy, .pro and git import).
 import { describe, it, expect, vi } from "vitest";
-import { contractCheckedHttp } from "../helpers/contract-http.js";
 import { ProcessService } from "../../src/tm1-client/services/process-service.js";
 import type { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
@@ -30,13 +29,13 @@ interface Stub {
 function makeService(respond: (method: string, path: string) => unknown): Stub {
   const paths: string[] = [];
   const bodies: unknown[] = [];
-  const http = contractCheckedHttp({
+  const http = {
     request: vi.fn(async (method: string, path: string, body?: unknown) => {
       paths.push(path);
       bodies.push(body);
       return respond(method, path);
     }),
-  } as unknown as TM1HttpClient);
+  } as unknown as TM1HttpClient;
   return { svc: new ProcessService(http), paths, bodies };
 }
 

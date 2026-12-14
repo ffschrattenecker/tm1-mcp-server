@@ -5,7 +5,6 @@ import {
   type SampleCellFilter,
 } from "../../lib/sample-cells.js";
 import { READ_ONLY } from "../annotations.js";
-import { SampleCellsResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
 
@@ -22,7 +21,6 @@ export const registerSampleCells = defineTool({
     "By default only leaf cells are sampled; set includeStrings=true for String value fields, which can also sit on consolidations.",
   ],
   annotations: READ_ONLY,
-  output: SampleCellsResultSchema,
   input: {
     cubeName: z.string().describe("Cube to sample"),
     maxCells: z

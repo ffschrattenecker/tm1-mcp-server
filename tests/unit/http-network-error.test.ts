@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { stubContractCheckedFetch } from "../helpers/contract-fetch.js";
 import { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { SessionManager } from "../../src/session-manager.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
@@ -31,7 +30,7 @@ async function fetchCallsFor(
   vi.useFakeTimers();
   try {
     const fetchSpy = vi.fn().mockRejectedValue(err);
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
     const assertion = expect(
       client.request("GET", "/api/v1/Configuration"),
     ).rejects.toThrow();
@@ -117,7 +116,7 @@ describe("isNetworkError classifies via err.cause.code", () => {
         // Body is irrelevant to retry classification; keep it empty.
         text: vi.fn().mockResolvedValue("{}"),
       });
-    stubContractCheckedFetch(fetchSpy);
+    vi.stubGlobal("fetch", fetchSpy);
 
     await expect(
       client.request("GET", "/api/v1/Configuration"),
@@ -129,7 +128,7 @@ describe("isNetworkError classifies via err.cause.code", () => {
     vi.useFakeTimers();
     try {
       const fetchSpy = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
-      stubContractCheckedFetch(fetchSpy);
+      vi.stubGlobal("fetch", fetchSpy);
       const assertion = expect(
         client.request("GET", "/api/v1/Configuration"),
       ).rejects.toMatchObject({

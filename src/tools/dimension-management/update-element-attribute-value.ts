@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { IDEMPOTENT_WRITE } from "../annotations.js";
-import { MutationResultSchema } from "../schemas/items.js";
 import { defineTool } from "../define-tool.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 
@@ -22,7 +21,6 @@ export const registerUpdateElementAttributeValue = defineTool({
     "For reproducible deployments prefer a TI process (AttrPutS / AttrPutN); this REST-direct tool is for ad-hoc / debugging scenarios.",
   ],
   annotations: IDEMPOTENT_WRITE,
-  output: MutationResultSchema,
   input: {
     dimensionName: z.string().describe("Dimension name"),
     elementName: z
