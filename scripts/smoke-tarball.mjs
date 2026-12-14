@@ -9,7 +9,8 @@
 // project under os.tmpdir(). The registry matters: npm only honors the
 // published npm-shrinkwrap.json on a registry install, never on `npm install
 // ./x.tgz`, so a file install tests a dependency tree no user gets. It asserts
-// the shrinkwrap pins held and carry no dev packages, the bin entry resolves to
+// the shrinkwrap pins held and carry no dev packages, the native keychain
+// binding loads, the bin entry resolves to
 // dist/index.js, the shebang, no secrets/sources leaked into the tarball, then
 // starts the binary with NO TM1 configuration and
 // asserts it still answers tm1_list_connections with an empty list and a hint
@@ -22,7 +23,7 @@
 //
 // Exit codes: 0 passed · 1 installed artefact broken · 2 unexpected error ·
 // 4 pack or install failed (nothing to test).
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import {
@@ -456,8 +457,25 @@ async function checkInstalledArtefact(proj) {
       );
     }
   }
+  // The keychain binding is a per-platform optional package that the
+  // unconfigured start below never loads, so a tree without it still passes
+  // there. Load it in a child: a native module loaded here stays locked on
+  // Windows and blocks the cleanup of the install dir.
+  const keyring = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      'if (typeof require("@napi-rs/keyring").Entry !== "function") throw new Error("no Entry export")',
+    ],
+    { cwd: pkgDir, encoding: "utf8", timeout: START_TIMEOUT_SEC * 1000 },
+  );
+  if (keyring.status !== 0) {
+    const lines = (keyring.stderr || "").trim().split("\n");
+    const reason = lines.find((l) => /Error\b/.test(l)) ?? lines.at(-1);
+    throw new ArtefactError(`OS keychain binding does not load: ${reason}`);
+  }
   say(
-    `   ${Object.keys(PKG.dependencies ?? {}).length} dependencies at their shrinkwrap pins, no dev packages`,
+    `   ${Object.keys(PKG.dependencies ?? {}).length} dependencies at their shrinkwrap pins, keychain binding loads, no dev packages`,
   );
 
   // 5. Start with NO configuration at all. The contract since 9.3.0 is an

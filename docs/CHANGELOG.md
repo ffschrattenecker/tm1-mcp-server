@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tarball smoke test checks the keychain binding**: it loads `@napi-rs/keyring` from the installed package, so a tree missing the platform binary fails the gate instead of passing on an unconfigured start that never touches the keychain.
+
 ## [11.6.1] - 2026-12-14
 
 ### Fixed
