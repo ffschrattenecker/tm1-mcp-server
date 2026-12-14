@@ -58,7 +58,7 @@ export const registerFilesRead = defineTool({
       .string()
       .optional()
       .describe(
-        "list/search: subfolder (e.g. 'imports/2024'); empty = root. search: v12 only.",
+        "list/search: subfolder (e.g. 'imports/2024'); empty = root. 'files' subfolders: v12 only.",
       ),
     startswith: z
       .string()

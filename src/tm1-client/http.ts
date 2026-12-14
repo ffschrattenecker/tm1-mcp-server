@@ -19,6 +19,8 @@ import {
 
 const MAX_NETWORK_RETRIES = 3;
 const BACKOFF_BASE_MS = 1000;
+const MAX_THROTTLE_RETRIES = 5;
+const THROTTLE_BASE_MS = 250;
 export const USER_AGENT = `${PRODUCT}/${VERSION}`;
 
 /**
@@ -319,7 +321,7 @@ export class TM1HttpClient {
           { attempt, delayMs, endpoint: path },
           "Retrying after network error",
         );
-        await sleep(delayMs);
+        await abortableSleep(delayMs, opts?.signal);
       }
 
       try {
@@ -335,6 +337,7 @@ export class TM1HttpClient {
               extraHeaders,
             ),
           path,
+          opts?.signal,
         );
 
         if (response.status === 401) {
@@ -456,6 +459,7 @@ export class TM1HttpClient {
         ),
       path,
       effectiveTimeout,
+      opts?.signal,
     );
 
     if (!response.ok) {
@@ -519,6 +523,7 @@ export class TM1HttpClient {
         ),
       path,
       effectiveTimeout,
+      opts?.signal,
     );
 
     if (!response.ok) {
@@ -574,21 +579,45 @@ export class TM1HttpClient {
   }
 
   /**
-   * Unified 401 re-auth wrapper shared by request(), pollAsync(), fetchRaw(),
-   * and requestBinary(). Ensures a session, sends once, and on 401 passes the
+   * Unified 401 re-auth and 429 throttle-retry wrapper shared by request(),
+   * pollAsync(), fetchRaw(), requestBinary(), and startAsync(). Ensures a
+   * session, retries 429s with Retry-After / exponential backoff sharing a single
+   * budget across initial attempt and 401 re-auth, and on 401 passes the
    * failing cookie to authenticate(cookie) so concurrent requests do not churn.
    */
   private async sendWithReauth(
     send: (cookie: string) => Promise<Response>,
     path: string,
+    signal?: AbortSignal,
   ): Promise<Response> {
+    let throttled = 0;
+    const sendWithThrottleRetry = async (cookie: string): Promise<Response> => {
+      while (true) {
+        const res = await send(cookie);
+        if (res.status !== 429 || throttled >= MAX_THROTTLE_RETRIES) {
+          return res;
+        }
+        const retryAfter = retryAfterMs(res.headers.get("Retry-After"));
+        releaseBody(res);
+        const delayMs =
+          retryAfter ||
+          THROTTLE_BASE_MS * 2 ** throttled + Math.random() * THROTTLE_BASE_MS;
+        throttled++;
+        this.logger.warn(
+          { attempt: throttled, delayMs, endpoint: path },
+          "TM1 throttled request (429), retrying",
+        );
+        await abortableSleep(delayMs, signal);
+      }
+    };
+
     const cookie = await this.sessionManager.ensureSession();
-    const response = await send(cookie);
+    const response = await sendWithThrottleRetry(cookie);
     if (response.status !== 401) return response;
     this.logger.warn({ endpoint: path }, "Received 401, re-authenticating");
     releaseBody(response);
     const newCookie = await this.sessionManager.authenticate(cookie);
-    return send(newCookie);
+    return sendWithThrottleRetry(newCookie);
   }
 
   /**
@@ -598,9 +627,10 @@ export class TM1HttpClient {
     send: (cookie: string) => Promise<Response>,
     path: string,
     effectiveTimeout: number,
+    signal?: AbortSignal,
   ): Promise<Response> {
     try {
-      return await this.sendWithReauth(send, path);
+      return await this.sendWithReauth(send, path, signal);
     } catch (err) {
       if (isTimeoutError(err)) {
         throw lockTimeoutError(path, effectiveTimeout);
@@ -817,17 +847,19 @@ export class TM1HttpClient {
     }
 
     const cancelled = await this.cancelAsync(url, path);
-    const listTool =
-      this.config.version === 12 ? "tm1_list_jobs" : "tm1_list_threads";
+    const cancelAction =
+      this.config.version === 12
+        ? "tm1_rest_write (POST Jobs('id')/tm1.Cancel)"
+        : "tm1_rest_write (POST Threads(id)/tm1.CancelOperation)";
     throw new TM1Error({
       code: TM1ErrorCode.LOCK_TIMEOUT,
       message: `Request to ${path} timed out after ${budgetMs}ms`,
       endpoint: path,
       cancelled,
       hint: !cancelled
-        ? `The cancel was not confirmed, so the query may still be running on the server — check ${listTool} and cancel it there before retrying.`
+        ? `The cancel was not confirmed, so the query may still be running on the server — check tm1_get_activity and cancel it with ${cancelAction} before retrying.`
         : this.config.version === 12
-          ? `TM1 accepted the cancel, but v12 can run a scan to its end before it stops — check ${listTool} before retrying, and narrow the query (filters, fewer members).`
+          ? "TM1 accepted the cancel, but v12 can run a scan to its end before it stops — check tm1_get_activity before retrying, and narrow the query (filters, fewer members)."
           : "The query was cancelled on the server. Narrow it (filters, fewer members) before retrying.",
     });
   }
@@ -841,6 +873,7 @@ export class TM1HttpClient {
     return this.sendWithReauth(
       (c) => this.executeRequest(url, "GET", c, undefined, timeoutMs, signal),
       url,
+      signal,
     );
   }
 
@@ -874,6 +907,7 @@ export class TM1HttpClient {
           },
         ),
       path,
+      opts?.signal,
     );
     if (response.status === 401) {
       releaseBody(response);
@@ -1159,6 +1193,15 @@ export function classifyHttpError(
           endpoint,
           details,
         });
+      case 429:
+        return new TM1Error({
+          code: TM1ErrorCode.TM1_ERROR,
+          message: details ?? "TM1 throttled the request (HTTP 429)",
+          httpStatus: status,
+          endpoint,
+          details,
+          hint: `TM1 throttled the request after ${MAX_THROTTLE_RETRIES} retries and did not apply the refused request. Wait briefly and retry, or reduce concurrent request volume.`,
+        });
       default:
         return new TM1Error({
           code: TM1ErrorCode.TM1_ERROR,
@@ -1275,7 +1318,7 @@ function errorCodeOf(value: unknown): string | undefined {
  * raw body. Returning only strings matters: a chained optional could hand a
  * whole object to a `string` field when `message` was an object without `value`.
  */
-function odataErrorText(parsed: unknown): string | undefined {
+export function odataErrorText(parsed: unknown): string | undefined {
   if (typeof parsed !== "object" || parsed === null) return undefined;
   const err = (parsed as { error?: unknown }).error;
   if (typeof err !== "object" || err === null) return undefined;
@@ -1327,6 +1370,15 @@ async function asyncResult(
   return new Response(status === 204 || !text ? null : text, { status });
 }
 
+function retryAfterMs(header: string | null): number {
+  if (!header) return 0;
+  const trimmed = header.trim();
+  if (!trimmed) return 0;
+  const secs = Number(trimmed);
+  if (!Number.isFinite(secs) || secs < 0) return 0;
+  return Math.min(secs * 1000, 10_000);
+}
+
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   const reason = (): Error =>
     signal?.reason instanceof Error
@@ -1344,8 +1396,4 @@ function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

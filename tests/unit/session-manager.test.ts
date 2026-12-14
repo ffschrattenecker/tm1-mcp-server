@@ -530,6 +530,57 @@ describe("SessionManager", () => {
       expect(sm.isSessionActive()).toBe(false);
     });
 
+    it("does not clear a rotated session cookie when a stale keep-alive times out", async () => {
+      // Initial auth -> sess1.
+      fetchSpy.mockResolvedValueOnce(
+        mockFetchResponse({
+          ok: true,
+          setCookie: "TM1SessionId=sess1; Path=/",
+        }),
+      );
+
+      let abortKeepAlive!: () => void;
+      // Keep-alive with sess1 hangs until we trigger its timeout abort.
+      fetchSpy.mockImplementationOnce(
+        (_url: string, opts: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            opts.signal.addEventListener("abort", () => {
+              reject(new DOMException("The operation aborted.", "AbortError"));
+            });
+            abortKeepAlive = () => {
+              /* resolved by withTimeout timer */
+            };
+            void abortKeepAlive;
+          }),
+      );
+      // Concurrent re-auth: logout old session + login -> sess2.
+      fetchSpy.mockResolvedValueOnce(
+        mockFetchResponse({ ok: true, status: 204 }),
+      );
+      fetchSpy.mockResolvedValueOnce(
+        mockFetchResponse({
+          ok: true,
+          setCookie: "TM1SessionId=sess2; Path=/",
+        }),
+      );
+
+      const sm = new SessionManager(
+        makeTestConfig({ requestTimeoutMs: 50 }),
+        mockLogger,
+      );
+      await sm.authenticate();
+
+      const kaPromise = sm.keepAlive();
+      // Rotate the session while keep-alive is in flight.
+      const rotated = await sm.authenticate("sess1");
+      expect(rotated).toBe("sess2");
+
+      // Wait for keep-alive's 50ms timeout to fire; sess2 must remain active.
+      await kaPromise;
+      expect(sm.isSessionActive()).toBe(true);
+      await expect(sm.ensureSession()).resolves.toBe("sess2");
+    });
+
     it("should GET /api/v1/ActiveSession with session cookie", async () => {
       // First authenticate
       fetchSpy.mockResolvedValueOnce(

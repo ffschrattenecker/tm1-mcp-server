@@ -287,10 +287,12 @@ export class SessionManager {
         // (via ensureSession) instead of serving the possibly-dead session and
         // eating a 401 round-trip under load. A keep-alive timeout is a strong
         // signal the session is no longer healthy.
-        this.logger.error(
-          "Keep-alive request timed out; clearing session to force re-auth",
-        );
-        this.sessionCookie = null;
+        if (this.sessionCookie === usedCookie) {
+          this.logger.error(
+            "Keep-alive request timed out; clearing session to force re-auth",
+          );
+          this.sessionCookie = null;
+        }
         return;
       }
       throw err;

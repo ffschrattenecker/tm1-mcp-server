@@ -259,7 +259,7 @@ describe("TM1HttpClient, cancellable request", () => {
     );
     await expect(run(client)).rejects.toMatchObject({
       cancelled: true,
-      hint: expect.stringMatching(/accepted the cancel.*tm1_list_jobs/),
+      hint: expect.stringMatching(/accepted the cancel.*tm1_get_activity/),
     });
   });
 
@@ -276,13 +276,15 @@ describe("TM1HttpClient, cancellable request", () => {
     );
     await expect(run(client)).rejects.toMatchObject({
       cancelled: false,
-      hint: expect.stringMatching(/may still be running.*tm1_list_threads/),
+      hint: expect.stringMatching(
+        /may still be running.*tm1_get_activity.*CancelOperation/,
+      ),
     });
   });
 
   it.each([
-    [204, true, /accepted the cancel.*tm1_list_jobs/],
-    [500, false, /may still be running.*tm1_list_jobs/],
+    [204, true, /accepted the cancel.*tm1_get_activity/],
+    [500, false, /may still be running.*tm1_get_activity.*tm1\.Cancel/],
   ])(
     "reports the cancel outcome when the poll itself hangs (DELETE %i)",
     async (deleteStatus, cancelled, hint) => {

@@ -61,6 +61,9 @@ export function parseIsoDurationSeconds(
   return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : undefined;
 }
 
+export type CountableCollection =
+  "Cubes" | "Dimensions" | "Processes" | "Chores" | "Users";
+
 export class ServerService {
   constructor(private readonly http: TM1HttpClient) {}
 
@@ -145,6 +148,28 @@ export class ServerService {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Count objects in a top-level collection without downloading all entries.
+   * Uses `$top=0&$count=true` and falls back to `$select=Name` if `@odata.count`
+   * is omitted by a server or proxy.
+   */
+  async countCollection(collection: CountableCollection): Promise<number> {
+    const response = await this.http.request<{
+      "@odata.count"?: unknown;
+    }>("GET", `/api/v1/${collection}?$select=Name&$top=0&$count=true`);
+    if (
+      typeof response["@odata.count"] === "number" &&
+      Number.isFinite(response["@odata.count"])
+    ) {
+      return response["@odata.count"];
+    }
+    const fallback = await this.http.request<{ value?: unknown[] }>(
+      "GET",
+      `/api/v1/${collection}?$select=Name`,
+    );
+    return Array.isArray(fallback.value) ? fallback.value.length : 0;
   }
 
   /**

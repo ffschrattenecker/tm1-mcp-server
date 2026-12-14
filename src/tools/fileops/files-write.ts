@@ -22,7 +22,7 @@ export const registerFilesWrite = defineTool({
     "op='upload' creates or replaces fileName; in container='applications' an existing document is only replaced with overwrite=true (CONFLICT otherwise).",
     "Pass content, or sourcePath to send a file from the MCP host byte-for-byte — the way to upload a spreadsheet without its bytes passing through the conversation.",
     `Hard max ${HARD_MAX_BYTES} bytes (32 MB). The upload is read back and compared by SHA-256: verified=false means the read-back differed or failed, so the upload is unconfirmed.`,
-    "op='delete': remove fileName, or a folder only when it is empty (one holding entries is refused). Irreversible; NOT_FOUND if missing in both containers.",
+    "op='delete': remove fileName, or a folder only when it is empty (one holding entries is refused). Irreversible; NOT_FOUND if missing.",
     "op='create_folder': create the folder fileName, one level per call; an existing folder answers created=false. 'files' nests on v12 only (v11: UNSUPPORTED_OPERATION); 'applications' on both.",
     "The parent folder must already exist; container='applications' takes no document directly under its root.",
   ],

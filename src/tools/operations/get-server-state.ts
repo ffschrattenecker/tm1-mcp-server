@@ -23,14 +23,14 @@ function reasonText(reason: unknown): string {
   return String(reason);
 }
 
-function settleCount<T>(res: PromiseSettledResult<T[]>): {
+function settleCount(res: PromiseSettledResult<number>): {
   count: number | null;
   error?: string;
 } {
-  if (res.status === "fulfilled") return { count: res.value.length };
+  if (res.status === "fulfilled") return { count: res.value };
   return {
     count: null,
-    error: (res.reason as Error)?.message ?? String(res.reason),
+    error: reasonText(res.reason),
   };
 }
 
@@ -48,11 +48,11 @@ export const registerGetServerState = defineTool({
     const [infoRes, cubesRes, dimsRes, procsRes, choresRes, clientsRes] =
       await Promise.allSettled([
         tm1Client.server.getInfo(),
-        tm1Client.cubes.list(),
-        tm1Client.dimensions.list(),
-        tm1Client.processes.list({ namesOnly: true }),
-        tm1Client.chores.list(),
-        tm1Client.security.listClients(),
+        tm1Client.server.countCollection("Cubes"),
+        tm1Client.server.countCollection("Dimensions"),
+        tm1Client.server.countCollection("Processes"),
+        tm1Client.server.countCollection("Chores"),
+        tm1Client.server.countCollection("Users"),
       ]);
 
     const info = infoRes.status === "fulfilled" ? infoRes.value : null;
