@@ -5,9 +5,13 @@
 // `npm run verify` and the live suite run against the TypeScript SOURCE; neither
 // loads `dist/` or the packed tarball (bin wiring, shebang, `files` allow-list,
 // the compiled entrypoint's startup path). This script packs the real tarball,
-// installs it into a throwaway project under os.tmpdir(), asserts the bin entry
-// resolves to dist/index.js, asserts the shebang, asserts no secrets/sources
-// leaked into the tarball, then starts the binary with NO TM1 configuration and
+// serves it from a throwaway local registry and installs it from there into a
+// project under os.tmpdir(). The registry matters: npm only honors the
+// published npm-shrinkwrap.json on a registry install, never on `npm install
+// ./x.tgz`, so a file install tests a dependency tree no user gets. It asserts
+// the shrinkwrap pins held and carry no dev packages, the bin entry resolves to
+// dist/index.js, the shebang, no secrets/sources leaked into the tarball, then
+// starts the binary with NO TM1 configuration and
 // asserts it still answers tm1_list_connections with an empty list and a hint
 // (no hang, no crash), so a first connection can be added without a restart.
 //
@@ -19,6 +23,8 @@
 // Exit codes: 0 passed · 1 installed artefact broken · 2 unexpected error ·
 // 4 pack or install failed (nothing to test).
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import {
   existsSync,
   lstatSync,
@@ -254,8 +260,9 @@ async function packAndInstall(work) {
   say("");
 
   say(`## install`);
-  // Fresh project, no lockfile, no dev deps — as close to what a user gets as
-  // a sandboxed install can be.
+  // Fresh project, installed by name from a local registry that serves only
+  // our scope; every other package comes from the real registry, exactly as
+  // the shrinkwrap pins it.
   const proj = join(work, "consumer");
   mkdirSync(proj, { recursive: true });
   writeFileSync(
@@ -266,18 +273,25 @@ async function packAndInstall(work) {
       2,
     )}\n`,
   );
-  const install = await run(
-    "npm",
-    [
-      "install",
-      tarball,
-      "--no-audit",
-      "--no-fund",
-      "--no-package-lock",
-      "--loglevel=error",
-    ],
-    { cwd: proj, timeoutMs: INSTALL_TIMEOUT_SEC * 1000 },
-  );
+  const registry = await serveTarball(tarball);
+  let install;
+  try {
+    install = await run(
+      "npm",
+      [
+        "install",
+        `${PKG.name}@${PKG.version}`,
+        `--${PKG.name.split("/")[0]}:registry=${registry.url}`,
+        "--no-audit",
+        "--no-fund",
+        "--no-package-lock",
+        "--loglevel=error",
+      ],
+      { cwd: proj, timeoutMs: INSTALL_TIMEOUT_SEC * 1000 },
+    );
+  } finally {
+    registry.close();
+  }
   if (install.timedOut) {
     throw new PackError(`npm install timed out after ${INSTALL_TIMEOUT_SEC}s`);
   }
@@ -287,6 +301,58 @@ async function packAndInstall(work) {
   }
   say(`   installed into ${proj}`);
   return { proj, tarball };
+}
+
+/**
+ * A registry that knows one package: our tarball, under the version in
+ * package.json. `_hasShrinkwrap` is what the real registry sets for a tarball
+ * holding npm-shrinkwrap.json, and what makes npm read it.
+ */
+async function serveTarball(tarball) {
+  const bytes = readFileSync(tarball);
+  const server = createServer();
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const packument = {
+    name: PKG.name,
+    "dist-tags": { latest: PKG.version },
+    versions: {
+      [PKG.version]: {
+        ...PKG,
+        _hasShrinkwrap: true,
+        dist: {
+          tarball: `${url}-/package.tgz`,
+          integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
+          shasum: createHash("sha1").update(bytes).digest("hex"),
+        },
+      },
+    },
+  };
+  server.on("request", (req, res) => {
+    const path = decodeURIComponent(new URL(req.url, url).pathname.slice(1));
+    if (path === PKG.name) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(packument));
+    } else if (path === "-/package.tgz") {
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      res.end(bytes);
+    } else {
+      res.writeHead(404).end();
+    }
+  });
+  return { url, close: () => server.close() };
+}
+
+/** Directory of `name` as Node would resolve it from inside `pkgDir`. */
+function installedDir(name, pkgDir, proj) {
+  for (const base of [
+    join(pkgDir, "node_modules"),
+    join(proj, "node_modules"),
+  ]) {
+    const dir = join(base, ...name.split("/"));
+    if (existsSync(join(dir, "package.json"))) return dir;
+  }
+  return null;
 }
 
 /**
@@ -358,7 +424,43 @@ async function checkInstalledArtefact(proj) {
   }
   say(`   version ${installedPkg.version}`);
 
-  // 4. Start with NO configuration at all. The contract since 9.3.0 is an
+  // 4. The dependency tree is the shrinkwrapped one, production only. Every
+  //    shrinkwrap entry gets installed on every platform, so a dev entry
+  //    there ships eslint, vitest and native binaries for every OS to users.
+  const pkgDir = dirname(installedPkgPath);
+  const lock = JSON.parse(
+    readFileSync(join(pkgDir, "npm-shrinkwrap.json"), "utf8"),
+  );
+  const devEntries = Object.keys(lock.packages).filter(
+    (k) => lock.packages[k].dev,
+  );
+  if (devEntries.length > 0) {
+    throw new ArtefactError(
+      `published npm-shrinkwrap.json holds ${devEntries.length} dev entries (e.g. ${devEntries[0]})`,
+    );
+  }
+  for (const name of Object.keys(PKG.devDependencies ?? {})) {
+    if (installedDir(name, pkgDir, proj)) {
+      throw new ArtefactError(`dev dependency ${name} was installed`);
+    }
+  }
+  for (const name of Object.keys(PKG.dependencies ?? {})) {
+    const pinned = lock.packages[`node_modules/${name}`]?.version;
+    const dir = installedDir(name, pkgDir, proj);
+    const got = dir
+      ? JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version
+      : "missing";
+    if (got !== pinned) {
+      throw new ArtefactError(
+        `${name} installed as ${got}, shrinkwrap pins ${pinned} — npm did not honor the shrinkwrap`,
+      );
+    }
+  }
+  say(
+    `   ${Object.keys(PKG.dependencies ?? {}).length} dependencies at their shrinkwrap pins, no dev packages`,
+  );
+
+  // 5. Start with NO configuration at all. The contract since 9.3.0 is an
   //    empty registry: the server starts and tm1_list_connections answers
   //    with [] plus a hint — not a hang (which leaves an MCP client spinning
   //    forever) and not a crash.

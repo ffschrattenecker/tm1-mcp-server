@@ -29,3 +29,6 @@ CLAUDE.md
 
 # TM1_LOCAL_FILE_ROOT sandbox: .pro/.ti round-trip scratch, may hold credentials.
 .local-files/
+
+# full dev lockfile parked by scripts/pack-shrinkwrap.mjs during npm pack
+.npm-shrinkwrap.full.json

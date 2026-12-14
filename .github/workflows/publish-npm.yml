@@ -1,11 +1,12 @@
 name: Publish to npm
 
-# Publishes @ffschrattenecker/tm1-mcp-server when a vX.Y.Z tag is pushed
-# (`npm version <level>` + `git push --follow-tags`, see RELEASING.md).
+# Publishes @ffschrattenecker/tm1-mcp-server when a vX.Y.Z tag is pushed.
 # workflow_dispatch re-runs a publish whose tag-push trigger never fired: pick
 # the tag (not a branch) as the ref. With dry-run checked it can run on any ref
 # (e.g. main): both jobs run end to end, but npm publish only simulates — use it
-# to prove a workflow change before tagging.
+# to prove a workflow change before tagging. With mcp-only checked (on the tag)
+# it skips build and npm publish and only re-runs the MCP Registry step for a
+# version already on npm, e.g. after that step timed out.
 #
 # Two jobs on purpose. `build` runs everything that executes third-party code
 # (npm ci install scripts, the test suite) WITHOUT id-token, so none of it can
@@ -23,6 +24,10 @@ on:
         description: "Simulate the publish (npm publish --dry-run); allows non-tag refs"
         type: boolean
         default: false
+      mcp-only:
+        description: "Only publish server.json to the MCP Registry for the version already on npm (run on the tag)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'ffschrattenecker/tm1-mcp-server'
+    if: github.repository == 'ffschrattenecker/tm1-mcp-server' && !inputs.mcp-only
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -128,9 +133,12 @@ jobs:
 
   publish-mcp:
     needs: [build, publish]
-    if: github.repository == 'ffschrattenecker/tm1-mcp-server'
+    # always() so a skipped build/publish (mcp-only) doesn't skip this job too.
+    if: >-
+      always() && github.repository == 'ffschrattenecker/tm1-mcp-server' &&
+      (inputs.mcp-only || needs.publish.result == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write # MCP Registry GitHub OIDC authentication
@@ -140,6 +148,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # mcp-only skips the build job's tag check; server.json must come from
+      # the tag that was published to npm, not from whatever main holds now.
+      - name: Tag matches package.json
+        if: ${{ inputs.mcp-only && !inputs.dry-run }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "run mcp-only on a vX.Y.Z tag, not $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          v="$(jq -r .version package.json)"
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package.json version $v" >&2
+            exit 1
+          fi
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -171,12 +194,13 @@ jobs:
           set -euo pipefail
           version="$(jq -r .version package.json)"
           url="https://registry.npmjs.org/@ffschrattenecker%2Ftm1-mcp-server/${version}"
-          for i in $(seq 1 30); do
+          # Up to 15 min: npm took over 5 min to serve 11.6.0's metadata.
+          for i in $(seq 1 90); do
             if curl --fail --silent "$url" | jq -e '.mcpName != null' >/dev/null 2>&1; then
               echo "npm metadata for ${version} is live"
               exit 0
             fi
-            echo "waiting for npm registry metadata (${i}/30)..."
+            echo "waiting for npm registry metadata (${i}/90)..."
             sleep 10
           done
           echo "timed out waiting for npm metadata at ${url}" >&2
