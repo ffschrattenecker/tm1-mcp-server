@@ -640,6 +640,16 @@ describe("TM1Client – ProcessService", () => {
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
+    it("check() rejects them too, so a dryRun cannot pass what the write refuses", async () => {
+      await expect(
+        client.processes.check({
+          name: "Proc",
+          variables: [{ name: "SVALUE", type: "String", position: 1 }],
+        }),
+      ).rejects.toThrow(/SVALUE are reserved/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
     it("lets other casings through, as TM1 does", async () => {
       fetchSpy.mockResolvedValueOnce(mock204Response());
       await client.processes.update("Proc", {

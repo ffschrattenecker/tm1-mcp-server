@@ -185,10 +185,25 @@ describe("maskSecretValues — value-oriented masking of free text", () => {
     ["login rejected (UID=admin;PWD={a;b})", "a;b"],
     ["auth error: token=abc123 rejected", "abc123"],
     ["Password: 'geheim' was refused", "geheim"],
+    ['{"DataSourcePassword":"s3cr3t"}', "s3cr3t"],
+    ["clientSecret=xyz789", "xyz789"],
+    ["client_secret: 'xyz789'", "xyz789"],
+    ["access_token=eyJabc", "eyJabc"],
+    ["camPassport=AAA111", "AAA111"],
   ])("removes the credential from %o", (input, secret) => {
     const out = maskSecretValues(input);
     expect(out).not.toContain(secret);
     expect(out).toContain(MASK);
+  });
+
+  it.each([
+    "TokenCount = 5",
+    "MaxPasswordAge=90",
+    "PasswordMinLength: 8",
+    "sTokenizer = 'x'",
+    "PasswordPolicy=strict",
+  ])("leaves non-credential key %o unmasked", (input) => {
+    expect(maskSecretValues(input)).toBe(input);
   });
 
   it("leaves ordinary error text untouched", () => {

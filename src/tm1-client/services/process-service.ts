@@ -33,6 +33,24 @@ const RESERVED_VARIABLE_NAMES = new Set([
   "VALUE_IS_STRING",
 ]);
 
+// TM1 rejects these exact names (case matters) with "Invalid variable name
+// supplied" and does not say which one (11.8, 12.5 and SaaS 12.6, measured
+// 2026-10-15). Architect-era .pro files such as Bedrock's cube.data.import
+// declare them; name them here instead.
+export function assertNoReservedVariables(
+  variables: ReadonlyArray<{ name: string }>,
+): void {
+  const reserved = variables
+    .map((v) => v.name)
+    .filter((n) => RESERVED_VARIABLE_NAMES.has(n));
+  if (reserved.length > 0) {
+    throw new TM1Error({
+      code: TM1ErrorCode.VALIDATION_ERROR,
+      message: `Variable name(s) ${reserved.join(", ")} are reserved by TM1 and cannot be set over REST. Remove them from the variables list.`,
+    });
+  }
+}
+
 interface RawProcessVariable {
   Name: string;
   Type: string;
@@ -903,21 +921,8 @@ export class ProcessService {
    * body is empty.
    */
   async update(processName: string, patch: ProcessUpdate): Promise<void> {
-    if (patch.variables !== undefined) {
-      // TM1 rejects these exact names (case matters) with "Invalid variable
-      // name supplied" and does not say which one (11.8, 12.5 and SaaS 12.6,
-      // measured 2026-10-15). Architect-era .pro files such as Bedrock's
-      // cube.data.import declare them; name them here instead.
-      const reserved = patch.variables
-        .map((v) => v.name)
-        .filter((n) => RESERVED_VARIABLE_NAMES.has(n));
-      if (reserved.length > 0) {
-        throw new TM1Error({
-          code: TM1ErrorCode.VALIDATION_ERROR,
-          message: `Variable name(s) ${reserved.join(", ")} are reserved by TM1 and cannot be set over REST. Remove them from the variables list.`,
-        });
-      }
-    }
+    if (patch.variables !== undefined)
+      assertNoReservedVariables(patch.variables);
 
     const body: Record<string, unknown> = {};
     if (patch.codeBlob !== undefined) body.Code = patch.codeBlob;
@@ -1209,6 +1214,7 @@ export class ProcessService {
    * POST /api/v1/CompileProcess body { Process: <full process body> }
    */
   async check(input: ProcessCheckInput): Promise<CompileResult> {
+    if (input.variables) assertNoReservedVariables(input.variables);
     const path = "/api/v1/CompileProcess";
 
     const processBody: Record<string, unknown> = {

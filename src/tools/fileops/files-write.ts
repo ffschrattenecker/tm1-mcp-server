@@ -116,8 +116,14 @@ export const registerFilesWrite = defineTool({
     if (sourcePath !== undefined) {
       const resolved = resolveLocalPath(sourcePath, "sourcePath");
       // Asked before the read, so an oversized file is never loaded whole.
-      const { size } = await fs.stat(resolved);
-      if (size > HARD_MAX_BYTES) return tooLarge(size);
+      const info = await fs.stat(resolved);
+      if (!info.isFile()) {
+        throw validationError(
+          `"${sourcePath}" is not a regular file. Nothing was written.`,
+          "Pass sourcePath for a regular file on the MCP host.",
+        );
+      }
+      if (info.size > HARD_MAX_BYTES) return tooLarge(info.size);
       bytes = await fs.readFile(resolved);
     } else {
       bytes = Buffer.from(

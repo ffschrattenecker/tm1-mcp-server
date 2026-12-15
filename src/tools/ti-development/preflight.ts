@@ -4,7 +4,10 @@
 //
 // Opt-in syntax preflight delegates directly to TM1's native tm1.CompileProcess.
 import type { TM1Client } from "../../tm1-client.js";
-import type { ProcessUpdate } from "../../tm1-client/services/process-service.js";
+import {
+  assertNoReservedVariables,
+  type ProcessUpdate,
+} from "../../tm1-client/services/process-service.js";
 import type { TiTab } from "../../schemas/processes.js";
 import type {
   DataSource,
@@ -144,7 +147,8 @@ function updateHint(n: string, exists: boolean, dsType?: string): string {
 
 /**
  * Create (when new), then apply the full update in a single atomic PATCH.
- * The caller runs the mode, confirm and backup gates first.
+ * The caller runs the mode gate first. Reserved variable names are rejected
+ * before create, so they cannot leave an empty shell behind.
  */
 export async function writeInstall(
   processes: TM1Client["processes"],
@@ -155,6 +159,7 @@ export async function writeInstall(
     withHints?: boolean;
   },
 ): Promise<{ created: boolean; updated: boolean }> {
+  if (patch.variables !== undefined) assertNoReservedVariables(patch.variables);
   const hasPatch = Object.values(patch).some((v) => v !== undefined);
   let created = false;
   if (!opts.exists) {

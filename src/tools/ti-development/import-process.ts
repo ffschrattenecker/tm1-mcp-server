@@ -78,7 +78,7 @@ export const registerImportProcess = defineTool({
       .boolean()
       .optional()
       .default(false)
-      .describe("Bundle mode: parse + preflight only, no writes."),
+      .describe("Parse + preflight + mode check only, no writes."),
     jsonContent: z
       .string()
       .optional()
@@ -194,6 +194,30 @@ export const registerImportProcess = defineTool({
       const modeError = deployModeError(mode, exists, processName);
       if (modeError) throw modeError;
 
+      const summary = {
+        processName,
+        ...(parsed.hasSecurityAccess !== undefined
+          ? { hasSecurityAccess: parsed.hasSecurityAccess }
+          : {}),
+        parsed: {
+          prologLines: parsed.prolog.split("\n").length,
+          metadataLines: parsed.metadata.split("\n").length,
+          dataLines: parsed.data.split("\n").length,
+          epilogLines: parsed.epilog.split("\n").length,
+          parameterCount: parsed.parameters.length,
+          variableCount: parsed.variables.length,
+          dataSourceType: dataSource.type,
+        },
+      };
+      if (dryRun) {
+        return jsonResult({
+          format,
+          dryRun: true,
+          action: exists ? "wouldUpdate" : "wouldCreate",
+          ...summary,
+        });
+      }
+
       await writeInstall(
         tm1Client.processes,
         processName,
@@ -218,19 +242,7 @@ export const registerImportProcess = defineTool({
       return jsonResult({
         format,
         action: exists ? "updated" : "created",
-        processName,
-        ...(parsed.hasSecurityAccess !== undefined
-          ? { hasSecurityAccess: parsed.hasSecurityAccess }
-          : {}),
-        parsed: {
-          prologLines: parsed.prolog.split("\n").length,
-          metadataLines: parsed.metadata.split("\n").length,
-          dataLines: parsed.data.split("\n").length,
-          epilogLines: parsed.epilog.split("\n").length,
-          parameterCount: parsed.parameters.length,
-          variableCount: parsed.variables.length,
-          dataSourceType: dataSource.type,
-        },
+        ...summary,
       });
     }
 
@@ -483,6 +495,27 @@ export const registerImportProcess = defineTool({
     const modeError = deployModeError(mode, exists, processName);
     if (modeError) throw modeError;
 
+    const summary = {
+      processName,
+      parsed: {
+        prologLines: parsed.prolog.split("\n").length,
+        metadataLines: parsed.metadata.split("\n").length,
+        dataLines: parsed.data.split("\n").length,
+        epilogLines: parsed.epilog.split("\n").length,
+        parameterCount: parsed.parameters.length,
+        variableCount: parsed.variables.length,
+        dataSourceType: parsed.dataSource.type,
+      },
+    };
+    if (dryRun) {
+      return jsonResult({
+        format,
+        dryRun: true,
+        action: exists ? "wouldUpdate" : "wouldCreate",
+        ...summary,
+      });
+    }
+
     await writeInstall(
       tm1Client.processes,
       processName,
@@ -510,16 +543,7 @@ export const registerImportProcess = defineTool({
     return jsonResult({
       format,
       action: exists ? "updated" : "created",
-      processName,
-      parsed: {
-        prologLines: parsed.prolog.split("\n").length,
-        metadataLines: parsed.metadata.split("\n").length,
-        dataLines: parsed.data.split("\n").length,
-        epilogLines: parsed.epilog.split("\n").length,
-        parameterCount: parsed.parameters.length,
-        variableCount: parsed.variables.length,
-        dataSourceType: parsed.dataSource.type,
-      },
+      ...summary,
     });
   },
 });

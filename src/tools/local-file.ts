@@ -139,14 +139,20 @@ export function resolveLocalPath(
 const DEFAULT_MAX_LOCAL_FILE_BYTES = 16 * 1024 * 1024;
 
 /**
- * Read a local UTF-8 text file after verifying its size does not exceed
- * `maxBytes` (prevents OOM DoS on large files or device nodes).
+ * Read a local UTF-8 text file after verifying it is a regular file of at most
+ * `maxBytes` (prevents OOM DoS on large files, FIFOs or device nodes).
  */
 export async function readLocalTextFile(
   filePath: string,
   maxBytes = DEFAULT_MAX_LOCAL_FILE_BYTES,
 ): Promise<string> {
   const info = await stat(filePath);
+  if (!info.isFile()) {
+    throw new TM1Error({
+      code: TM1ErrorCode.VALIDATION_ERROR,
+      message: `"${filePath}" is not a regular file.`,
+    });
+  }
   if (info.size > maxBytes) {
     throw new TM1Error({
       code: TM1ErrorCode.VALIDATION_ERROR,

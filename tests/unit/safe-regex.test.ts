@@ -34,12 +34,28 @@ describe("compileUserRegex", () => {
     expect(() => compileUserRegex(pattern)).toThrow(/ReDoS/);
   });
 
-  it.each(["^(Load|Init)_.*$", "(a|b)?c", "(a|b){1,3}", "[ab]+", "a\\/b"])(
-    "still accepts %s",
-    (pattern) => {
-      expect(compileUserRegex(pattern, "i")).toBeInstanceOf(RegExp);
-    },
-  );
+  it.each([
+    "(?:\\w\\w?)+;",
+    "(?:\\w\\w?){1,40};",
+    "(?<a>x)\\k<a>+",
+    "(?<a>x)(?:\\k<a>)+",
+  ])("rejects nested variable quantifier or named backref %s", (pattern) => {
+    expect(() => compileUserRegex(pattern)).toThrow(/ReDoS/);
+  });
+
+  it.each([
+    "^(Load|Init)_.*$",
+    "(a|b)?c",
+    "(a|b){1,3}",
+    "[ab]+",
+    "a\\/b",
+    "(\\w+)?x",
+    "colou?r",
+    "-?\\d+(\\.\\d+)?",
+    "\\bCell(Put|Get)[NS]\\s*\\(",
+  ])("still accepts %s", (pattern) => {
+    expect(compileUserRegex(pattern, "i")).toBeInstanceOf(RegExp);
+  });
 
   it("rejects unparseable patterns as VALIDATION_ERROR", () => {
     try {

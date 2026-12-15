@@ -16,6 +16,7 @@ import { captureTool } from "../helpers/client-harness.js";
 import { ProcessVariablesInputSchema } from "../../src/schemas/processes.js";
 import { serializeToPro } from "../../src/lib/pro-format.js";
 import { parseProcessFromGit } from "../../src/lib/git-process.js";
+import { writeInstall } from "../../src/tools/ti-development/preflight.js";
 
 // These are overwrites: the fork asks for confirm and backs the installed
 // version up first. Neither is what this file tests.
@@ -57,6 +58,7 @@ function harness(
     list: async () => (opts.exists ? [{ name: "Load.Sales" }] : []),
     create: rec("create"),
     update: rec("update"),
+    copy: rec("copy"),
     check: async (input: unknown) => {
       calls.push(["check", input]);
       return { success: true, errors: [] };
@@ -269,6 +271,76 @@ describe("tm1_import_process carries the footer and the column layout", () => {
   });
 });
 
+describe("tm1_upsert_process copyFrom clones as-is", () => {
+  it.each([
+    ["dryRun", { dryRun: true }],
+    ["prolog", { prolog: "x = 1;" }],
+  ])("rejects copyFrom with %s before any TM1 call", async (field, extra) => {
+    const h = harness(registerUpsertProcess, { exists: false });
+    await expect(
+      h.run({ processName: "Copy", copyFrom: "Src", ...extra }),
+    ).rejects.toThrow(
+      new RegExp(`cannot be combined with ${field}; copy first`),
+    );
+    expect(h.calls).toEqual([]);
+  });
+});
+
+describe("tm1_import_process dryRun writes nothing", () => {
+  it("single .pro", async () => {
+    const h = harness(registerImportProcess, { exists: false });
+    const out = await h.run({
+      format: "pro",
+      content: serializeToPro({ name: "Load.Sales" }),
+      dryRun: true,
+    });
+    expect(out).toMatchObject({
+      dryRun: true,
+      action: "wouldCreate",
+      processName: "Load.Sales",
+    });
+    expect(h.of("create")).toEqual([]);
+    expect(h.of("update")).toEqual([]);
+  });
+
+  it("format=git", async () => {
+    const h = harness(registerImportProcess, { exists: true });
+    const out = await h.run({
+      format: "git",
+      jsonContent: JSON.stringify({
+        name: "Load.Sales",
+        dataSource: { type: "None" },
+        parameters: [],
+        variables: [],
+      }),
+      tiContent: "#region Prolog\r\n#endregion\r\n",
+      dryRun: true,
+    });
+    expect(out).toMatchObject({ dryRun: true, action: "wouldUpdate" });
+    expect(h.of("create")).toEqual([]);
+    expect(h.of("update")).toEqual([]);
+  });
+});
+
+describe("writeInstall reserved variable names", () => {
+  it("throws before create, so no empty shell is left", async () => {
+    const calls: string[] = [];
+    const processes = {
+      create: async () => calls.push("create"),
+      update: async () => calls.push("update"),
+    } as unknown as TM1Client["processes"];
+    await expect(
+      writeInstall(
+        processes,
+        "Load.Sales",
+        { variables: [{ name: "SVALUE", type: "String", position: 1 }] },
+        { exists: false },
+      ),
+    ).rejects.toThrow(/SVALUE are reserved/);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("variable position validation across upsert, check, and git", () => {
   it.each([
     [
@@ -300,15 +372,15 @@ describe("variable position validation across upsert, check, and git", () => {
 
 describe("tm1_install_pro_bundle case/space-insensitive lookup & error processName", () => {
   let tmpDir: string;
-  const savedAllowPaths = process.env.TM1_ALLOWED_PATHS;
+  const savedAllowPaths = process.env.TM1_LOCAL_FILE_ROOT;
   beforeEach(() => {
     tmpDir = mkdtempSync(path.join(os.tmpdir(), "tm1-bundle-test-"));
-    process.env.TM1_ALLOWED_PATHS = tmpDir;
+    process.env.TM1_LOCAL_FILE_ROOT = tmpDir;
   });
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true });
-    if (savedAllowPaths === undefined) delete process.env.TM1_ALLOWED_PATHS;
-    else process.env.TM1_ALLOWED_PATHS = savedAllowPaths;
+    if (savedAllowPaths === undefined) delete process.env.TM1_LOCAL_FILE_ROOT;
+    else process.env.TM1_LOCAL_FILE_ROOT = savedAllowPaths;
   });
 
   it("matches installed names case/space-insensitively in overwrites and loop, and preserves processName on error", async () => {

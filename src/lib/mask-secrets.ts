@@ -63,7 +63,7 @@ export function maskSecretValues(text: string): string {
       (_m, pre, _sec, at) => `${pre}${MASK}${at}`,
     )
     .replace(
-      /(["']?)\b(pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;)}\]]+)/gi,
+      /(["']?)\b(\w*?(?:pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential|passport))\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;)}\]]+)/gi,
       (_m, q, key, sep) => `${q}${key}${q}${sep}${MASK}`,
     );
 }
@@ -141,22 +141,15 @@ export function maskCode(code: string): string {
 // config dumps (e.g. the full TM1 /Configuration object surfaced under
 // `_raw`) before they leave the server, so a password sitting under
 // Access.LDAP.Password or Access.Authentication.* never leaks unmasked.
-export function maskSecretsDeep(
-  value: unknown,
-  seen: WeakSet<object> = new WeakSet(),
-): unknown {
+export function maskSecretsDeep(value: unknown): unknown {
   if (typeof value === "string") {
     return maskSecretValues(value);
   }
   if (value === null || typeof value !== "object") {
     return value;
   }
-  if (seen.has(value)) {
-    return "[Circular]";
-  }
-  seen.add(value);
   if (Array.isArray(value)) {
-    return value.map((v) => maskSecretsDeep(v, seen));
+    return value.map((v) => maskSecretsDeep(v));
   }
   const obj = value as Record<string, unknown>;
   const namedSecret =
@@ -169,7 +162,7 @@ export function maskSecretsDeep(
     if (namedSecret && k === "Value") {
       out[k] = MASK;
     } else {
-      out[k] = isSecretName(k) ? MASK : maskSecretsDeep(v, seen);
+      out[k] = isSecretName(k) ? MASK : maskSecretsDeep(v);
     }
   }
   return out;

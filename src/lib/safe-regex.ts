@@ -169,6 +169,10 @@ function isUnsafePattern(pattern: string): boolean {
         if (i < len) {
           if (pattern[i]! >= "1" && pattern[i]! <= "9") {
             atomHasBackref = true;
+          } else if (pattern[i] === "k" && pattern[i + 1] === "<") {
+            atomHasBackref = true;
+            const close = pattern.indexOf(">", i);
+            if (close !== -1) i = close;
           }
           i++;
         }
@@ -209,6 +213,8 @@ function isUnsafePattern(pattern: string): boolean {
           }
           branch.hasQuantifierGt1 = true;
         }
+        // A variable quantifier inside a repeated group is ambiguous too: (?:\w\w?)+
+        if (q.variable) branch.hasQuantifierGt1 = true;
         if (q.unbounded) {
           branch.hasUnbounded = true;
         }

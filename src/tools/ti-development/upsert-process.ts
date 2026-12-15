@@ -69,7 +69,7 @@ export const registerUpsertProcess = defineTool({
       .string()
       .optional()
       .describe(
-        "Optional source process name to clone into processName (never overwrites an existing target).",
+        "Optional source process name to clone into processName as-is (never overwrites an existing target). Cannot be combined with dryRun or any code, parameter, variable, datasource or security field.",
       ),
     preflight: z
       .boolean()
@@ -114,6 +114,28 @@ export const registerUpsertProcess = defineTool({
     tm1Client,
   ) => {
     const trail: string[] = [];
+    if (copyFrom !== undefined) {
+      const conflicting = Object.entries({
+        dryRun: dryRun || undefined,
+        prolog,
+        metadata,
+        data,
+        epilog,
+        parameters,
+        variables,
+        variablesUIData,
+        dataSource,
+        hasSecurityAccess,
+      })
+        .filter(([, v]) => v !== undefined)
+        .map(([k]) => k);
+      if (conflicting.length > 0) {
+        throw new TM1Error({
+          code: TM1ErrorCode.VALIDATION_ERROR,
+          message: `copyFrom clones as-is and cannot be combined with ${conflicting.join(", ")}; copy first, then call again without copyFrom to edit.`,
+        });
+      }
+    }
     const exists = await tm1Client.processes.exists(processName);
     if (copyFrom !== undefined) {
       if (exists) {

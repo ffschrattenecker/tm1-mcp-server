@@ -9,7 +9,10 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveLocalPath } from "../../src/tools/local-file.js";
+import {
+  readLocalTextFile,
+  resolveLocalPath,
+} from "../../src/tools/local-file.js";
 import { TM1Error } from "../../src/types.js";
 
 // resolveLocalPath confines caller-supplied host paths to TM1_LOCAL_FILE_ROOT.
@@ -220,3 +223,16 @@ describe.skipIf(process.platform === "win32")(
     });
   },
 );
+
+describe("readLocalTextFile", () => {
+  it("rejects a directory as not a regular file", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tm1-read-"));
+    try {
+      await expect(readLocalTextFile(dir)).rejects.toThrow(
+        /not a regular file/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

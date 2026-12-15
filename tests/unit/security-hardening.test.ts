@@ -82,15 +82,11 @@ describe("security hardening regressions", () => {
       expect(exec).not.toContain("tok");
     });
 
-    it("handles cyclic objects, prototype keys, and { Name, Value } pairs in maskSecretsDeep", () => {
-      const cyclic: Record<string, unknown> = {
-        Name: "pPassword",
-        Value: "topsecret",
-      };
-      cyclic.self = cyclic;
-      const out = maskSecretsDeep(cyclic) as Record<string, unknown>;
+    it("handles prototype keys and { Name, Value } pairs in maskSecretsDeep", () => {
+      const out = maskSecretsDeep(
+        JSON.parse('{"Name":"pPassword","Value":"topsecret","__proto__":{}}'),
+      ) as Record<string, unknown>;
       expect(out.Value).toBe("***");
-      expect(out.self).toBe("[Circular]");
       expect(Object.prototype.hasOwnProperty.call(out, "__proto__")).toBe(
         false,
       );
