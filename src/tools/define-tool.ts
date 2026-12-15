@@ -217,7 +217,7 @@ export function gateConnection(
     throw new TM1Error({
       code: TM1ErrorCode.UNSUPPORTED_OPERATION,
       message: `${spec.name} needs TM1 v${spec.version}; connection "${info.name}" is v${info.version}.`,
-      hint: `Pick a v${spec.version} connection, or use the v${spec.version} equivalent.`,
+      hint: `Pick a v${spec.version} connection, or use the v${info.version} equivalent.`,
     });
   }
   return info;
@@ -307,39 +307,8 @@ export function defineTool<I extends ZodRawShape>(
           ),
           ...(spec.peer ? { connectionB: peerConnection } : {}),
         };
-    const gate = (connection: string | undefined) => {
-      const info = registry.resolveInfo(connection);
-      if (!spec.annotations.readOnlyHint && info.mode === "readonly") {
-        throw new TM1Error({
-          code: TM1ErrorCode.PERMISSION_DENIED,
-          message: `${spec.name} changes TM1, but connection "${info.name}" is readonly.`,
-          hint:
-            info.modeReason ??
-            "Set TM1_MODE=readwrite in that connection's .env to allow writes.",
-        });
-      }
-      if (
-        !spec.annotations.readOnlyHint &&
-        info.mode === "sandbox" &&
-        !spec.sandboxScoped
-      ) {
-        throw new TM1Error({
-          code: TM1ErrorCode.PERMISSION_DENIED,
-          message: `${spec.name} changes TM1 outside a sandbox, but connection "${info.name}" is in sandbox mode.`,
-          hint:
-            info.modeReason ??
-            "Set TM1_MODE=readwrite in that connection's .env to allow writes outside sandboxes.",
-        });
-      }
-      if (spec.version !== undefined && info.version !== spec.version) {
-        throw new TM1Error({
-          code: TM1ErrorCode.UNSUPPORTED_OPERATION,
-          message: `${spec.name} needs TM1 v${spec.version}; connection "${info.name}" is v${info.version}.`,
-          hint: `Pick a v${spec.version} connection, or use the v${info.version} equivalent.`,
-        });
-      }
-      return info;
-    };
+    const gate = (connection: string | undefined) =>
+      gateConnection(spec, registry.resolveInfo(connection));
     if (spec.peer) {
       const handler = spec.handler;
       const cb = (async (

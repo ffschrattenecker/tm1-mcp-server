@@ -371,6 +371,26 @@ describe("defineTool with several connections", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("hints at the connection's own version when a version gate refuses", async () => {
+    const { wrapped, tools } = capture();
+    defineTool({
+      name: "tm1_spec_hint_v11",
+      description: "fixture",
+      annotations: READ_ONLY,
+      version: 11,
+      input: {},
+      handler: ok,
+    })(wrapped, registry);
+
+    const result = await tools
+      .get("tm1_spec_hint_v11")!
+      .cb({ connection: "prod" });
+    expect(errorText(result)).toMatch(/is v12\./);
+    expect(errorText(result)).toMatch(
+      /Pick a v11 connection, or use the v12 equivalent\./,
+    );
+  });
+
   it("skips a version-gated tool no connection can serve", () => {
     const { wrapped, tools } = capture();
     defineTool({

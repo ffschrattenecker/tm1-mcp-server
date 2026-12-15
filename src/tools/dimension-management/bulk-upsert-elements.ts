@@ -68,7 +68,7 @@ export const registerBulkUpsertElements = defineTool({
         dryRun,
         allowStructureLoss,
       }),
-      "Bulk upsert failed. Common causes: Consolidated element references a missing/String child or forms a cycle, dimension/hierarchy name mismatch (verify with tm1_rest_read Dimensions('D')/Hierarchies?$select=Name), or type change causing structure loss (pass allowStructureLoss=true if intended).",
+      "Bulk upsert failed. Common causes: Consolidated element references a missing/String child or forms a cycle, dimension/hierarchy name mismatch (verify with tm1_rest_read Dimensions('D')/Hierarchies?$select=Name), or type change causing structure loss (pass allowStructureLoss=true if intended). Earlier steps may already be applied; re-running the same call is safe.",
     );
     if (dryRun) {
       return actionResponse({

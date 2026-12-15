@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.0.1] - 2026-12-15
+
+### Fixed
+
+- **Version-gate hint**: a refused v11/v12 call named the required version in the "equivalent" hint instead of the connection's version; the tool wrapper and the task manager now share one `gateConnection` check.
+- **Bulk upsert error hint**: `tm1_bulk_upsert_elements` failures now note that earlier steps may already be applied and that re-running the same call is safe.
+
 ## [12.0.0] - 2026-12-15
 
 ### Security
