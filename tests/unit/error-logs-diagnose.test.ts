@@ -26,7 +26,7 @@ function run(args: Record<string, unknown>) {
     registerErrorLogs,
     { server: new ServerService(http) } as unknown as TM1Client,
   );
-  return call(args).then((r) => JSON.parse(r.content[0]!.text));
+  return call(args).then((r) => JSON.parse(r.content[0].text));
 }
 
 describe("tm1_error_logs mode=diagnose", () => {

@@ -12,7 +12,6 @@ import {
   dropIfExists,
   getHarness,
   LIVE_ENABLED,
-  names,
   restGet,
   restWrite,
   SANDBOX,
