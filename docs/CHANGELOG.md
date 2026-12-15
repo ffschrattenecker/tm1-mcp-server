@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.0.0] - 2026-12-15
+
 ### Security
 
 - **MDX injection & OData hardening**: replaced raw bracket-prefix pass-through with strict `qualifyMdxMember` dimension validation and re-escaping; fixed `freeCellset` `odataKey` encoding; validated ISO timestamps and OData literals in server logs; blocked `\` and control characters in `FileService` paths; enforced symlink `realResolved` return and byte limits in `readLocalTextFile`.
