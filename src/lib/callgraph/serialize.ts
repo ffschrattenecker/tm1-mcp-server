@@ -49,6 +49,7 @@ export function serializeNode(
     process: node.process,
     cycle: node.cycle,
     depthLimitReached: node.depthLimitReached,
+    nodeLimitReached: node.nodeLimitReached,
     incomingEdge: node.incomingEdge
       ? {
           caller: node.incomingEdge.caller,

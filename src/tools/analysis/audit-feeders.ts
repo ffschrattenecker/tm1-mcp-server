@@ -234,7 +234,7 @@ export const registerAuditFeeders = defineTool({
       for (const line of ast.lines) {
         if (line.section !== "feeders") continue;
         if (line.isBlank || line.isComment) continue;
-        if (/^feeders\s*;?\s*$/i.test(line.trimmed)) continue;
+        if (line.isFeedersMarker) continue;
         // Multi-line feeders place `=>` and the RHS on a continuation line.
         // The preceding feeder's LHS already covered it — skip so we don't
         // re-score the RHS bracket as if it were the LHS.

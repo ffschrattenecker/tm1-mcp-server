@@ -9,10 +9,10 @@ import {
 import {
   callArgs,
   isCommentLine,
+  joinContinuationLines,
   keywordPositions,
   matchParen,
   splitTopLevel,
-  stripLineComment,
   TI_VAR,
 } from "../ti-lex.js";
 
@@ -43,101 +43,6 @@ export function parseTiCode(code: string): TiParseResult {
     }
     throw e;
   }
-}
-
-/**
- * Joins continuation lines into single logical lines to handle multi-line statements.
- * A line is a continuation when prior lines have left parentheses open (depth > 0).
- * Preserves the total line count so error line numbers remain accurate:
- * the joined content is placed on the FIRST line; continuation lines become empty.
- */
-export function joinContinuationLines(lines: string[]): string[] {
-  const result = [...lines];
-  let depth = 0;
-  let inStr = false; // string-literal state carried across lines (TM1 allows multi-line strings)
-  let pendingIdx = -1;
-  let pendingContent = "";
-
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]!;
-    const trimmed = raw.trim();
-
-    // While inside an unterminated string literal, absorb every line as part
-    // of the same statement. `#` and blank lines are NOT comments here.
-    // Join with a single space to keep downstream regexes (which use `.`) happy.
-    if (inStr) {
-      if (pendingIdx === -1) {
-        pendingIdx = i;
-        pendingContent = raw;
-      } else {
-        pendingContent += " " + raw.replace(/\r$/, "");
-        result[i] = "";
-      }
-      for (const ch of raw) {
-        if (ch === "'") {
-          inStr = !inStr;
-        } else if (!inStr && ch === "(") {
-          depth++;
-        } else if (!inStr && ch === ")") {
-          depth = Math.max(0, depth - 1);
-        }
-      }
-      if (!inStr && depth === 0) {
-        result[pendingIdx] = pendingContent;
-        pendingIdx = -1;
-        pendingContent = "";
-      }
-      continue;
-    }
-
-    if (trimmed === "" || isCommentLine(trimmed)) {
-      if (pendingIdx !== -1) {
-        result[i] = ""; // absorb blank/comment into the pending multi-line statement
-      }
-      continue;
-    }
-
-    if (pendingIdx === -1) {
-      pendingIdx = i;
-      pendingContent = trimmed;
-    } else {
-      pendingContent += " " + trimmed;
-      result[i] = "";
-    }
-
-    // Count net paren change + detect unterminated string (carries to next line).
-    for (const ch of trimmed) {
-      if (ch === "'") {
-        inStr = !inStr;
-      } else if (!inStr && ch === "(") {
-        depth++;
-      } else if (!inStr && ch === ")") {
-        depth = Math.max(0, depth - 1);
-      }
-    }
-
-    // Detect trailing operator that requires a RHS on the next line.
-    // Ignores comparison/logical operators that could end a sub-expression
-    // (==, <>, <=, >=, !=) and lone `<` / `>`.
-    const noComment = stripLineComment(trimmed).trim();
-    const endsWithContinuingOp =
-      // bare `=` (not `==`, not `<=`, not `>=`, not `<>`, not `!=`)
-      /(?:^|[^=<>!])=\s*$/.test(noComment) ||
-      // string-concat / arithmetic / logical with no RHS yet
-      /[|+*/&,]\s*$/.test(noComment);
-
-    if (!inStr && depth === 0 && !endsWithContinuingOp) {
-      result[pendingIdx] = pendingContent;
-      pendingIdx = -1;
-      pendingContent = "";
-    }
-  }
-
-  if (pendingIdx !== -1) {
-    result[pendingIdx] = pendingContent;
-  }
-
-  return result;
 }
 
 class ParseError extends Error {

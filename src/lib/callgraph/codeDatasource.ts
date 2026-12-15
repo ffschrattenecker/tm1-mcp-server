@@ -1,9 +1,12 @@
-import { splitMultiStatementLines } from "../ti-lex.js";
 import { TI_DATASOURCE_TYPES } from "../pro-format.js";
-import { ASSIGNMENT_RE, neutralizeLine, stripLineComment } from "../ti-lex.js";
+import {
+  ASSIGNMENT_RE,
+  neutralizeLine,
+  normalizeTiSource,
+  stripLineComment,
+} from "../ti-lex.js";
 import { splitDimensionHierarchy, tm1NameEquals } from "../tm1-name.js";
 import type { DataSourceEntry } from "./dataFlow.js";
-import { joinContinuationLines } from "./tiParser.js";
 import { buildProcessEnv, resolveExpression } from "./variableEnv.js";
 
 export type CodeDatasourceField = "type" | "sourceName" | "view" | "subset";
@@ -44,8 +47,7 @@ export function extractCodeDatasource(
 ): CodeDatasource | undefined {
   if (!/datasource/i.test(prolog)) return undefined;
 
-  const joined = joinContinuationLines(prolog.split("\n")).join("\n");
-  const { text: normalized } = splitMultiStatementLines(joined);
+  const { text: normalized, lines } = normalizeTiSource(prolog);
   const env = buildProcessEnv(normalized, paramNames);
 
   const literalVal: Partial<Record<CodeDatasourceField, string>> = {};
@@ -54,7 +56,7 @@ export function extractCodeDatasource(
   let depth = 0;
   let found = false;
 
-  for (const rawLine of normalized.split("\n")) {
+  for (const rawLine of lines) {
     const neutral = neutralizeLine(rawLine);
     if (/\b(?:IF|WHILE)\s*\(/i.test(neutral)) depth++;
     if (/\b(?:ENDIF|END)\b/i.test(neutral) && depth > 0) depth--;

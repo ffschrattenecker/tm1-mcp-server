@@ -210,7 +210,10 @@ const TAB_PROCEDURE: Record<keyof ProcessCode, string> = {
   epilog: "EpilogProcedure",
 };
 
-/** Patch payload for `ProcessService.update()` — all defined fields go in one PATCH. */
+/**
+ * Process fields for `ProcessService.create()` (one POST) and `update()` (one
+ * PATCH). Only defined fields are sent.
+ */
 export interface ProcessUpdate {
   code?: Partial<ProcessCode>;
   codeBlob?: string;
@@ -220,6 +223,46 @@ export interface ProcessUpdate {
   dataSource?: DataSource;
   hasSecurityAccess?: boolean;
   uiData?: string;
+}
+
+/**
+ * Encode the defined fields of a ProcessUpdate as an OData process body, the
+ * same for a POST /Processes and a PATCH /Processes('{name}').
+ */
+export function encodeProcessBody(
+  patch: ProcessUpdate,
+  logger?: TM1HttpClient["logger"],
+  processName?: string,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (patch.codeBlob !== undefined) body.Code = patch.codeBlob;
+  if (patch.code !== undefined) {
+    for (const tab of Object.keys(TAB_PROCEDURE) as Array<keyof ProcessCode>) {
+      const text = patch.code[tab];
+      if (text !== undefined) body[TAB_PROCEDURE[tab]] = text;
+    }
+  }
+  if (patch.parameters !== undefined) {
+    body.Parameters = patch.parameters.map(encodeParameter);
+  }
+  if (patch.variables !== undefined) {
+    body.Variables = patch.variables.map(encodeVariable);
+  }
+  // Patching Variables alone leaves whatever VariablesUIData the process
+  // already has (measured on 12.5), which is right for an edit that keeps the
+  // column layout and wrong for one that changes it — hence the explicit
+  // field for callers that carry the source layout (git/.pro import).
+  if (patch.variablesUIData !== undefined) {
+    body.VariablesUIData = patch.variablesUIData;
+  }
+  if (patch.dataSource !== undefined) {
+    body.DataSource = encodeDataSource(patch.dataSource, logger, processName);
+  }
+  if (patch.hasSecurityAccess !== undefined) {
+    body.HasSecurityAccess = patch.hasSecurityAccess;
+  }
+  if (patch.uiData !== undefined) body.UIData = patch.uiData;
+  return body;
 }
 
 // Encode a TI parameter for the OData write body.
@@ -563,12 +606,17 @@ export class ProcessService {
   }
 
   /**
-   * Create a new empty TI process.
-   * POST /api/v1/Processes with body {"Name": "..."}
+   * Create a TI process with all defined fields of `fields` in a single
+   * POST /api/v1/Processes, so a rejected body leaves nothing behind.
    * Throws CONFLICT (409) if a process with the same name already exists.
    */
-  async create(name: string): Promise<void> {
-    await this.http.request<void>("POST", "/api/v1/Processes", { Name: name });
+  async create(name: string, fields: ProcessUpdate = {}): Promise<void> {
+    if (fields.variables !== undefined)
+      assertNoReservedVariables(fields.variables);
+    await this.http.request<void>("POST", "/api/v1/Processes", {
+      Name: name,
+      ...encodeProcessBody(fields, this.http.logger, name),
+    });
   }
 
   /**
@@ -924,42 +972,7 @@ export class ProcessService {
     if (patch.variables !== undefined)
       assertNoReservedVariables(patch.variables);
 
-    const body: Record<string, unknown> = {};
-    if (patch.codeBlob !== undefined) body.Code = patch.codeBlob;
-    if (patch.code !== undefined) {
-      if (patch.code.prolog !== undefined)
-        body.PrologProcedure = patch.code.prolog;
-      if (patch.code.metadata !== undefined)
-        body.MetadataProcedure = patch.code.metadata;
-      if (patch.code.data !== undefined) body.DataProcedure = patch.code.data;
-      if (patch.code.epilog !== undefined)
-        body.EpilogProcedure = patch.code.epilog;
-    }
-    if (patch.parameters !== undefined) {
-      body.Parameters = patch.parameters.map(encodeParameter);
-    }
-    if (patch.variables !== undefined) {
-      body.Variables = patch.variables.map(encodeVariable);
-    }
-    // Patching Variables alone leaves whatever VariablesUIData the process
-    // already has (measured on 12.5), which is right for an edit that keeps the
-    // column layout and wrong for one that changes it — hence the explicit
-    // field for callers that carry the source layout (git/.pro import).
-    if (patch.variablesUIData !== undefined) {
-      body.VariablesUIData = patch.variablesUIData;
-    }
-    if (patch.dataSource !== undefined) {
-      body.DataSource = encodeDataSource(
-        patch.dataSource,
-        this.http.logger,
-        processName,
-      );
-    }
-    if (patch.hasSecurityAccess !== undefined) {
-      body.HasSecurityAccess = patch.hasSecurityAccess;
-    }
-    if (patch.uiData !== undefined) body.UIData = patch.uiData;
-
+    const body = encodeProcessBody(patch, this.http.logger, processName);
     if (Object.keys(body).length === 0) return;
 
     const path = `/api/v1/Processes('${odataKey(processName)}')`;
@@ -1219,23 +1232,22 @@ export class ProcessService {
 
     const processBody: Record<string, unknown> = {
       Name: input.name ?? "_compile_check",
-      PrologProcedure: input.prolog ?? "",
-      MetadataProcedure: input.metadata ?? "",
-      DataProcedure: input.data ?? "",
-      EpilogProcedure: input.epilog ?? "",
+      ...encodeProcessBody(
+        {
+          code: {
+            prolog: input.prolog ?? "",
+            metadata: input.metadata ?? "",
+            data: input.data ?? "",
+            epilog: input.epilog ?? "",
+          },
+          ...(input.parameters ? { parameters: input.parameters } : {}),
+          ...(input.variables ? { variables: input.variables } : {}),
+          dataSource: input.dataSource ?? { type: "None" },
+        },
+        this.http.logger,
+        input.name,
+      ),
     };
-
-    if (input.parameters) {
-      processBody.Parameters = input.parameters.map(encodeParameter);
-    }
-
-    if (input.variables) {
-      processBody.Variables = input.variables.map(encodeVariable);
-    }
-
-    processBody.DataSource = input.dataSource
-      ? encodeDataSource(input.dataSource, this.http.logger, input.name)
-      : { Type: "None" };
 
     return toCompileResult(() =>
       this.http.request<RawCompileResponse>("POST", path, {

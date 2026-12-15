@@ -8,7 +8,7 @@
 import { parseTiCode } from "../callgraph/tiParser.js";
 import type { TiStatement } from "../callgraph/types.js";
 import { isCommentedOutCode } from "./comment-classifier.js";
-import { splitMultiStatementLines } from "../ti-lex.js";
+import { normalizeTiSource } from "../ti-lex.js";
 
 export type TiTab = "prolog" | "metadata" | "data" | "epilog";
 
@@ -200,7 +200,7 @@ const TABS: ReadonlyArray<TiTab> = ["prolog", "metadata", "data", "epilog"];
 export function parseTab(
   src: string,
 ): { ast: TiStatement[]; lineOrigin: number[] } | null {
-  const { text, lineOrigin } = splitMultiStatementLines(src);
+  const { text, lineOrigin } = normalizeTiSource(src);
   const parsed = parseTiCode(text);
   return parsed.ok ? { ast: parsed.ast, lineOrigin } : null;
 }

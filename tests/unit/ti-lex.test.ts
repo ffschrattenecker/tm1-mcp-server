@@ -6,6 +6,7 @@ import {
   isCommentLine,
   matchParen,
   neutralizeLine,
+  normalizeTiSource,
   quotedLiteral,
   splitTopLevel,
   stripLineComment,
@@ -338,5 +339,27 @@ describe("comment helpers", () => {
       "CellGetN('Sales #1''s', 'Region', 'Product'); # CellGetN('Ignored', 'A', 'B');",
     );
     expect(refs.map((r) => r.targetName)).toEqual(["Sales #1's"]);
+  });
+});
+
+describe("normalizeTiSource", () => {
+  it("joins continued statements, splits packed ones and maps source lines", () => {
+    const r = normalizeTiSource("a = 1;\r\nf(x,\r\n  y); b = 2;\r\nc = 3;");
+    expect(r.lines).toEqual(["a = 1;", "f(x, y);", " b = 2;", "", "c = 3;"]);
+    expect(r.lineOrigin).toEqual([1, 2, 2, 3, 4]);
+  });
+
+  it("ends an unterminated string at end of line", () => {
+    expect(normalizeTiSource("s = 'abc\nx = 1; y = 2;").lines).toEqual([
+      "s = 'abc",
+      "x = 1;",
+      " y = 2;",
+    ]);
+  });
+
+  it("drops a trailing comment inside a continued statement", () => {
+    expect(
+      normalizeTiSource("CellPutN(1, # note (\n  'Cube', 'a');").lines,
+    ).toEqual(["CellPutN(1, 'Cube', 'a');", ""]);
   });
 });

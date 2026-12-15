@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { directiveOf } from "../../lib/rules-text.js";
 import { compileUserRegex } from "../../lib/safe-regex.js";
 import { FORMAT_SCHEMA, wrappedPageResponse, columnsOf } from "../format.js";
 import { PAGINATION_SCHEMA, paginate } from "../pagination.js";
@@ -99,8 +100,6 @@ export const registerSearchRules = defineTool({
     const cubeSet =
       cubeFilter && cubeFilter.length > 0 ? new Set(cubeFilter) : null;
 
-    const FEEDERS_RE = /^\s*FEEDERS\s*;?\s*$/i;
-
     const matches: Match[] = [];
     let truncated = false;
     let cubesScanned = 0;
@@ -116,7 +115,7 @@ export const registerSearchRules = defineTool({
 
       for (let i = 0; i < lines.length; i++) {
         const raw = lines[i]!;
-        if (FEEDERS_RE.test(raw)) inFeeders = true;
+        if (directiveOf(raw) === "FEEDERS") inFeeders = true;
         if (inFeeders && !includeFeeders) continue;
 
         regex.lastIndex = 0;

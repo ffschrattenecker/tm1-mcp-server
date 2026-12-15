@@ -6,7 +6,7 @@ import { DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { startHeartbeat } from "../heartbeat.js";
-import { tailLines } from "../operations/error-logs.js";
+import { tailLines } from "../operations/error-log-files.js";
 import { maskSecretValues } from "../../lib/mask-secrets.js";
 import type { TM1Client } from "../../tm1-client.js";
 import type { ProcessResult } from "../../types.js";

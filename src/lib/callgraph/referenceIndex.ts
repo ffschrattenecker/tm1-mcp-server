@@ -1,7 +1,6 @@
 import { TI_ARG_IDX } from "./tiArgIndex.js";
 import { extractBracketLists } from "../feeders/brackets.js";
-import { findDbCalls } from "../rules-text.js";
-import { joinContinuationLines } from "./tiParser.js";
+import { directiveOf, findDbCalls } from "../rules-text.js";
 import {
   buildProcessEnv,
   resolveExpression,
@@ -21,7 +20,7 @@ import {
   matchParen,
   neutralizeLine,
   quotedLiteral,
-  splitMultiStatementLines,
+  normalizeTiSource,
   splitTopLevel,
   stripLineComment,
   truncateSnippet,
@@ -282,12 +281,7 @@ export function extractTiReferences(
   const liveVars = sharedLiveVars ?? new Map(baseEnv.vars);
   const callerEnv: ProcessEnv = { ...baseEnv, vars: liveVars };
   const refs: RawTiRef[] = [];
-  // Multi-line-Calls auf ihre Startzeile zusammenfassen — Continuation-Zeilen werden leer.
-  const joinedText = joinContinuationLines(
-    text.split("\n").map((l) => l.replace(/\r$/, "")),
-  ).join("\n");
-  const { text: splitText, lineOrigin } = splitMultiStatementLines(joinedText);
-  const lines = splitText.split("\n");
+  const { lines, lineOrigin } = normalizeTiSource(text);
 
   for (let rawIdx = 0; rawIdx < lines.length; rawIdx++) {
     const line = lines[rawIdx]!;
@@ -470,8 +464,6 @@ interface RawRuleRef {
   snippet: string;
 }
 
-const FEEDERS_MARKER_RE = /^\s*FEEDERS\s*;?\s*(?:#.*)?$/i;
-
 /**
  * Extracts cube (from DB()) and dimension (from [...] refs) references
  * from a rules/feeders text. Pure function.
@@ -497,7 +489,7 @@ function extractRulesReferences(text: string): RawRuleRef[] {
     const trimmed = line.trim();
     const stripped =
       trimmed === "" || isCommentLine(trimmed) ? "" : stripLineComment(line);
-    if (FEEDERS_MARKER_RE.test(trimmed) && feedersLineIdx === Infinity) {
+    if (directiveOf(trimmed) === "FEEDERS" && feedersLineIdx === Infinity) {
       feedersLineIdx = lineIdx;
     }
     lineStarts.push(offset);
@@ -510,7 +502,7 @@ function extractRulesReferences(text: string): RawRuleRef[] {
   for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
     const line = rawLines[lineIdx]!;
     const trimmed = line.trim();
-    if (FEEDERS_MARKER_RE.test(trimmed)) {
+    if (directiveOf(trimmed) === "FEEDERS") {
       section = "feeders";
       continue;
     }
@@ -693,10 +685,10 @@ export async function buildReferenceIndex(
     // Build env once from *all* sections concatenated so var assignments made in
     // Prolog are visible to ExecuteProcess calls in Data/Epilog (mirrors TI runtime behavior).
     const combinedText = [p.prolog, p.metadata, p.data, p.epilog].join("\n");
-    const envSource = splitMultiStatementLines(
-      joinContinuationLines(combinedText.split(/\r?\n/)).join("\n"),
-    ).text;
-    const env = buildProcessEnv(envSource, p.parameters ?? []);
+    const env = buildProcessEnv(
+      normalizeTiSource(combinedText).text,
+      p.parameters ?? [],
+    );
     // Shared liveVars across all 4 sections: Prolog assignments stay visible in
     // Data/Epilog, and the flow-sensitive evaluation works across section boundaries.
     const sharedLiveVars = new Map(env.vars);

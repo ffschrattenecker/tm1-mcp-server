@@ -97,7 +97,7 @@ describe("tm1_upsert_process preflight", () => {
       prolog: "CellGetN('Gone', 'a');",
     });
     expect(calls.check).toEqual([]);
-    expect(calls.writes).toEqual(["create", "update"]);
+    expect(calls.writes).toEqual(["create"]);
   });
 
   it("checks the installed tabs when preflight:true, and writes nothing on syntax failure", async () => {
@@ -137,6 +137,6 @@ describe("tm1_upsert_process preflight", () => {
       preflight: false,
     });
     expect(calls.check).toEqual([]);
-    expect(calls.writes).toEqual(["create", "update"]);
+    expect(calls.writes).toEqual(["create"]);
   });
 });

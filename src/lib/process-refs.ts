@@ -48,14 +48,13 @@
 // "Element not found" on the run that creates it (11.8.03500). Kind
 // "uncommittedElement"; *Direct inserts are not flagged.
 import { buildProcessEnv, type ProcessEnv } from "./callgraph/variableEnv.js";
-import { joinContinuationLines } from "./callgraph/tiParser.js";
 import { TI_ARG_IDX } from "./callgraph/tiArgIndex.js";
 import { mapSettledWithConcurrency } from "./concurrency.js";
 import {
   callArgs,
   neutralizeLine,
   quotedLiteral,
-  splitMultiStatementLines,
+  normalizeTiSource,
   stripLineComment,
   TI_VAR,
   truncateSnippet,
@@ -429,12 +428,10 @@ function scanProcessRefs(code: ProcessCode): {
   // like sCube = 'Sales'; makes CellGetN(sCube, ...) resolvable. Params
   // are unknown here (only code is scanned), so param-fed identifiers
   // stay unresolvable — conservative.
-  const joinedEnvCode = joinContinuationLines(
-    TABS.map((t) => code[t] ?? "")
-      .join("\n")
-      .split(/\r?\n/),
-  ).join("\n");
-  const env = buildProcessEnv(splitMultiStatementLines(joinedEnvCode).text, []);
+  const env = buildProcessEnv(
+    normalizeTiSource(TABS.map((t) => code[t] ?? "").join("\n")).text,
+    [],
+  );
   const s: ScanState = {
     cubeRefs: new Map(),
     dimRefs: new Map(),

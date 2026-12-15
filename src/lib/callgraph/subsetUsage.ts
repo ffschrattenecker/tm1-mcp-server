@@ -12,12 +12,10 @@ import {
   matchParen,
   neutralizeLine,
   quotedLiteral,
-  splitMultiStatementLines,
+  normalizeTiSource,
   splitTopLevel,
-  stripLineComment,
 } from "../ti-lex.js";
 import { classifyAccess } from "./callGraph.js";
-import { joinContinuationLines } from "./tiParser.js";
 
 interface ViewUsage {
   view?: string | undefined;
@@ -51,11 +49,8 @@ export function extractSubsetUsage(
   text: string,
   env?: ProcessEnv,
 ): Map<string, SubsetUsage> {
-  const lines = joinContinuationLines(
-    text.split(/\r?\n/).map(stripLineComment),
-  );
-  const baseEnv =
-    env ?? buildProcessEnv(splitMultiStatementLines(lines.join("\n")).text, []);
+  const { text: normalized, lines } = normalizeTiSource(text);
+  const baseEnv = env ?? buildProcessEnv(normalized, []);
   const usage = new Map<string, SubsetUsage>();
   const viewToSubsets = new Map<string, string[]>(); // lc "cube view" -> subset lc keys
   let synth = 0;

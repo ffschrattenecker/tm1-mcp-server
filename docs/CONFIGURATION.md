@@ -45,11 +45,11 @@ Supported keys: `TM1_PASSWORD`, `TM1_CLIENT_SECRET`, `TM1_ACCESS_TOKEN`, `TM1_AP
 
 ## Modes & guardrails
 
-| `TM1_MODE`             | Registered tools                                                                                   |
-| ---------------------- | -------------------------------------------------------------------------------------------------- |
-| `readonly` _(default)_ | Read-only tools only.                                                                              |
-| `sandbox`              | Read tools + `tm1_write_cells`, `tm1_create_sandbox`, `tm1_discard_sandbox`, `tm1_delete_sandbox`. |
-| `readwrite`            | All tools, including unrestricted writes, deletions, and TI/chore execution.                       |
+| `TM1_MODE`             | Registered tools                                                              |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `readonly` _(default)_ | Read-only tools only.                                                         |
+| `sandbox`              | Read tools + `tm1_write_cells`, `tm1_manage_sandbox` (create/discard/delete). |
+| `readwrite`            | All tools, including unrestricted writes, deletions, and TI/chore execution.  |
 
 - **`TM1_ENVIRONMENT=dev|test|prod`**: `prod` forces `readonly` regardless of `TM1_MODE` unless `TM1_ALLOW_PROD_WRITES=true`.
 - **`TM1_MODE=sandbox`**: writes require a `sandbox` starting with `TM1_SANDBOX_PREFIX` (default `mcp-`, case-insensitive). Control cubes (`}*`) are refused even in a sandbox; `tm1_publish_sandbox` requires `readwrite`. On TM1 servers with `DisableSandboxing=T`, sandbox tools return `UNSUPPORTED_OPERATION`.

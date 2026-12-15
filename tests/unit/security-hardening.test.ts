@@ -14,8 +14,6 @@ import { shapeBody } from "../../src/tools/rest/shape.js";
 import { planRead, planWrite } from "../../src/tools/rest/guard.js";
 import { readLocalTextFile } from "../../src/tools/local-file.js";
 import { registerManageSandbox } from "../../src/tools/sandboxes/manage-sandbox.js";
-import { buildCallGraph } from "../../src/lib/callgraph/callGraph.js";
-import type { ReferenceIndex } from "../../src/lib/callgraph/referenceIndex.js";
 import {
   runWithCallerPrincipal,
   Tm1TaskManager,
@@ -184,8 +182,8 @@ describe("security hardening regressions", () => {
     });
   });
 
-  describe("TM1 task principal isolation & callgraph node budget", () => {
-    it("isolates tasks across caller principals and caps callgraph nodes", async () => {
+  describe("TM1 task principal isolation", () => {
+    it("isolates tasks across caller principals", async () => {
       const sessionManager = {
         resolveInfo: () => ({
           name: "dev",
@@ -232,55 +230,6 @@ describe("security hardening regressions", () => {
       } finally {
         tm.dispose();
       }
-
-      // Diamond DAG with 20 edges per node would explode without maxNodes
-      const bySourceProcess = new Map<
-        string,
-        Array<{
-          sourceKind: "process";
-          sourceName: string;
-          targetKind: "process";
-          targetName: string;
-          section: string;
-          line: number;
-          funcName: string;
-          snippet: string;
-        }>
-      >();
-      for (let level = 0; level < 6; level++) {
-        const src = level === 0 ? "Root" : `N${level}`;
-        const edges = [];
-        for (let b = 0; b < 4; b++) {
-          edges.push({
-            sourceKind: "process" as const,
-            sourceName: src,
-            targetKind: "process" as const,
-            targetName: `N${level + 1}`,
-            section: "prolog",
-            line: b + 1,
-            funcName: "ExecuteProcess",
-            snippet: `ExecuteProcess('N${level + 1}');`,
-          });
-        }
-        bySourceProcess.set(src.toLowerCase(), edges);
-      }
-      const index = {
-        bySourceProcess,
-        byProcess: new Map(),
-        byCube: new Map(),
-        byDimension: new Map(),
-        processParams: new Map(),
-        processDefaults: new Map(),
-        unresolvedCallsBySourceProcess: new Map(),
-        choreTasks: new Map(),
-      } as unknown as ReferenceIndex;
-
-      const graph = buildCallGraph(index, "Root", {
-        direction: "downstream",
-        maxNodes: 15,
-      });
-      const serialized = JSON.stringify(graph);
-      expect(serialized).toContain('"nodeLimitReached":true');
     });
   });
 });

@@ -26,17 +26,29 @@ export interface RulesAst {
   hasFeedstrings: boolean;
 }
 
-const SKIPCHECK_RE = /^skipcheck\s*;?\s*(?:#.*)?$/i;
+export type RulesDirective =
+  "SKIPCHECK" | "FEEDERS" | "FEEDSTRINGS" | "UNDEFVALS";
+
+const DIRECTIVE_RE =
+  /^\s*(SKIPCHECK|FEEDERS|FEEDSTRINGS|UNDEFVALS)\s*;?\s*(?:#.*)?$/i;
+
+/**
+ * The directive a rules line consists of, or null. Case-insensitive; the `;`
+ * and a trailing `# comment` are optional. A commented-out directive is null.
+ */
+export function directiveOf(line: string): RulesDirective | null {
+  const m = DIRECTIVE_RE.exec(line);
+  return m ? (m[1]!.toUpperCase() as RulesDirective) : null;
+}
+
+/** True when some line of `text` is the given directive. */
+export function hasDirective(text: string, directive: RulesDirective): boolean {
+  return splitLines(text).some((line) => directiveOf(line) === directive);
+}
 
 /** Lightweight check for a SKIPCHECK directive outside comments. */
 export function hasSkipcheck(text: string): boolean {
-  for (const raw of text.split("\n")) {
-    const trimmed = raw.replace(/\r$/, "").trim();
-    if (!isCommentLine(trimmed) && SKIPCHECK_RE.test(trimmed)) {
-      return true;
-    }
-  }
-  return false;
+  return hasDirective(text, "SKIPCHECK");
 }
 
 export function parseRules(text: string): RulesAst {
@@ -49,11 +61,10 @@ export function parseRules(text: string): RulesAst {
     const trimmed = raw.replace(/\r$/, "").trim();
     const isComment = isCommentLine(trimmed);
     const isBlank = trimmed === "";
-    const isSkipcheck = !isComment && SKIPCHECK_RE.test(trimmed);
-    const isFeedstrings =
-      !isComment && /^feedstrings\s*;?\s*(?:#.*)?$/i.test(trimmed);
-    const isFeedersMarker =
-      !isComment && /^feeders\s*;?\s*(?:#.*)?$/i.test(trimmed);
+    const directive = directiveOf(trimmed);
+    const isSkipcheck = directive === "SKIPCHECK";
+    const isFeedstrings = directive === "FEEDSTRINGS";
+    const isFeedersMarker = directive === "FEEDERS";
 
     if (isSkipcheck) {
       hasSkipcheckDirective = true;
@@ -99,7 +110,6 @@ export interface OutlineEntry {
   text: string;
 }
 
-const DIRECTIVE = /^\s*(SKIPCHECK|FEEDERS|FEEDSTRINGS|UNDEFVALS)\s*;/i;
 // A comment line that carries no words: `####`, `# =====`, `#-----`.
 const DECORATION = /^\s*#[\s#=\-*~_+.]*$/;
 
@@ -137,7 +147,7 @@ export function outlineRules(text: string): {
     const isComment = isCommentLine(line);
     if (!isComment) {
       inBlock = false;
-      if (DIRECTIVE.test(line)) push(i);
+      if (directiveOf(line)) push(i);
       continue;
     }
     if (!inBlock) {

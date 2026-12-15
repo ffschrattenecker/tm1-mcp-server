@@ -7,6 +7,8 @@ import {
 import {
   buildCallGraph,
   buildChoreGraph,
+  DEFAULT_MAX_NODES,
+  nodeLimitHit,
   type CallGraphNode,
 } from "../../lib/callgraph/callGraph.js";
 import type { ReferenceIndex } from "../../lib/callgraph/referenceIndex.js";
@@ -25,6 +27,7 @@ interface CompactNode {
   process: string;
   cycle?: boolean;
   depthLimitReached?: boolean;
+  nodeLimitReached?: boolean;
   unresolvedCalls?: Array<{
     section: string;
     line: number;
@@ -42,6 +45,7 @@ function serializeCompact(node: CallGraphNode): CompactNode {
   };
   if (node.cycle) out.cycle = true;
   if (node.depthLimitReached) out.depthLimitReached = true;
+  if (node.nodeLimitReached) out.nodeLimitReached = true;
   if (node.unresolvedCalls && node.unresolvedCalls.length > 0) {
     out.unresolvedCalls = node.unresolvedCalls.map((u) => ({
       section: u.section,
@@ -238,6 +242,15 @@ export function globalRanking(
   };
 }
 
+/** Top-level marker for a tree the node budget truncated. */
+function nodeLimitInfo(
+  trees: CallGraphNode[],
+): { nodeLimitReached: true; maxNodes: number } | undefined {
+  return trees.some(nodeLimitHit)
+    ? { nodeLimitReached: true, maxNodes: DEFAULT_MAX_NODES }
+    : undefined;
+}
+
 function maskChoreParams<T extends Record<string, unknown>>(
   params: readonly T[] | undefined,
 ): T[] | undefined {
@@ -355,6 +368,7 @@ export const registerAnalyzeCallgraph = defineTool({
       return jsonResult({
         choreName: graph.choreName,
         maskSecrets,
+        ...nodeLimitInfo(graph.tasks.map((t) => t.tree)),
         tasks: graph.tasks.map((t) => ({
           step: t.step,
           processName: t.processName,
@@ -389,6 +403,7 @@ export const registerAnalyzeCallgraph = defineTool({
       maxDepth,
       includeSystem,
     });
+    const limit = nodeLimitInfo([tree]);
     let payload: Record<string, unknown>;
     if (mode === "summary") {
       payload = {
@@ -396,16 +411,24 @@ export const registerAnalyzeCallgraph = defineTool({
         direction,
         mode,
         maskSecrets,
+        ...limit,
         summary: summarize(tree),
       };
     } else if (mode === "compact") {
-      payload = { start, direction, mode, tree: serializeCompact(tree) };
+      payload = {
+        start,
+        direction,
+        mode,
+        ...limit,
+        tree: serializeCompact(tree),
+      };
     } else {
       payload = {
         start,
         direction,
         mode,
         maskSecrets,
+        ...limit,
         tree: serializeNode(tree, maskSecrets, { unresolvedCalls: true }),
       };
     }

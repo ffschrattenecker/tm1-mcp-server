@@ -2,7 +2,12 @@ import { describe, it, expect } from "vitest";
 import { splitDimensionHierarchy } from "../../src/lib/tm1-name.js";
 import { buildReferenceIndex } from "../../src/lib/callgraph/referenceIndex.js";
 import { serializeNode } from "../../src/lib/callgraph/serialize.js";
-import type { CallGraphNode } from "../../src/lib/callgraph/callGraph.js";
+import {
+  buildCallGraph,
+  nodeLimitHit,
+  type CallGraphNode,
+} from "../../src/lib/callgraph/callGraph.js";
+import type { ReferenceIndex } from "../../src/lib/callgraph/referenceIndex.js";
 
 describe("splitDimensionHierarchy", () => {
   it("splits on first colon and defaults hierarchy to dimension when absent", () => {
@@ -86,5 +91,51 @@ describe("serializeNode unresolvedCalls", () => {
     expect(serialized.unresolvedCalls).toHaveLength(1);
     expect(serialized.unresolvedCalls?.[0]?.expr).toBe("sTarget");
     expect(serialized.unresolvedCalls?.[0]?.snippet).not.toContain("secret123");
+  });
+});
+
+describe("call graph node budget", () => {
+  // Diamond DAG: each level calls the next one 4 times, 4^6 paths uncapped.
+  const bySourceProcess = new Map(
+    ["Root", "N1", "N2", "N3", "N4", "N5"].map((src, level) => [
+      src.toLowerCase(),
+      [1, 2, 3, 4].map((line) => ({
+        sourceKind: "process",
+        sourceName: src,
+        targetKind: "process",
+        targetName: `N${level + 1}`,
+        section: "prolog",
+        line,
+        funcName: "ExecuteProcess",
+        snippet: `ExecuteProcess('N${level + 1}');`,
+      })),
+    ]),
+  );
+  const index = {
+    bySourceProcess,
+    byProcess: new Map(),
+    processParams: new Map(),
+    processDefaults: new Map(),
+    unresolvedCallsBySourceProcess: new Map(),
+    choreTasks: new Map(),
+  } as unknown as ReferenceIndex;
+
+  it("flags the cut and serializes the flag", () => {
+    const graph = buildCallGraph(index, "Root", {
+      direction: "downstream",
+      maxNodes: 15,
+    });
+    expect(nodeLimitHit(graph)).toBe(true);
+    expect(JSON.stringify(serializeNode(graph, true))).toContain(
+      '"nodeLimitReached":true',
+    );
+  });
+
+  it("reports no cut when the budget suffices", () => {
+    const graph = buildCallGraph(index, "Root", {
+      direction: "downstream",
+      maxDepth: 2,
+    });
+    expect(nodeLimitHit(graph)).toBe(false);
   });
 });

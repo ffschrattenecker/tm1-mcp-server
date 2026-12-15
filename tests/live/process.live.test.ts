@@ -94,9 +94,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
       processName: PROC_A,
       action: "created",
     });
-    expect(r.json.appliedSteps).toContain("createProcess");
-    expect(r.json.appliedSteps).toContain("updateProcessCode");
-    expect(r.json.appliedSteps).toContain("updateProcessParameters");
+    // One POST carries the code and the parameter: no follow-up PATCH.
+    expect(r.json.appliedSteps).toEqual(["createProcess"]);
   });
 
   it("get_process returns the four tabs, parameters, variables and a datasource", async () => {
@@ -135,8 +134,9 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
     });
     expect(r.json).toMatchObject({
       success: true,
-      copiedFrom: PROC_A,
+      sourceName: PROC_A,
       processName: PROC_B,
+      action: "copied",
     });
   });
 
@@ -268,56 +268,12 @@ describe.skipIf(!LIVE_ENABLED)("live: process deploy safety", () => {
 
   afterAll(cleanup);
 
-  it("creates a process without confirm", async () => {
+  it("creates a process", async () => {
     const r = await h.ok("tm1_upsert_process", {
       processName: PROC,
       prolog: "nX = 1;",
     });
     expect(r.json.action).toBe("created");
-  });
-
-  it("refuses to overwrite it without confirm, and leaves it untouched", async () => {
-    const r = await h.call("tm1_upsert_process", {
-      processName: PROC,
-      prolog: "nX = 2;",
-    });
-    expect(r.isError).toBe(true);
-    expect(r.json.message).toContain(`needs confirm="${PROC}"`);
-    const code = await h.ok("tm1_get_process", { processName: PROC });
-    expect(code.json.prolog).toBe("nX = 1;");
-  });
-
-  it("preflight rejects a cube that does not exist, before writing", async () => {
-    const r = await h.call("tm1_upsert_process", {
-      processName: PROC,
-      prolog: "CellPutN(1, 'Sales Plan', 'a', 'b');",
-    });
-    expect(r.isError).toBe(true);
-    expect(r.json).toMatchObject({
-      stage: "preflight",
-      check: "references",
-      issues: [{ kind: "cube", name: "Sales Plan" }],
-    });
-    const code = await h.ok("tm1_get_process", { processName: PROC });
-    expect(code.json.prolog).toBe("nX = 1;");
-  });
-
-  it("preflight checks the installed tabs the call leaves alone", async () => {
-    await h.ok("tm1_upsert_process", {
-      processName: PROC,
-      epilog: "CellGetN('Sales Plan', 'a');",
-      preflight: false,
-    });
-    // Only the prolog is sent; the installed epilog still names the cube.
-    const r = await h.call("tm1_upsert_process", {
-      processName: PROC,
-      prolog: "nX = 3;",
-    });
-    expect(r.isError).toBe(true);
-    expect(r.json.issues[0]).toMatchObject({
-      name: "Sales Plan",
-      tab: "epilog",
-    });
   });
 
   it("passes a guard-created dimension", async () => {
@@ -400,13 +356,13 @@ describe.skipIf(!LIVE_ENABLED)("live: process .pro files", () => {
     proContent = r.json.content as string;
   });
 
-  it("diff_processes with filePath/content reports identical against its own export", async () => {
+  it("diff_processes with proContent reports identical against its own export", async () => {
     expect(proContent).not.toBe("");
     const r = await h.ok("tm1_diff_processes", {
-      content: proContent,
-      processName: PRO_SRC,
+      proContent: proContent,
+      processA: PRO_SRC,
     });
-    expect(r.json).toMatchObject({ processName: PRO_SRC, identical: true });
+    expect(r.json).toMatchObject({ identical: true });
   });
 
   it("import_process pro creates a new process from .pro content", async () => {

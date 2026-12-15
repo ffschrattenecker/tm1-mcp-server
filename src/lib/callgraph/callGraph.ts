@@ -67,10 +67,18 @@ export interface CallGraphNode {
 
 type Direction = "downstream" | "upstream";
 
+/** Default node budget of buildCallGraph. */
+export const DEFAULT_MAX_NODES = 2000;
+
+/** True when the node budget cut the traversal anywhere in `node`'s tree. */
+export function nodeLimitHit(node: CallGraphNode): boolean {
+  return !!node.nodeLimitReached || node.children.some(nodeLimitHit);
+}
+
 export interface BuildCallGraphOptions {
   direction: Direction;
   maxDepth?: number; // default 20, hard safety cap
-  maxNodes?: number; // default 2000, caps exponential diamond-DAG expansion
+  maxNodes?: number; // default DEFAULT_MAX_NODES, caps exponential diamond-DAG expansion
   /**
    * Include system objects (names starting with `}`) as children/ancestors.
    * The root node is always shown regardless of this flag.
@@ -245,7 +253,7 @@ export function buildCallGraph(
   opts: BuildCallGraphOptions,
 ): CallGraphNode {
   const maxDepth = opts.maxDepth ?? 20;
-  const maxNodes = opts.maxNodes ?? 2000;
+  const maxNodes = opts.maxNodes ?? DEFAULT_MAX_NODES;
   let totalNodes = 1;
   const includeSystem = opts.includeSystem ?? true;
   const rootEnv =

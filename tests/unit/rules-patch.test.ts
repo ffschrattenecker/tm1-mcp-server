@@ -2,7 +2,13 @@ import { describe, it, expect, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { applyRulesPatch } from "../../src/lib/rules-text.js";
+import {
+  applyRulesPatch,
+  directiveOf,
+  hasDirective,
+  outlineRules,
+  parseRules,
+} from "../../src/lib/rules-text.js";
 import { registerSetCubeRules } from "../../src/tools/model-building/set-cube-rules.js";
 import { registerCheckCubeRule } from "../../src/tools/model-building/check-cube-rule.js";
 import { TM1Error } from "../../src/types.js";
@@ -17,6 +23,46 @@ const STORED = [
   "['Plan'] => ['Var'];",
   "['Plan'] => ['Pct'];",
 ].join("\r\n");
+
+describe("directiveOf", () => {
+  it.each([
+    ["FEEDERS;", "FEEDERS"],
+    ["feeders;", "FEEDERS"],
+    ["  Feeders ;  ", "FEEDERS"],
+    ["FEEDERS", "FEEDERS"],
+    ["FEEDERS; # x", "FEEDERS"],
+    ["SKIPCHECK;#top", "SKIPCHECK"],
+    ["FeedStrings;", "FEEDSTRINGS"],
+    ["UNDEFVALS;", "UNDEFVALS"],
+  ])("%s is %s", (line, want) => {
+    expect(directiveOf(line)).toBe(want);
+  });
+
+  it.each([
+    "FEEDERS_X;",
+    "# FEEDERS;",
+    "FEEDERS; ['a'] => ['b'];",
+    "['FEEDERS'] = 1;",
+    "",
+  ])("%s is not a directive", (line) => {
+    expect(directiveOf(line)).toBeNull();
+  });
+
+  it("drives parseRules, outlineRules and hasDirective alike", () => {
+    const text = "skipcheck; # on\n['a'] = 1;\nFEEDERS; # x\n['a'] => ['b'];";
+    const ast = parseRules(text);
+    expect(ast.hasSkipcheck).toBe(true);
+    expect(ast.lines.map((l) => l.section)).toEqual([
+      "rules",
+      "rules",
+      "rules",
+      "feeders",
+    ]);
+    expect(outlineRules(text).outline.map((e) => e.line)).toEqual([1, 3]);
+    expect(hasDirective(text, "FEEDERS")).toBe(true);
+    expect(hasDirective("# FEEDERS;", "FEEDERS")).toBe(false);
+  });
+});
 
 describe("applyRulesPatch", () => {
   it("applies edits in order and keeps the stored CRLF line endings", () => {

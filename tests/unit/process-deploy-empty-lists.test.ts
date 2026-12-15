@@ -248,8 +248,8 @@ describe("tm1_import_process carries the footer and the column layout", () => {
       preflight: false,
     });
     expect(h.of("create")).toHaveLength(1);
-    expect(h.of("update")).toHaveLength(1);
-    expect(h.of("update")[0]?.[2]).toMatchObject({
+    expect(h.of("update")).toEqual([]);
+    expect(h.of("create")[0]?.[2]).toMatchObject({
       variablesUIData: [],
       uiData: "",
       hasSecurityAccess: false,
@@ -323,7 +323,7 @@ describe("tm1_import_process dryRun writes nothing", () => {
 });
 
 describe("writeInstall reserved variable names", () => {
-  it("throws before create, so no empty shell is left", async () => {
+  it("throws before any write", async () => {
     const calls: string[] = [];
     const processes = {
       create: async () => calls.push("create"),
@@ -400,10 +400,11 @@ describe("tm1_install_pro_bundle case/space-insensitive lookup & error processNa
           calls.push(["list", opts]);
           return [{ name: "loadsales" }];
         },
-        create: async () => undefined,
-        update: async (name: string) => {
+        // Load Region is new, so its single write is the create POST.
+        create: async (name: string) => {
           if (name === "Load Region") throw new Error("boom");
         },
+        update: async () => undefined,
       },
     } as unknown as TM1Client);
 

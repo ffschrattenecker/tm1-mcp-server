@@ -130,25 +130,24 @@ export async function runChecks(
   };
 }
 
-function createHint(n: string): string {
-  return `Process create failed mid-import. Name '${n}' may already exist (mode=create would have caught — likely race) or contain invalid characters. Verify state with tm1_rest_read Processes('${n}')?$select=Name before retry.`;
-}
-
-function updateHint(n: string, exists: boolean, dsType?: string): string {
-  const dsNote = dsType
+function dsNote(dsType?: string): string {
+  return dsType
     ? ` (datasource type=${dsType}: verify credentials/path, ASCII file existence, ODBC DSN or dataSourcePassword, view name)`
     : "";
-  return `Process update failed after '${n}' was ${exists ? "located" : "created"}${dsNote}. ${
-    exists
-      ? "The process on the server is unchanged (single atomic PATCH)."
-      : `An empty process shell exists on the server. Re-run with mode=update once root cause is fixed, or tm1_rest_write DELETE Processes('${n}') to roll back.`
-  }`;
+}
+
+function createHint(n: string, dsType?: string): string {
+  return `Process create failed${dsNote(dsType)}. Nothing was written (single POST). Name '${n}' may already exist (mode=create would have caught — likely race) or contain invalid characters. Verify state with tm1_rest_read Processes('${n}')?$select=Name before retry.`;
+}
+
+function updateHint(n: string, dsType?: string): string {
+  return `Process update of '${n}' failed${dsNote(dsType)}. The process on the server is unchanged (single atomic PATCH).`;
 }
 
 /**
- * Create (when new), then apply the full update in a single atomic PATCH.
- * The caller runs the mode gate first. Reserved variable names are rejected
- * before create, so they cannot leave an empty shell behind.
+ * Write a process in one request: a new one as a single POST carrying every
+ * field, an existing one as a single PATCH. The caller runs the mode gate
+ * first.
  */
 export async function writeInstall(
   processes: TM1Client["processes"],
@@ -161,24 +160,18 @@ export async function writeInstall(
 ): Promise<{ created: boolean; updated: boolean }> {
   if (patch.variables !== undefined) assertNoReservedVariables(patch.variables);
   const hasPatch = Object.values(patch).some((v) => v !== undefined);
-  let created = false;
+  const dsType = patch.dataSource?.type;
   if (!opts.exists) {
-    const p = processes.create(processName);
-    await (opts.withHints ? withToolHint(p, createHint(processName)) : p);
-    created = true;
-  }
-  let updated = false;
-  if (hasPatch) {
-    const p = processes.update(processName, patch);
+    const p = processes.create(processName, patch);
     await (opts.withHints
-      ? withToolHint(
-          p,
-          updateHint(processName, opts.exists, patch.dataSource?.type),
-        )
+      ? withToolHint(p, createHint(processName, dsType))
       : p);
-    updated = true;
+    return { created: true, updated: false };
   }
-  return { created, updated };
+  if (!hasPatch) return { created: false, updated: false };
+  const p = processes.update(processName, patch);
+  await (opts.withHints ? withToolHint(p, updateHint(processName, dsType)) : p);
+  return { created: false, updated: true };
 }
 
 // The error a create/update mode refuses, or undefined when the install may run.

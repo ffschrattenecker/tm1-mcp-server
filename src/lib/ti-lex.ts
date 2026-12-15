@@ -202,11 +202,70 @@ export function keywordPositions(text: string, keyword: string): number[] {
 }
 
 /**
- * Splits multi-statement TI lines (`; stmt2`) onto separate lines while
- * preserving string literals and `#` comments. `lineOrigin[i]` is the
- * 1-based source line that normalized line `i + 1` came from.
+ * Joins a statement spread over several lines onto its first line; the lines
+ * it absorbed become empty, so the line count (and every line number) is kept.
+ * A statement continues while parens are open or the line ends in an operator
+ * that still needs its right-hand side.
  */
-export function splitMultiStatementLines(src: string): {
+export function joinContinuationLines(lines: string[]): string[] {
+  const result = [...lines];
+  let depth = 0;
+  let pendingIdx = -1;
+  let parts: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (trimmed === "" || isCommentLine(trimmed)) {
+      if (pendingIdx !== -1) result[i] = "";
+      continue;
+    }
+    if (pendingIdx === -1) pendingIdx = i;
+    else result[i] = "";
+    // A trailing comment would swallow the joined lines after it.
+    const code = stripLineComment(trimmed).trim();
+    parts.push(code);
+
+    for (const ch of neutralizeLine(code)) {
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+    }
+    // A trailing `=` (not `==`, `<=`, `>=`, `<>`, `!=`) or concat/arithmetic/
+    // logical operator needs a right-hand side on the next line.
+    const endsWithContinuingOp =
+      /(?:^|[^=<>!])=\s*$/.test(code) || /[|+*/&,]\s*$/.test(code);
+
+    if (depth === 0 && !endsWithContinuingOp) {
+      result[pendingIdx] = parts.length === 1 ? trimmed : parts.join(" ");
+      pendingIdx = -1;
+      parts = [];
+    }
+  }
+
+  if (pendingIdx !== -1) result[pendingIdx] = parts.join(" ");
+  return result;
+}
+
+/**
+ * Puts each TI statement on its own line: multi-line statements are joined
+ * (joinContinuationLines), then lines packing several statements
+ * (`IF(x); y = 1; ENDIF;`) are split after each `;`. `lineOrigin[i]` is the
+ * 1-based source line that `lines[i]` came from.
+ */
+export function normalizeTiSource(src: string): {
+  text: string;
+  lines: string[];
+  lineOrigin: number[];
+} {
+  const joined = joinContinuationLines(src.split(/\r?\n/)).join("\n");
+  const { text, lineOrigin } = splitMultiStatementLines(joined);
+  return { text, lines: text.split("\n"), lineOrigin };
+}
+
+/**
+ * Splits lines after each `;` outside string literals and `#` comments.
+ * `lineOrigin[i]` is the 1-based source line of output line `i + 1`.
+ */
+function splitMultiStatementLines(src: string): {
   text: string;
   lineOrigin: number[];
 } {
@@ -231,7 +290,9 @@ export function splitMultiStatementLines(src: string): {
     }
     if (inString) {
       copy(c);
-      if (c === "'") {
+      if (c === "\n") {
+        inString = false; // a literal never spans lines
+      } else if (c === "'") {
         if (src[i + 1] === "'") {
           copy("'");
           i++;

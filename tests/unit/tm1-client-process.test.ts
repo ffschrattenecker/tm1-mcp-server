@@ -5,6 +5,7 @@ import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import type { TM1Config } from "../../src/config.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
 import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
+import { writeInstall } from "../../src/tools/ti-development/preflight.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -274,6 +275,104 @@ describe("TM1Client – ProcessService", () => {
       expect(err).toBeInstanceOf(TM1Error);
       expect((err as TM1Error).code).toBe(TM1ErrorCode.CONFLICT);
       expect((err as TM1Error).httpStatus).toBe(409);
+    });
+
+    it("POSTs just the name when no fields are given", async () => {
+      fetchSpy.mockResolvedValueOnce(mock204Response());
+      await client.processes.create("Empty");
+      const [url, opts] = fetchSpy.mock.calls[0];
+      expect(url).toMatch(/\/api\/v1\/Processes$/);
+      expect(opts.method).toBe("POST");
+      expect(JSON.parse(opts.body)).toEqual({ Name: "Empty" });
+    });
+
+    it("rejects reserved variable names before any request", async () => {
+      await expect(
+        client.processes.create("P", {
+          variables: [{ name: "SVALUE", type: "String", position: 1 }],
+        }),
+      ).rejects.toThrow(/SVALUE are reserved/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── writeInstall(): one request per install ─────────────────────────────
+
+  describe("writeInstall()", () => {
+    const fields = {
+      code: { prolog: "nX = 1;", data: "nY = 2;" },
+      parameters: [
+        { name: "pYear", type: "Numeric" as const, defaultValue: "2026" },
+      ],
+      variables: [{ name: "vRegion", type: "String" as const, position: 1 }],
+      dataSource: {
+        type: "ASCII" as const,
+        dataSourceNameForServer: "sales.csv",
+        asciiDelimiterChar: ";",
+      },
+    };
+
+    it("creates a new process with exactly one POST carrying every field, and no PATCH", async () => {
+      fetchSpy.mockResolvedValueOnce(mock204Response());
+      const out = await writeInstall(client.processes, "Load.Sales", fields, {
+        exists: false,
+      });
+      expect(out).toEqual({ created: true, updated: false });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, opts] = fetchSpy.mock.calls[0];
+      expect(url).toMatch(/\/api\/v1\/Processes$/);
+      expect(opts.method).toBe("POST");
+      expect(JSON.parse(opts.body)).toEqual({
+        Name: "Load.Sales",
+        PrologProcedure: "nX = 1;",
+        DataProcedure: "nY = 2;",
+        Parameters: [{ Name: "pYear", Type: 2, Value: 2026 }],
+        Variables: [
+          {
+            Name: "vRegion",
+            Type: "String",
+            Position: 1,
+            StartByte: 0,
+            EndByte: 0,
+          },
+        ],
+        DataSource: {
+          Type: "ASCII",
+          dataSourceNameForServer: "sales.csv",
+          asciiDelimiterChar: ";",
+        },
+      });
+    });
+
+    it("sends a code blob in the same POST", async () => {
+      fetchSpy.mockResolvedValueOnce(mock204Response());
+      const blob = "#region Prolog\r\nnX = 1;\r\n#endregion";
+      await writeInstall(
+        client.processes,
+        "Git.Proc",
+        { codeBlob: blob, uiData: "", variablesUIData: [] },
+        { exists: false },
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({
+        Name: "Git.Proc",
+        Code: blob,
+        UIData: "",
+        VariablesUIData: [],
+      });
+    });
+
+    it("updates an existing process with exactly one PATCH", async () => {
+      fetchSpy.mockResolvedValueOnce(mock204Response());
+      const out = await writeInstall(client.processes, "Load.Sales", fields, {
+        exists: true,
+      });
+      expect(out).toEqual({ created: false, updated: true });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, opts] = fetchSpy.mock.calls[0];
+      expect(url).toContain("/api/v1/Processes('Load.Sales')");
+      expect(opts.method).toBe("PATCH");
+      expect(JSON.parse(opts.body).Name).toBeUndefined();
     });
   });
 

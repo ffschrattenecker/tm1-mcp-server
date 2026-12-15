@@ -77,23 +77,24 @@ export const registerExportProcess = defineTool({
     tm1Client,
   ) => {
     const maskInline = resolveMaskSecrets(maskSecrets);
-
-    if (format === "git") {
-      if (includeDataSourcePassword && !writeToDir) {
+    if (includeDataSourcePassword) {
+      const target = format === "git" ? "writeToDir" : "writeToFile";
+      if (!(format === "git" ? writeToDir : writeToFile)) {
         throw new TM1Error({
           code: TM1ErrorCode.VALIDATION_ERROR,
-          message:
-            "includeDataSourcePassword requires writeToDir — the credential must go to a file, not into the inline response.",
+          message: `includeDataSourcePassword requires ${target} — the credential must go to a file, not into the inline response.`,
         });
       }
-      if (includeDataSourcePassword && tm1Client.version !== 12) {
+      if (tm1Client.version !== 12) {
         throw new TM1Error({
           code: TM1ErrorCode.VALIDATION_ERROR,
           message:
             "includeDataSourcePassword is v12-only. On v11 the exported credential stops working when the TM1 service restarts. To clone a process with its password inside this instance use tm1_upsert_process(copyFrom=...); to deploy elsewhere, export without the password and pass dataSourcePassword to tm1_import_process.",
         });
       }
+    }
 
+    if (format === "git") {
       const includePassword = includeDataSourcePassword === true;
       const [codeBlob, header] = await Promise.all([
         tm1Client.processes.getCodeBlob(processName),
@@ -159,20 +160,6 @@ export const registerExportProcess = defineTool({
     }
 
     // format === "pro"
-    if (includeDataSourcePassword && !writeToFile) {
-      throw new TM1Error({
-        code: TM1ErrorCode.VALIDATION_ERROR,
-        message:
-          "includeDataSourcePassword requires writeToFile — the credential must go to a file, not into the inline response.",
-      });
-    }
-    if (includeDataSourcePassword && tm1Client.version !== 12) {
-      throw new TM1Error({
-        code: TM1ErrorCode.VALIDATION_ERROR,
-        message:
-          "includeDataSourcePassword is v12-only. On v11 the exported credential stops working when the TM1 service restarts. To clone a process with its password inside this instance use tm1_upsert_process(copyFrom=...); to deploy elsewhere, export without the password and pass dataSourcePassword to tm1_import_process.",
-      });
-    }
     const [code, parameters, layout, dataSource, ui, meta] = await Promise.all([
       tm1Client.processes.getCode(processName),
       tm1Client.processes.getParameters(processName),

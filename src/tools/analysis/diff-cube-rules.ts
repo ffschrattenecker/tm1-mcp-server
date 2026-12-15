@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { tabCodeDiff } from "../../lib/line-diff.js";
+import { hasDirective } from "../../lib/rules-text.js";
 import { tm1NameEquals, withoutSandboxes } from "../../lib/tm1-name.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
-
-const FEEDERS = /^\s*FEEDERS\s*;/im;
 
 export const registerDiffCubeRules = defineTool({
   name: "tm1_diff_cube_rules",
@@ -72,8 +71,8 @@ export const registerDiffCubeRules = defineTool({
       },
       skipCheck: { a: rulesA.skipCheck, b: rulesB.skipCheck },
       feeders: {
-        a: FEEDERS.test(rulesA.rulesText),
-        b: FEEDERS.test(rulesB.rulesText),
+        a: hasDirective(rulesA.rulesText, "FEEDERS"),
+        b: hasDirective(rulesB.rulesText, "FEEDERS"),
       },
       rules: {
         ...diff,
