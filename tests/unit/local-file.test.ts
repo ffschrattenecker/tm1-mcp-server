@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -213,7 +214,9 @@ describe.skipIf(process.platform === "win32")(
       symlinkSync(root, rootLink);
       process.env.TM1_LOCAL_FILE_ROOT = rootLink;
       const target = path.join(rootLink, "x.pro");
-      expect(resolveLocalPath(target)).toBe(target);
+      expect(resolveLocalPath(target)).toBe(
+        path.join(realpathSync(root), "x.pro"),
+      );
     });
   },
 );

@@ -100,11 +100,9 @@ export const registerUpdateElementAttributeValue = defineTool({
           "elementName, attributeName and value are all required (or pass updates[]).",
       });
     }
-    await tm1Client.elements.updateAttributeValue(
+    await tm1Client.elements.updateAttributeValues(
       dimensionName,
-      elementName,
-      attributeName,
-      value,
+      [{ elementName, attributeName, value }],
       hierarchyName,
     );
     return actionResponse({

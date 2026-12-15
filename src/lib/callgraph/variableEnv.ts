@@ -10,7 +10,7 @@
  * because the value is ambiguous at any given call site.
  */
 
-import { TI_VAR } from "../ti-identifier.js";
+import { TI_VAR } from "../ti-lex.js";
 import {
   ASSIGNMENT_RE,
   SECTION_MARKER_RE,

@@ -150,7 +150,6 @@ describe.skipIf(!LIVE_ENABLED)(
           { elements: ["M1", "F1"], value: 0 },
           { elements: ["M2", "F1"], value: 0 },
         ],
-        confirm: CUBE,
       });
       await dropIfExists(h, seg("Chores", CHORE));
       await restWrite(h, "POST", "Chores", {
@@ -168,7 +167,6 @@ describe.skipIf(!LIVE_ENABLED)(
       });
       return h.call("tm1_execute_chore", {
         choreName: CHORE,
-        confirm: CHORE,
         timeoutMs: 120000,
       });
     };

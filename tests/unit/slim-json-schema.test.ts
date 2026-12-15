@@ -9,7 +9,7 @@ import {
   slimJsonSchema,
   stripDefaultPhrase,
 } from "../../src/lib/slim-json-schema.js";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { getCompiledToolSurface } from "../../src/tools/compiled-surface.js";
 import { buildMcpServer } from "../../src/build-mcp-server.js";
 import { loadServerSettings } from "../../src/config.js";

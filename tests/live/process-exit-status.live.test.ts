@@ -203,7 +203,6 @@ describe.skipIf(!LIVE_ENABLED)(
           cubeName: CUBE,
           dimensions: [DIM_A, DIM_B],
           cells: [{ elements: ["E1", "F1"], value: 0 }],
-          confirm: CUBE,
         });
 
         // Marker write FIRST, then the exit: whether 42 survives is the whole
@@ -217,7 +216,6 @@ describe.skipIf(!LIVE_ENABLED)(
 
         const run = await h.call("tm1_execute_process", {
           processName: proc,
-          confirm: proc,
         });
 
         // The status is the raw server fact; the other three are what this

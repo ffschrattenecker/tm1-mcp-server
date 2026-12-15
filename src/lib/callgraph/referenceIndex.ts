@@ -1,6 +1,6 @@
 import { TI_ARG_IDX } from "./tiArgIndex.js";
 import { extractBracketLists } from "../feeders/brackets.js";
-import { findDbCalls } from "../rules-db-check.js";
+import { findDbCalls } from "../rules-text.js";
 import { joinContinuationLines } from "./tiParser.js";
 import {
   buildProcessEnv,
@@ -21,6 +21,7 @@ import {
   matchParen,
   neutralizeLine,
   quotedLiteral,
+  splitMultiStatementLines,
   splitTopLevel,
   stripLineComment,
   truncateSnippet,
@@ -282,12 +283,15 @@ export function extractTiReferences(
   const callerEnv: ProcessEnv = { ...baseEnv, vars: liveVars };
   const refs: RawTiRef[] = [];
   // Multi-line-Calls auf ihre Startzeile zusammenfassen — Continuation-Zeilen werden leer.
-  const lines = joinContinuationLines(
+  const joinedText = joinContinuationLines(
     text.split("\n").map((l) => l.replace(/\r$/, "")),
-  );
+  ).join("\n");
+  const { text: splitText, lineOrigin } = splitMultiStatementLines(joinedText);
+  const lines = splitText.split("\n");
 
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    const line = lines[lineIdx]!;
+  for (let rawIdx = 0; rawIdx < lines.length; rawIdx++) {
+    const line = lines[rawIdx]!;
+    const lineIdx = (lineOrigin[rawIdx] ?? rawIdx + 1) - 1;
     if (SECTION_MARKER_RE.test(line.trim()) || line.trim() === "") {
       continue;
     }
@@ -319,7 +323,7 @@ export function extractTiReferences(
       }
 
       const argsStr = line.slice(openParen + 1, close);
-      const args = splitTopLevel(argsStr, ",").filter((a) => a !== "");
+      const args = splitTopLevel(argsStr, ",");
 
       if (SKIP_VALIDATION_FUNCS.has(funcLower)) {
         continue;
@@ -331,6 +335,9 @@ export function extractTiReferences(
           return;
         }
         const argVal = args[argIdx]!;
+        if (!argVal) {
+          return;
+        }
         let targetName = quotedLiteral(argVal);
         if (targetName === null) {
           const binding = resolveExpression(argVal, callerEnv);
@@ -471,7 +478,6 @@ const FEEDERS_MARKER_RE = /^\s*FEEDERS\s*;?\s*(?:#.*)?$/i;
  */
 function extractRulesReferences(text: string): RawRuleRef[] {
   const refs: RawRuleRef[] = [];
-  const lines = text.split("\n");
   // DB(...) calls keyed by the 0-based line of their `DB(` token.
   const dbByLine = new Map<number, string[]>();
   for (const call of findDbCalls(text)) {
@@ -480,10 +486,29 @@ function extractRulesReferences(text: string): RawRuleRef[] {
     at.push(call.cube);
     dbByLine.set(call.line - 1, at);
   }
-  let section: "rules" | "feeders" = "rules";
+  const rawLines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+  const strippedLines: string[] = [];
+  const lineStarts: number[] = [];
+  let feedersLineIdx = Infinity;
+  let offset = 0;
 
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    const line = lines[lineIdx]!.replace(/\r$/, "");
+  for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+    const line = rawLines[lineIdx]!;
+    const trimmed = line.trim();
+    const stripped =
+      trimmed === "" || isCommentLine(trimmed) ? "" : stripLineComment(line);
+    if (FEEDERS_MARKER_RE.test(trimmed) && feedersLineIdx === Infinity) {
+      feedersLineIdx = lineIdx;
+    }
+    lineStarts.push(offset);
+    strippedLines.push(stripped);
+    offset += stripped.length + 1;
+  }
+
+  // Track which lines carry rules vs feeders for DB() calls.
+  let section: "rules" | "feeders" = "rules";
+  for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+    const line = rawLines[lineIdx]!;
     const trimmed = line.trim();
     if (FEEDERS_MARKER_RE.test(trimmed)) {
       section = "feeders";
@@ -505,21 +530,30 @@ function extractRulesReferences(text: string): RawRuleRef[] {
         snippet,
       });
     }
+  }
 
-    // [...] → dimension references: every entry that names its dimension.
-    // The trailing comment is cut first, so `# ['B':'c']` is not a reference.
-    const code = stripLineComment(line);
-    for (const list of extractBracketLists(code)) {
-      for (const entry of list.entries) {
-        if (entry.dim === undefined) continue;
-        refs.push({
-          line: lineIdx,
-          section,
-          targetKind: "dimension",
-          targetName: entry.dim,
-          snippet,
-        });
-      }
+  // [...] → dimension references across single- or multi-line bracket lists.
+  const strippedBuffer = strippedLines.join("\n");
+  let curLine = 0;
+  for (const list of extractBracketLists(strippedBuffer)) {
+    while (
+      curLine + 1 < lineStarts.length &&
+      lineStarts[curLine + 1]! <= list.startIndex
+    ) {
+      curLine++;
+    }
+    const listSection: "rules" | "feeders" =
+      curLine >= feedersLineIdx ? "feeders" : "rules";
+    const snippet = truncateSnippet(rawLines[curLine] ?? "", 200);
+    for (const entry of list.entries) {
+      if (entry.dim === undefined) continue;
+      refs.push({
+        line: curLine,
+        section: listSection,
+        targetKind: "dimension",
+        targetName: entry.dim,
+        snippet,
+      });
     }
   }
   return refs;
@@ -659,7 +693,10 @@ export async function buildReferenceIndex(
     // Build env once from *all* sections concatenated so var assignments made in
     // Prolog are visible to ExecuteProcess calls in Data/Epilog (mirrors TI runtime behavior).
     const combinedText = [p.prolog, p.metadata, p.data, p.epilog].join("\n");
-    const env = buildProcessEnv(combinedText, p.parameters ?? []);
+    const envSource = splitMultiStatementLines(
+      joinContinuationLines(combinedText.split(/\r?\n/)).join("\n"),
+    ).text;
+    const env = buildProcessEnv(envSource, p.parameters ?? []);
     // Shared liveVars across all 4 sections: Prolog assignments stay visible in
     // Data/Epilog, and the flow-sensitive evaluation works across section boundaries.
     const sharedLiveVars = new Map(env.vars);

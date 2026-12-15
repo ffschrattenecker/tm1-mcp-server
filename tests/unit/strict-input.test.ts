@@ -12,7 +12,7 @@ import { ConnectionRegistry } from "../../src/connections.js";
 import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY } from "../../src/tools/annotations.js";
 import { registerRestRead } from "../../src/tools/rest/rest-read.js";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { mockLogger } from "../helpers/client-harness.js";
 
 // Fake client: records every REST call so a test can prove none was made.

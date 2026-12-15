@@ -7,7 +7,7 @@
 // the sandboxes themselves. Which sandbox a tool may touch is decided in the
 // tool layer, by TM1_MODE — not here.
 import type { TM1HttpClient } from "../http.js";
-import type { SandboxInfo } from "../../schemas/sandboxes.js";
+import type { SandboxInfo } from "../../types.js";
 import { odataKey } from "./odata-page.js";
 
 interface RawSandbox {

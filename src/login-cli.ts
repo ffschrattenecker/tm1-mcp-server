@@ -101,6 +101,17 @@ export async function runLoginCli(
     io.err(USAGE);
     return 2;
   }
+  if (
+    connection === "." ||
+    connection === ".." ||
+    connection.includes("/") ||
+    connection.includes("\\") ||
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f]/.test(connection)
+  ) {
+    io.err(`Invalid connection name "${connection}".`);
+    return 2;
+  }
   const envFile = join(connectionsDir(env), connection, ".env");
   if (!existsSync(envFile)) {
     io.err(`No connection "${connection}": ${envFile} does not exist.`);

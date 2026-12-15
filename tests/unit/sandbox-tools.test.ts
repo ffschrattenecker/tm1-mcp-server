@@ -14,14 +14,12 @@ import { describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { ConnectionRegistry } from "../../src/connections.js";
 import { registerListSandboxes } from "../../src/tools/sandboxes/list-sandboxes.js";
-import { registerCreateSandbox } from "../../src/tools/sandboxes/create-sandbox.js";
+import { registerManageSandbox } from "../../src/tools/sandboxes/manage-sandbox.js";
 import {
   registerCompareSandbox,
   cellsByCoordinate,
   diffCells,
 } from "../../src/tools/sandboxes/compare-sandbox.js";
-import { registerDiscardSandbox } from "../../src/tools/sandboxes/discard-sandbox.js";
-import { registerDeleteSandbox } from "../../src/tools/sandboxes/delete-sandbox.js";
 import { registerPublishSandbox } from "../../src/tools/sandboxes/publish-sandbox.js";
 import { captureTool } from "../helpers/client-harness.js";
 import { TM1Error, TM1ErrorCode, type MdxResult } from "../../src/types.js";
@@ -138,22 +136,22 @@ const body = (res: unknown) =>
 
 const NAMED = [
   {
-    label: "tm1_create_sandbox",
-    register: registerCreateSandbox,
+    label: "tm1_manage_sandbox(create)",
+    register: registerManageSandbox,
     method: "create" as const,
-    args: (n: string) => ({ sandboxName: n }),
+    args: (n: string) => ({ op: "create", sandboxName: n }),
   },
   {
-    label: "tm1_discard_sandbox",
-    register: registerDiscardSandbox,
+    label: "tm1_manage_sandbox(discard)",
+    register: registerManageSandbox,
     method: "discardChanges" as const,
-    args: (n: string) => ({ sandboxName: n, confirm: n }),
+    args: (n: string) => ({ op: "discard", sandboxName: n }),
   },
   {
-    label: "tm1_delete_sandbox",
-    register: registerDeleteSandbox,
+    label: "tm1_manage_sandbox(delete)",
+    register: registerManageSandbox,
     method: "delete" as const,
-    args: (n: string) => ({ sandboxName: n, confirm: n }),
+    args: (n: string) => ({ op: "delete", sandboxName: n }),
   },
 ];
 
@@ -194,10 +192,12 @@ describe("create, discard and delete name the sandbox they may touch", () => {
     },
   );
 
-  it("tm1_create_sandbox refuses an empty name", async () => {
+  it("tm1_manage_sandbox refuses an empty name", async () => {
     const f = fakeTm1("readwrite");
-    const call = toolOn(registerCreateSandbox, f.tm1, "readwrite");
-    await expect(call({ sandboxName: "   " })).rejects.toMatchObject({
+    const call = toolOn(registerManageSandbox, f.tm1, "readwrite");
+    await expect(
+      call({ op: "create", sandboxName: "   " }),
+    ).rejects.toMatchObject({
       code: TM1ErrorCode.VALIDATION_ERROR,
     });
     expect(f.sandboxes.create).not.toHaveBeenCalled();
@@ -210,9 +210,7 @@ describe("tm1_publish_sandbox", () => {
   it("is refused on a sandbox connection, before any TM1 call", async () => {
     const f = fakeTm1("sandbox");
     const call = toolOn(registerPublishSandbox, f.tm1, "sandbox");
-    await expect(
-      call({ sandboxName: "mcp-a", confirm: "mcp-a" }),
-    ).rejects.toThrow(
+    await expect(call({ sandboxName: "mcp-a" })).rejects.toThrow(
       /changes TM1 outside a sandbox, but connection "conn" is in sandbox mode/,
     );
     expect(f.sandboxes.publish).not.toHaveBeenCalled();
@@ -221,7 +219,7 @@ describe("tm1_publish_sandbox", () => {
   it("publishes on a readwrite connection", async () => {
     const f = fakeTm1("readwrite");
     const call = toolOn(registerPublishSandbox, f.tm1, "readwrite");
-    await call({ sandboxName: "Proposal-1", confirm: "Proposal-1" });
+    await call({ sandboxName: "Proposal-1" });
     expect(f.sandboxes.publish).toHaveBeenCalledWith("Proposal-1");
   });
 });
@@ -236,9 +234,9 @@ describe("every sandbox tool follows TM1's DisableSandboxing", () => {
   }> = [
     { label: "tm1_list_sandboxes", register: registerListSandboxes, args: {} },
     {
-      label: "tm1_create_sandbox",
-      register: registerCreateSandbox,
-      args: { sandboxName: "mcp-a" },
+      label: "tm1_manage_sandbox(create)",
+      register: registerManageSandbox,
+      args: { op: "create", sandboxName: "mcp-a" },
     },
     {
       label: "tm1_compare_sandbox",
@@ -249,19 +247,19 @@ describe("every sandbox tool follows TM1's DisableSandboxing", () => {
       },
     },
     {
-      label: "tm1_discard_sandbox",
-      register: registerDiscardSandbox,
-      args: { sandboxName: "mcp-a", confirm: "mcp-a" },
+      label: "tm1_manage_sandbox(discard)",
+      register: registerManageSandbox,
+      args: { op: "discard", sandboxName: "mcp-a" },
     },
     {
-      label: "tm1_delete_sandbox",
-      register: registerDeleteSandbox,
-      args: { sandboxName: "mcp-a", confirm: "mcp-a" },
+      label: "tm1_manage_sandbox(delete)",
+      register: registerManageSandbox,
+      args: { op: "delete", sandboxName: "mcp-a" },
     },
     {
       label: "tm1_publish_sandbox",
       register: registerPublishSandbox,
-      args: { sandboxName: "mcp-a", confirm: "mcp-a" },
+      args: { sandboxName: "mcp-a" },
     },
   ];
 

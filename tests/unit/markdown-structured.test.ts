@@ -11,7 +11,7 @@ import {
   payloadResponse,
   wrappedPageResponse,
 } from "../../src/tools/format.js";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY } from "../../src/tools/annotations.js";
 import { mockLogger } from "../helpers/client-harness.js";

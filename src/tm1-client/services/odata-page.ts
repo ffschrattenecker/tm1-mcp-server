@@ -41,6 +41,26 @@ export function escapeOdataLiteral(value: string): string {
  * the key. The one encoder for every service — see scripts/check-conventions.mjs
  * (no-local-enc).
  */
+import { TM1Error, TM1ErrorCode } from "../../types.js";
+import type { RequestOptions, TM1HttpClient } from "../http.js";
+
 export function odataKey(value: string): string {
   return encodeURIComponent(escapeOdataLiteral(String(value)));
+}
+
+/** Probe whether an OData entity exists; returns false on NOT_FOUND, rethrows systemic errors. */
+export async function odataExists(
+  http: TM1HttpClient,
+  path: string,
+  opts?: RequestOptions,
+): Promise<boolean> {
+  try {
+    await http.request<unknown>("GET", path, undefined, opts);
+    return true;
+  } catch (err) {
+    if (err instanceof TM1Error && err.code === TM1ErrorCode.NOT_FOUND) {
+      return false;
+    }
+    throw err;
+  }
 }

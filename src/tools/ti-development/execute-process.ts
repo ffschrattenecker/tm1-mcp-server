@@ -6,7 +6,8 @@ import { DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { startHeartbeat } from "../heartbeat.js";
-import { tailLines } from "../operations/error-log-helpers.js";
+import { tailLines } from "../operations/error-logs.js";
+import { maskSecretValues } from "../../lib/mask-secrets.js";
 import type { TM1Client } from "../../tm1-client.js";
 import type { ProcessResult } from "../../types.js";
 
@@ -48,7 +49,7 @@ async function fetchErrorLog(tm1Client: TM1Client, filename: string) {
   try {
     const raw = await tm1Client.server.getErrorLogContent(filename);
     const { body, truncated, totalLines } = tailLines(
-      raw,
+      maskSecretValues(raw),
       ERROR_LOG_TAIL_LINES,
     );
     return { filename, totalLines, truncated, content: body };
@@ -79,7 +80,7 @@ export const registerExecuteProcess = defineTool({
     "Execute a TurboIntegrator process on the TM1 server with optional parameters.",
     "Non-idempotent: each call re-runs the process — do not retry blindly on transport errors without checking server state.",
     "Before: tm1_check_process_code (syntax) and/or tm1_rest_read Processes('P')/tm1.Compile (full compile). Discover required params with tm1_get_process.",
-    "When TM1 wrote an error log for the run (failure or minor errors), its last 40 lines come back as errorLog. For cascade siblings and older logs use tm1_diagnose_process_error.",
+    "When TM1 wrote an error log for the run (failure or minor errors), its last 40 lines come back as errorLog. For cascade siblings and older logs use tm1_error_logs.",
   ],
   annotations: DESTRUCTIVE,
   taskSupport: "optional",
@@ -108,7 +109,7 @@ export const registerExecuteProcess = defineTool({
           signal,
           ...(timeoutMs ? { timeoutMs } : {}),
         }),
-        `Process '${processName}' failed at runtime. Inspect cascade with tm1_diagnose_process_error(processName='${processName}', includeRelated=true). Verify parameter shape via tm1_get_process; compile it with tm1_rest_read Processes('${processName}')/tm1.Compile before re-running.`,
+        `Process '${processName}' failed at runtime. Inspect cascade with tm1_error_logs(mode='diagnose', processName='${processName}', includeRelated=true). Verify parameter shape via tm1_get_process; compile it with tm1_rest_read Processes('${processName}')/tm1.Compile before re-running.`,
         TRANSPORT_CODES,
       );
       // TM1 names the run's own error log when it wrote one (minor errors

@@ -156,6 +156,12 @@ export function parsePath(raw: string): ParsedPath {
   const qAt = send.indexOf("?");
   const rawPath = qAt === -1 ? send : send.slice(0, qAt);
   const rawQuery = qAt === -1 ? "" : send.slice(qAt + 1);
+  if (/%2f/i.test(rawPath)) {
+    throw invalid(
+      "Path contains an encoded slash (%2F).",
+      "Use literal '/' between OData segments.",
+    );
+  }
   const path = decodePath(rawPath);
   const query = decodeOnce(rawQuery);
   const whole = `${path}?${query}`;
@@ -201,7 +207,8 @@ function isCompile(p: ParsedPath): boolean {
     p.segments.length === 2 &&
     a!.name === "processes" &&
     a!.key !== undefined &&
-    b!.op === "compile"
+    b!.name === "tm1.compile" &&
+    b!.key === undefined
   );
 }
 

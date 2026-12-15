@@ -1,4 +1,5 @@
 import { lstatSync, realpathSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { TM1Error, TM1ErrorCode } from "../types.js";
 
@@ -132,5 +133,25 @@ export function resolveLocalPath(
         `after resolving symlinks: ${inputPath}`,
     });
   }
-  return resolved;
+  return realResolved;
+}
+
+const DEFAULT_MAX_LOCAL_FILE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Read a local UTF-8 text file after verifying its size does not exceed
+ * `maxBytes` (prevents OOM DoS on large files or device nodes).
+ */
+export async function readLocalTextFile(
+  filePath: string,
+  maxBytes = DEFAULT_MAX_LOCAL_FILE_BYTES,
+): Promise<string> {
+  const info = await stat(filePath);
+  if (info.size > maxBytes) {
+    throw new TM1Error({
+      code: TM1ErrorCode.VALIDATION_ERROR,
+      message: `File "${filePath}" is ${info.size} bytes, exceeding the ${maxBytes}-byte limit.`,
+    });
+  }
+  return readFile(filePath, "utf8");
 }

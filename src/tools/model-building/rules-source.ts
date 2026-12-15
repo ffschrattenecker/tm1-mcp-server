@@ -3,12 +3,11 @@
 // full text TM1 will see. Shared by tm1_set_cube_rules (what gets written)
 // and tm1_check_cube_rule (what gets validated), so a patch can be checked
 // exactly as it will be installed without the caller rebuilding the file.
-import { promises as fs } from "node:fs";
 import { z } from "zod";
 import type { TM1Client } from "../../tm1-client.js";
-import { applyRulesPatch, type RulesEdit } from "../../lib/rules-patch.js";
+import { applyRulesPatch, type RulesEdit } from "../../lib/rules-text.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
-import { resolveLocalPath } from "../local-file.js";
+import { readLocalTextFile, resolveLocalPath } from "../local-file.js";
 
 export const RULES_SOURCE_SCHEMA = {
   rules: z
@@ -57,7 +56,7 @@ export async function resolveRulesText(
   }
   if (filePath !== undefined) {
     return {
-      text: await fs.readFile(resolveLocalPath(filePath), "utf8"),
+      text: await readLocalTextFile(resolveLocalPath(filePath)),
       mode: "file",
     };
   }

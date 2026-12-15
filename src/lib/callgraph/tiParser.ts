@@ -6,13 +6,14 @@ import {
   type TiWhileBlock,
   type TiFunctionCall,
 } from "./types.js";
-import { TI_VAR } from "../ti-identifier.js";
 import {
+  callArgs,
   isCommentLine,
   keywordPositions,
   matchParen,
   splitTopLevel,
   stripLineComment,
+  TI_VAR,
 } from "../ti-lex.js";
 
 const ASSIGN_RE = new RegExp(`^(${TI_VAR})\\s*=\\s*(.+?)\\s*;?\\s*$`);
@@ -214,14 +215,18 @@ function parseBlock(
     }
 
     // ELSEIF / ELSE are handled by the IF parser, not here
-    if (upper.startsWith("ELSEIF") || upper === "ELSE;" || upper === "ELSE") {
+    if (
+      /^ELSEIF\s*\(/i.test(trimmed) ||
+      upper === "ELSE;" ||
+      upper === "ELSE"
+    ) {
       if (terminator === "endif") {
         // Return to the IF parser to handle ELSEIF/ELSE
         return { statements, nextIndex: i };
       }
       throw new ParseError(
         lineNum,
-        `Unexpected ${upper.startsWith("ELSEIF") ? "ELSEIF" : "ELSE"} without matching IF in line ${lineNum}`,
+        `Unexpected ${/^ELSEIF\s*\(/i.test(trimmed) ? "ELSEIF" : "ELSE"} without matching IF in line ${lineNum}`,
       );
     }
 
@@ -508,16 +513,19 @@ function tryParseAssignment(
 function detectCellGet(
   expression: string,
 ): { fn: "CellGetN" | "CellGetS"; params: string[] } | undefined {
-  const match = expression.match(/\b(CellGetN|CellGetS)\s*\(([^)]*)\)/i);
+  const match = expression.match(/\b(CellGetN|CellGetS)\s*\(/i);
   if (!match) return undefined;
+
+  const openIdx = match.index! + match[0].length - 1;
+  const rawParams = callArgs(expression, openIdx);
+  if (!rawParams) return undefined;
+  const params = rawParams.map((p) => p.trim());
 
   const normalizedFn: "CellGetN" | "CellGetS" = match[1]!
     .toUpperCase()
     .includes("GETN")
     ? "CellGetN"
     : "CellGetS";
-
-  const params = splitTopLevel(match[2]!, ",");
 
   return { fn: normalizedFn, params };
 }
@@ -570,7 +578,7 @@ function parseInlineStatements(
       continue;
     }
     const upper = s.toUpperCase();
-    if (upper === "ELSE" || upper === "ELSE;" || upper.startsWith("ELSEIF")) {
+    if (upper === "ELSE" || upper === "ELSE;" || /^ELSEIF\s*\(/i.test(s)) {
       return null;
     }
     const withSemi = s.endsWith(";") ? s : s + ";";
@@ -620,8 +628,22 @@ function tryParseSingleLineIf(line: string, lineNum: number): TiIfBlock | null {
 
   const bodyText = rest.substring(0, endifStart).trim();
   const stmts = splitTopLevel(bodyText, ";").filter((st) => st !== "");
-  const thenBody = parseInlineStatements(stmts, lineNum);
+  const elseIdx = stmts.findIndex((st) => /^ELSE\s*;?$/i.test(st.trim()));
+  let thenStmts = stmts;
+  let elseStmts: string[] = [];
+  if (elseIdx !== -1) {
+    thenStmts = stmts.slice(0, elseIdx);
+    elseStmts = stmts.slice(elseIdx + 1);
+    if (elseStmts.some((st) => /^ELSE\s*;?$/i.test(st.trim()))) {
+      return null;
+    }
+  }
+  const thenBody = parseInlineStatements(thenStmts, lineNum);
   if (thenBody === null) {
+    return null;
+  }
+  const elseBody = parseInlineStatements(elseStmts, lineNum);
+  if (elseBody === null) {
     return null;
   }
 
@@ -630,7 +652,7 @@ function tryParseSingleLineIf(line: string, lineNum: number): TiIfBlock | null {
     condition,
     thenBody,
     elseIfClauses: [],
-    elseBody: [],
+    elseBody,
     line: lineNum,
   };
 }

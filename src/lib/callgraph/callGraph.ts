@@ -4,8 +4,9 @@ import type {
   CallParam,
   CallParamResolution,
   UnresolvedCall,
+  ChoreTaskRef,
 } from "./referenceIndex.js";
-import { isControlName } from "../control-name.js";
+import { isControlName } from "../tm1-name.js";
 import { lookupReferences } from "./referenceIndex.js";
 
 /**
@@ -59,6 +60,7 @@ export interface CallGraphNode {
   children: CallGraphNode[];
   cycle: boolean;
   depthLimitReached?: boolean | undefined;
+  nodeLimitReached?: boolean | undefined;
   /** Outgoing calls whose target could not be statically resolved (downstream only). */
   unresolvedCalls?: UnresolvedCall[] | undefined;
 }
@@ -68,6 +70,7 @@ type Direction = "downstream" | "upstream";
 export interface BuildCallGraphOptions {
   direction: Direction;
   maxDepth?: number; // default 20, hard safety cap
+  maxNodes?: number; // default 2000, caps exponential diamond-DAG expansion
   /**
    * Include system objects (names starting with `}`) as children/ancestors.
    * The root node is always shown regardless of this flag.
@@ -242,6 +245,8 @@ export function buildCallGraph(
   opts: BuildCallGraphOptions,
 ): CallGraphNode {
   const maxDepth = opts.maxDepth ?? 20;
+  const maxNodes = opts.maxNodes ?? 2000;
+  let totalNodes = 1;
   const includeSystem = opts.includeSystem ?? true;
   const rootEnv =
     opts.direction === "downstream" ? buildInitialEnv(start, index) : undefined;
@@ -279,11 +284,16 @@ export function buildCallGraph(
     );
 
     for (const edge of edges) {
+      if (totalNodes >= maxNodes) {
+        node.nodeLimitReached = true;
+        break;
+      }
       const nextProc =
         opts.direction === "downstream" ? edge.callee : edge.caller;
       if (!includeSystem && isControlName(nextProc)) {
         continue;
       }
+      totalNodes++;
       const childEnv =
         opts.direction === "downstream" && node.env
           ? deriveChildEnv(nextProc, edge, node.env, index)
@@ -428,4 +438,54 @@ export function buildCubeOrDimUsages(
     (a, b) => a.sourceName.localeCompare(b.sourceName) || a.line - b.line,
   );
   return result;
+}
+
+// ─── Chore Call Graph ────────────────────────────────────────────────────────
+
+interface ChoreTaskTree {
+  step: number;
+  processName: string;
+  choreParams: ChoreTaskRef["params"];
+  tree: CallGraphNode;
+}
+
+export interface ChoreGraph {
+  choreName: string;
+  tasks: ChoreTaskTree[];
+}
+
+export interface BuildChoreGraphOptions {
+  /** Mirrors the call-graph option — filters }-prefixed sub-processes. Default: true. */
+  includeSystem?: boolean;
+}
+
+/**
+ * Build one downstream tree per chore task. Task params are seeded into the
+ * task-process's root env as literals before the tree is built.
+ * Returns null if the chore is not indexed.
+ */
+export function buildChoreGraph(
+  index: ReferenceIndex,
+  choreName: string,
+  opts: BuildChoreGraphOptions = {},
+): ChoreGraph | null {
+  const tasks = index.choreTasks.get(choreName.toLowerCase());
+  if (!tasks) {
+    return null;
+  }
+
+  const includeSystem = opts.includeSystem ?? true;
+
+  const taskTrees: ChoreTaskTree[] = tasks.map((t) => ({
+    step: t.step,
+    processName: t.processName,
+    choreParams: t.params,
+    tree: buildCallGraph(index, t.processName, {
+      direction: "downstream",
+      includeSystem,
+      rootParams: t.params,
+    }),
+  }));
+
+  return { choreName, tasks: taskTrees };
 }

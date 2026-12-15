@@ -75,13 +75,11 @@ describe.skipIf(!LIVE_ENABLED)("live: write_cells address resolution", () => {
     if (!sandboxed) ctx.skip();
     await h.ok("tm1_write_cells", {
       cubeName: CUBE,
-      confirm: CUBE,
       dimensions: ["Sandboxes", ROW, MEAS],
       cells: [{ elements: ["Base", "R2", "Amount"], value: 20 }],
     });
     const r = await h.call("tm1_write_cells", {
       cubeName: CUBE,
-      confirm: CUBE,
       dimensions: ["Sandboxes", ROW],
       cells: [{ elements: ["Base", "R2"], value: 5 }],
     });
@@ -94,7 +92,6 @@ describe.skipIf(!LIVE_ENABLED)("live: write_cells address resolution", () => {
     if (!sandboxed) ctx.skip();
     const r = await h.ok("tm1_write_cells", {
       cubeName: CUBE,
-      confirm: CUBE,
       dimensions: [MEAS, ROW],
       cells: [{ elements: ["Amount", "R1"], value: 10 }],
     });
@@ -106,7 +103,6 @@ describe.skipIf(!LIVE_ENABLED)("live: write_cells address resolution", () => {
     if (!sandboxed) ctx.skip();
     await h.ok("tm1_write_cells", {
       cubeName: CUBE,
-      confirm: CUBE,
       dimensions: ["Sandboxes", ROW, MEAS],
       cells: [{ elements: [SB, "R1", "Amount"], value: 111 }],
     });

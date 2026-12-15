@@ -109,7 +109,6 @@ describe("tm1_write_cells consolidated guard", () => {
         cubeName: "Sales",
         dimensions: ["Region", "Month"],
         cells: [CELL(["Europe", "Jan"]), CELL(["Berlin", "Jan"])],
-        confirm: "Sales",
       }),
     ).rejects.toThrow(/Region:Europe/);
     expect(writeCells).not.toHaveBeenCalled();
@@ -121,7 +120,6 @@ describe("tm1_write_cells consolidated guard", () => {
       cubeName: "Sales",
       dimensions: ["Region", "Month"],
       cells: [CELL(["Berlin", "Jan"])],
-      confirm: "Sales",
     });
     expect(writeCells).toHaveBeenCalledTimes(1);
   });
@@ -132,7 +130,6 @@ describe("tm1_write_cells consolidated guard", () => {
       cubeName: "Sales",
       dimensions: ["Region", "Month"],
       cells: [CELL(["[Region].[Alt].[Europe]", "Jan"])],
-      confirm: "Sales",
     });
     expect(probed).toContain("Region/Alt");
     expect(probed).not.toContain("Region/Region");
@@ -148,7 +145,6 @@ describe("tm1_write_cells consolidated guard", () => {
         cubeName: "Sales",
         dimensions: ["Region", "Month"],
         cells: [CELL(["[Region].[Europe]", "Jan"])],
-        confirm: "Sales",
       }),
     ).rejects.toThrow(/Region:Europe/);
     expect(writeCells).not.toHaveBeenCalled();
@@ -161,7 +157,6 @@ describe("tm1_write_cells consolidated guard", () => {
         cubeName: "Sales",
         dimensions: ["Region", "Month"],
         cells: [CELL(["[Region].[Region].[A]]B]", "Jan"])],
-        confirm: "Sales",
       }),
     ).rejects.toThrow(/Region:A]B/);
     expect(writeCells).not.toHaveBeenCalled();
@@ -189,7 +184,6 @@ describe("tm1_write_cells consolidated guard", () => {
         cubeName: "Sales",
         dimensions: ["Region", "Month"],
         cells: [CELL(["Berlin", "Jan"])],
-        confirm: "Sales",
       }),
     ).rejects.toThrow(/Nothing was sent/);
     expect(writeCells).not.toHaveBeenCalled();

@@ -23,7 +23,7 @@ import {
   rethrowIfSystemicOrDenied,
 } from "./fallback.js";
 import { classifyExecution } from "./process-status.js";
-import { ignoredColumnsOf } from "../../lib/variables-ui-data.js";
+import { ignoredColumnsOf } from "../../lib/git-process.js";
 import { MASK, maskSecretValues } from "../../lib/mask-secrets.js";
 import { odataKey } from "./odata-page.js";
 

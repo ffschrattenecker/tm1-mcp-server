@@ -18,7 +18,12 @@ import {
 import type { ProcessUpdate } from "../../tm1-client/services/process-service.js";
 import { diffDs, diffParams, diffVars } from "./diff-processes.js";
 import { normalizeText, tabCodeDiff } from "../../lib/line-diff.js";
-import type { DataSource, ProcessCode } from "../../types.js";
+import {
+  TM1Error,
+  TM1ErrorCode,
+  type DataSource,
+  type ProcessCode,
+} from "../../types.js";
 import { maskCode } from "../../lib/mask-secrets.js";
 import { jsonError, jsonResult } from "../format.js";
 
@@ -60,6 +65,12 @@ export const registerUpsertProcess = defineTool({
         "When set, applies the process's HasSecurityAccess flag in the atomic PATCH.",
       ),
     mode: z.enum(["create", "update", "upsert"]).optional().default("upsert"),
+    copyFrom: z
+      .string()
+      .optional()
+      .describe(
+        "Optional source process name to clone into processName (never overwrites an existing target).",
+      ),
     preflight: z
       .boolean()
       .optional()
@@ -95,6 +106,7 @@ export const registerUpsertProcess = defineTool({
       dataSource,
       hasSecurityAccess,
       mode,
+      copyFrom,
       preflight,
       autoCompile,
       dryRun,
@@ -103,6 +115,24 @@ export const registerUpsertProcess = defineTool({
   ) => {
     const trail: string[] = [];
     const exists = await tm1Client.processes.exists(processName);
+    if (copyFrom !== undefined) {
+      if (exists) {
+        throw new TM1Error({
+          code: TM1ErrorCode.CONFLICT,
+          message: `Process '${processName}' already exists; copyFrom never overwrites.`,
+          hint: "Pick a new processName, or omit copyFrom to update the existing process.",
+        });
+      }
+      await tm1Client.processes.copy(copyFrom, processName);
+      invalidateCallgraphCache(tm1Client.connectionId);
+      return jsonResult({
+        success: true,
+        sourceName: copyFrom,
+        targetName: processName,
+        processName,
+        action: "copied",
+      });
+    }
     const modeError = deployModeError(mode, exists, processName);
     if (modeError) throw modeError;
 

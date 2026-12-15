@@ -9,13 +9,12 @@
 import type { TiStatement } from "../callgraph/types.js";
 import {
   parseTab,
+  walkStatements,
   type ProcessCodeInput,
   type TiTab,
 } from "./process-metrics.js";
-import { walkStatements } from "./walk.js";
-import { TI_VAR } from "../ti-identifier.js";
-import { quotedLiteral } from "../ti-lex.js";
-import { semanticFindings, trailingComments } from "../ti-lint/rules.js";
+import { quotedLiteral, TI_VAR } from "../ti-lex.js";
+import { semanticFindings, trailingComments } from "./ti-lint.js";
 import { maskCodeLine } from "../mask-secrets.js";
 
 type Severity = "error" | "warn" | "info";
@@ -112,12 +111,13 @@ const SIDE_EFFECT_RHS = new Set<string>([
   "executeview",
 ]);
 
+const SIDE_EFFECT_RHS_RE = new RegExp(
+  `(?<![\\w.$%])(?:${Array.from(SIDE_EFFECT_RHS).join("|")})\\s*\\(`,
+);
+
 function hasSideEffectRhs(expr: string): boolean {
-  const lo = expr.toLowerCase();
-  for (const fn of SIDE_EFFECT_RHS) {
-    if (lo.includes(fn + "(")) return true;
-  }
-  return false;
+  const stripped = expr.replace(/'(?:[^']|'')*'/g, "''").toLowerCase();
+  return SIDE_EFFECT_RHS_RE.test(stripped);
 }
 
 // Lookarounds instead of \b: \b does not fire after a trailing `.`/`$`/`%`.

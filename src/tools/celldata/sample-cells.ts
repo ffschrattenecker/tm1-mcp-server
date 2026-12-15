@@ -101,8 +101,8 @@ export const registerSampleCells = defineTool({
     const hint =
       cells.length === 0
         ? includeStrings
-          ? "No populated cells found — cube may be empty or current filters exclude data. A rule-calculated cell without a feeder never shows up in a sample: check feeders with tm1_check_feeders, or explain the cell with tm1_trace_cell_calculation."
-          : "No populated cells found — cube may be empty, all-consolidated, or current filters exclude data. A String value on a consolidation is not sampled by default: retry with includeStrings=true. A rule-calculated cell without a feeder never shows up in a sample: check feeders with tm1_check_feeders."
+          ? "No populated cells found — cube may be empty or current filters exclude data. A rule-calculated cell without a feeder never shows up in a sample: check feeders with tm1_trace_feeders(mode='check'), or explain the cell with tm1_trace_cell_calculation."
+          : "No populated cells found — cube may be empty, all-consolidated, or current filters exclude data. A String value on a consolidation is not sampled by default: retry with includeStrings=true. A rule-calculated cell without a feeder never shows up in a sample: check feeders with tm1_trace_feeders(mode='check')."
         : undefined;
 
     const elapsedMs = Date.now() - startedAt;

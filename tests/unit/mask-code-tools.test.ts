@@ -7,12 +7,9 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { TM1Client } from "../../src/tm1-client.js";
 import type { DataSource } from "../../src/types.js";
 import { registerGetProcess } from "../../src/tools/ti-development/get-process.js";
-import { registerGetAllProcessesCode } from "../../src/tools/ti-development/get-all-processes-code.js";
-import { registerExportProcessToPro } from "../../src/tools/ti-development/export-process-to-pro.js";
-import { registerExportProcessToGit } from "../../src/tools/ti-development/export-process-to-git.js";
+import { registerExportProcess } from "../../src/tools/ti-development/export-process.js";
 import { registerDiffProcesses } from "../../src/tools/ti-development/diff-processes.js";
-import { registerDiffProcessWithFile } from "../../src/tools/ti-development/diff-process-with-file.js";
-import { serializeToPro } from "../../src/lib/pro-serializer.js";
+import { serializeToPro } from "../../src/lib/pro-format.js";
 
 // Finding #1: five code-reading tools returned/wrote TI code verbatim, leaking
 // inline ODBC credentials. Each now masks the code payload by default.
@@ -183,17 +180,17 @@ const MASKED_TOOLS: Array<
     SALES_SECRET,
   ],
   [
-    "tm1_export_process_to_pro (.pro content)",
-    registerExportProcessToPro,
+    "tm1_export_process (.pro content)",
+    registerExportProcess,
     SALES,
-    { processName: "Load.Sales" },
+    { processName: "Load.Sales", format: "pro" },
     SALES_SECRET,
   ],
   [
-    "tm1_export_process_to_git (.ti content)",
-    registerExportProcessToGit,
+    "tm1_export_process (.ti content)",
+    registerExportProcess,
     SALES,
-    { processName: "Load.Sales" },
+    { processName: "Load.Sales", format: "git" },
     SALES_SECRET,
   ],
   [
@@ -204,8 +201,8 @@ const MASKED_TOOLS: Array<
     DIFF_SECRET,
   ],
   [
-    "tm1_get_all_processes_code (every tab)",
-    registerGetAllProcessesCode,
+    "tm1_get_process (bulk every tab)",
+    registerGetProcess,
     BULK,
     {},
     BULK_SECRET,
@@ -254,8 +251,9 @@ describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () 
   // ODBCOpen(..., '***'), so the file keeps the code as is; masking applies to
   // the inline copy that goes to the model.
   it("writes the unmasked .ti to disk so it re-imports intact", async () => {
-    await run(registerExportProcessToGit, client, {
+    await run(registerExportProcess, client, {
       processName: "Load.Sales",
+      format: "git",
       writeToDir: root,
     });
     const onDisk = await fs.readFile(path.join(root, "Load.Sales.ti"), "utf8");
@@ -267,8 +265,9 @@ describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () 
   // must NOT be echoed back — otherwise every export doubles into the context
   // window. Metadata (filenames, counts, writtenTo paths) still comes back.
   it("omits json/ti from the response when writeToDir is set", async () => {
-    const text = await run(registerExportProcessToGit, client, {
+    const text = await run(registerExportProcess, client, {
       processName: "Load.Sales",
+      format: "git",
       writeToDir: root,
     });
     const res = JSON.parse(text) as Record<string, unknown>;
@@ -286,8 +285,9 @@ describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () 
   // confinement instead of surfacing a raw ENOENT.
   it("creates a missing subdirectory below the root before writing", async () => {
     const nested = path.join(root, "exports", "sales");
-    const text = await run(registerExportProcessToGit, client, {
+    const text = await run(registerExportProcess, client, {
       processName: "Load.Sales",
+      format: "git",
       writeToDir: nested,
     });
     const res = JSON.parse(text) as Record<string, unknown>;
@@ -302,11 +302,12 @@ describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () 
     expect(onDisk).toContain(SALES_SECRET);
   });
 
-  // The same ENOENT gap existed on tm1_export_process_to_pro's writeToFile.
-  it("tm1_export_process_to_pro creates missing parent dirs for writeToFile", async () => {
+  // The same ENOENT gap existed on tm1_export_process writeToFile.
+  it("tm1_export_process creates missing parent dirs for writeToFile", async () => {
     const target = path.join(root, "pro", "deep", "Load.Sales.pro");
-    const text = await run(registerExportProcessToPro, client, {
+    const text = await run(registerExportProcess, client, {
       processName: "Load.Sales",
+      format: "pro",
       writeToFile: target,
     });
     const res = JSON.parse(text) as Record<string, unknown>;
@@ -318,8 +319,9 @@ describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () 
   });
 
   it("echoes json/ti inline when writeToDir is omitted", async () => {
-    const text = await run(registerExportProcessToGit, client, {
+    const text = await run(registerExportProcess, client, {
       processName: "Load.Sales",
+      format: "git",
     });
     const res = JSON.parse(text) as Record<string, unknown>;
     expect(typeof res.json).toBe("string");
@@ -344,8 +346,8 @@ describe("tm1_diff_process_with_file masks both sides before diffing", () => {
   });
 
   it("reports the prolog tab identical when only the password differs (default mask)", async () => {
-    const text = await run(registerDiffProcessWithFile, client, {
-      content: fileContent,
+    const text = await run(registerDiffProcesses, client, {
+      proContent: fileContent,
     });
     const parsed = JSON.parse(text) as {
       tabs: Array<{ tab: string; identical: boolean }>;
@@ -357,8 +359,8 @@ describe("tm1_diff_process_with_file masks both sides before diffing", () => {
   });
 
   it("reports the prolog tab differing when maskSecrets=false", async () => {
-    const text = await run(registerDiffProcessWithFile, client, {
-      content: fileContent,
+    const text = await run(registerDiffProcesses, client, {
+      proContent: fileContent,
       maskSecrets: false,
     });
     const parsed = JSON.parse(text) as {
@@ -387,7 +389,7 @@ describe("tm1_get_all_processes_code summary mode", () => {
   ]);
 
   it("returns per-process line metrics and no code bodies", async () => {
-    const text = await run(registerGetAllProcessesCode, client, {
+    const text = await run(registerGetProcess, client, {
       summary: true,
     });
     const parsed = JSON.parse(text) as {
@@ -413,7 +415,7 @@ describe("tm1_get_all_processes_code summary mode", () => {
   });
 
   it("leaks no credentials even with maskSecrets=false (no code returned)", async () => {
-    const text = await run(registerGetAllProcessesCode, client, {
+    const text = await run(registerGetProcess, client, {
       summary: true,
       maskSecrets: false,
     });
@@ -422,7 +424,7 @@ describe("tm1_get_all_processes_code summary mode", () => {
   });
 
   it("default mode is unchanged: tab bodies present, no metric fields", async () => {
-    const text = await run(registerGetAllProcessesCode, client, {});
+    const text = await run(registerGetProcess, client, {});
     const parsed = JSON.parse(text) as {
       processes: Array<Record<string, unknown>>;
     };
@@ -433,7 +435,7 @@ describe("tm1_get_all_processes_code summary mode", () => {
 
 // Token-opt 2026-07-18: full-code responses default-cap at 50 processes
 // (server-side $top); summary mode still surveys the whole model by default.
-describe("tm1_get_all_processes_code default cap", () => {
+describe("tm1_get_process bulk default cap", () => {
   const rows = Array.from({ length: 60 }, (_, i) => ({
     name: `Proc.${String(i).padStart(2, "0")}`,
     prolog: "x = 1;",
@@ -445,7 +447,7 @@ describe("tm1_get_all_processes_code default cap", () => {
   const client = bulkCodeClient(rows);
 
   it("caps full-code responses at 50 by default and flags truncation", async () => {
-    const text = await run(registerGetAllProcessesCode, client, {});
+    const text = await run(registerGetProcess, client, {});
     const parsed = JSON.parse(text) as {
       count: number;
       countIsExact: boolean;
@@ -463,7 +465,7 @@ describe("tm1_get_all_processes_code default cap", () => {
   it("flags count as inexact lower bound when truncated and @odata.count is absent", async () => {
     const noCountClient = bulkCodeClient(rows, { omitCount: true });
     const parsed = JSON.parse(
-      await run(registerGetAllProcessesCode, noCountClient, {}),
+      await run(registerGetProcess, noCountClient, {}),
     ) as {
       count: number;
       countIsExact: boolean;
@@ -491,9 +493,11 @@ describe("tm1_get_all_processes_code default cap", () => {
       true,
     ],
   ])("%s", async (_label, input, returned, truncated) => {
-    const parsed = JSON.parse(
-      await run(registerGetAllProcessesCode, client, input),
-    ) as { count: number; returned: number; truncated: boolean };
+    const parsed = JSON.parse(await run(registerGetProcess, client, input)) as {
+      count: number;
+      returned: number;
+      truncated: boolean;
+    };
     expect(parsed.returned).toBe(returned);
     expect(parsed.truncated).toBe(truncated);
     expect(parsed.count).toBe(60);

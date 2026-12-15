@@ -5,8 +5,8 @@ import { z } from "zod";
 // Param-name regex: matches typical credential identifiers (case-insensitive).
 // Kept conservative — false positives turn legitimate parameter values into
 // "***" in audit reports, so we err on the side of obvious credential names.
-const SECRET_NAME_RE =
-  /pass(?:wd|word)?|pwd|secret|token|api[_-]?key|^key$|credential|auth/i;
+export const SECRET_NAME_RE =
+  /pass(?:wd|word)?|pwd|secret|token|api[_-]?key|(?:private|signing|encryption|access|ssl|tls|license|master)[_-]?key$|^key$|credential|auth/i;
 
 export const MASK = "***";
 
@@ -51,8 +51,20 @@ export function maskSecretValues(text: string): string {
   return text
     .replace(CONN_CREDENTIAL_RE, (_m, key, eq) => `${key}${eq}${MASK}`)
     .replace(
-      /\b(pass(?:wd|word)?|secret|token|api[_-]?key|credential)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;)}\]]+)/gi,
-      (_m, key, sep) => `${key}${sep}${MASK}`,
+      /\b(Authorization\s*:\s*(?:Bearer|Basic|CAMNamespace|CAMPassport)\s+)(\S+)/gi,
+      (_m, prefix) => `${prefix}${MASK}`,
+    )
+    .replace(
+      /\b(Cookie\s*:\s*[^\r\n;]*TM1SessionId=)([^\r\n;\s]+)/gi,
+      (_m, prefix) => `${prefix}${MASK}`,
+    )
+    .replace(
+      /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi,
+      (_m, pre, _sec, at) => `${pre}${MASK}${at}`,
+    )
+    .replace(
+      /(["']?)\b(pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential)\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;)}\]]+)/gi,
+      (_m, q, key, sep) => `${q}${key}${q}${sep}${MASK}`,
     );
 }
 
@@ -67,23 +79,37 @@ export function resolveMaskSecrets(requested: boolean | undefined): boolean {
   return process.env.TM1_ALLOW_UNMASKED_SECRETS !== "true";
 }
 
-// Mask the 3rd argument of ODBCOpen(dsn, user, password) and the 3rd+ args of
-// ExecuteCommand variants where the password tends to live. Also mask any
-// quoted literal that follows a credential keyword.
+const TI_QUOTED = `(?:'(?:[^']|'')*'|"(?:[^"]|"")*")`;
+
+// Mask the 3rd argument of ODBCOpen/ODBCOpenEx(dsn, user, password) and the
+// 3rd+ args or password flags of ExecuteCommand, plus any quoted literal that
+// follows a credential keyword.
 export function maskCodeLine(line: string): string {
   let out = line;
 
-  // ODBCOpen('dsn','user','password')  → mask 3rd arg
+  // ODBCOpen[Ex]('dsn','user','password')  → mask 3rd arg
   out = out.replace(
-    /\b(ODBCOpen\s*\(\s*(?:'[^']*'|"[^"]*"|[^,]*)\s*,\s*(?:'[^']*'|"[^"]*"|[^,]*)\s*,\s*)(?:'[^']*'|"[^"]*")/gi,
+    new RegExp(
+      `\\b(ODBCOpen(?:Ex)?\\s*\\(\\s*(?:${TI_QUOTED}|[^,]*)\\s*,\\s*(?:${TI_QUOTED}|[^,]*)\\s*,\\s*)${TI_QUOTED}`,
+      "gi",
+    ),
     (_m, prefix) => `${prefix}'${MASK}'`,
   );
 
   // <credentialKeyword> = 'value'  → mask the literal
   // Matches:  pPwd = 'foo'  | sPassword := "bar"  | gToken<-'baz'
   out = out.replace(
-    /(\b(?:[a-z_][a-z0-9_]*)?(?:pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential)[a-z0-9_]*\s*(?:=|:=|<-)\s*)(?:'[^']*'|"[^"]*")/gi,
+    new RegExp(
+      `(\\b(?:[a-z_][a-z0-9_]*)?(?:pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential)[a-z0-9_]*\\s*(?:=|:=|<-)\\s*)${TI_QUOTED}`,
+      "gi",
+    ),
     (_m, prefix) => `${prefix}'${MASK}'`,
+  );
+
+  // ExecuteCommand password flags like `-p secret`, `--password=secret`
+  out = out.replace(
+    /(\bExecuteCommand\b[^\r\n]*?(?:--?pass(?:word)?|--?pwd)(?:\s*=\s*|\s+))([^\s'"`]+|'[^']*'|"[^"]*")/gi,
+    (_m, prefix) => `${prefix}${MASK}`,
   );
 
   // Connection-string credential pairs embedded INSIDE a string literal, e.g.
@@ -115,16 +141,36 @@ export function maskCode(code: string): string {
 // config dumps (e.g. the full TM1 /Configuration object surfaced under
 // `_raw`) before they leave the server, so a password sitting under
 // Access.LDAP.Password or Access.Authentication.* never leaks unmasked.
-export function maskSecretsDeep(value: unknown): unknown {
+export function maskSecretsDeep(
+  value: unknown,
+  seen: WeakSet<object> = new WeakSet(),
+): unknown {
+  if (typeof value === "string") {
+    return maskSecretValues(value);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
   if (Array.isArray(value)) {
-    return value.map((v) => maskSecretsDeep(v));
+    return value.map((v) => maskSecretsDeep(v, seen));
   }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = isSecretName(k) ? MASK : maskSecretsDeep(v);
+  const obj = value as Record<string, unknown>;
+  const namedSecret =
+    typeof obj.Name === "string" && isSecretName(obj.Name) && "Value" in obj;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") {
+      continue;
     }
-    return out;
+    if (namedSecret && k === "Value") {
+      out[k] = MASK;
+    } else {
+      out[k] = isSecretName(k) ? MASK : maskSecretsDeep(v, seen);
+    }
   }
-  return value;
+  return out;
 }

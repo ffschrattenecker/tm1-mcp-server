@@ -12,18 +12,6 @@ export class SecurityService {
   constructor(private readonly http: TM1HttpClient) {}
 
   /**
-   * List TM1 users (clients) with their group memberships.
-   * GET /api/v1/Users?$expand=Groups
-   */
-  async listClients(): Promise<Client[]> {
-    const res = await this.http.request<{ value: Client[] }>(
-      "GET",
-      "/api/v1/Users?$select=Name,FriendlyName,Type,Enabled&$expand=Groups",
-    );
-    return res.value;
-  }
-
-  /**
    * Fetch a single TM1 user with group memberships, or the currently
    * authenticated user (`ActiveUser`) when `userName` is omitted.
    */

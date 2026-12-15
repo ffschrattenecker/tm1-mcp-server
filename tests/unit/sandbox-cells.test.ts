@@ -63,7 +63,6 @@ const ARGS = {
   cubeName: "Sales",
   dimensions: CUBE,
   cells: [{ elements: ["Berlin", "Jan"], value: 42 }],
-  confirm: "Sales",
 };
 
 describe("tm1_write_cells under TM1_MODE=sandbox", () => {
@@ -92,7 +91,6 @@ describe("tm1_write_cells under TM1_MODE=sandbox", () => {
         dimensions: ["}Cubes", "}Groups"],
         cells: [{ elements: ["Sales", "Viewers"], value: "WRITE" }],
         sandbox: "mcp-whatif",
-        confirm: "}CubeSecurity",
       }),
     ).rejects.toMatchObject({ code: TM1ErrorCode.PERMISSION_DENIED });
     expect(sent()).toBe(false);
@@ -108,7 +106,6 @@ describe("tm1_write_cells under TM1_MODE=sandbox", () => {
         dimensions: ["}Cubes", "}Groups"],
         cells: [{ elements: ["Sales", "Viewers"], value: "WRITE" }],
         sandbox: "mcp-whatif",
-        confirm: " }CubeSecurity",
       }),
     ).rejects.toThrow(/control cube/);
     expect(sent()).toBe(false);
@@ -223,7 +220,6 @@ describe("tm1_write_cells under TM1_MODE=readwrite", () => {
       cubeName: "}CubeSecurity",
       dimensions: ["}Cubes", "}Groups"],
       cells: [{ elements: ["Sales", "Viewers"], value: "WRITE" }],
-      confirm: "}CubeSecurity",
     });
     expect(spies.writeCells).toHaveBeenCalledTimes(1);
   });

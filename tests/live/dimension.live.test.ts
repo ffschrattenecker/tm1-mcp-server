@@ -438,7 +438,6 @@ describe.skipIf(!LIVE_ENABLED)("live: element batches", () => {
     const r = await h.ok("tm1_delete_elements", {
       dimensionName: BATCH,
       elementNames: ["L10", "L11", "NOPE"],
-      confirm: BATCH,
     });
     expect(r.json).toMatchObject({
       success: false,

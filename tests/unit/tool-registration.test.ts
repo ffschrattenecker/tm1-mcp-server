@@ -5,10 +5,8 @@ import { registerAllTools } from "../../src/tools/index.js";
 // Every tool declares its annotation in its defineTool() spec; the import
 // above has run them all.
 import { allSpecs } from "../../src/tools/define-tool.js";
-import {
-  withAnnotations,
-  deriveTitle,
-} from "../../src/tools/with-annotations.js";
+import { deriveTitle } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { mockLogger } from "../helpers/client-harness.js";
 
 const TOOL_META = allSpecs();
@@ -129,9 +127,7 @@ describe("structuredContent projection", () => {
       prefixSegments: 1,
       groups: [{ prefix: "Load", count: 2 }],
     };
-    const { cb } = registerFake("tm1_list_processes_grouped", () =>
-      mkResult(good),
-    );
+    const { cb } = registerFake("tm1_list_connections", () => mkResult(good));
     const result = (await cb()) as {
       isError?: boolean;
       structuredContent?: unknown;
@@ -153,12 +149,7 @@ describe("sandbox mode", () => {
   // Sandbox mode is read-only plus the sandboxScoped writes. Each of them
   // refuses base data and foreign sandboxes itself. tm1_list_sandboxes and
   // tm1_compare_sandbox are read-only, so they are in the read-only set.
-  const SANDBOX_SCOPED_WRITES = [
-    "tm1_write_cells",
-    "tm1_create_sandbox",
-    "tm1_discard_sandbox",
-    "tm1_delete_sandbox",
-  ];
+  const SANDBOX_SCOPED_WRITES = ["tm1_write_cells", "tm1_manage_sandbox"];
 
   it("registers the read-only tools plus the sandboxScoped writes", () => {
     const sandbox = collectRegisteredNames("sandbox");

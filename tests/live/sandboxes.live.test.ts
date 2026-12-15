@@ -49,7 +49,6 @@ type Listed = { name: string; managed: boolean };
 
 const writeCell = (value: number, sandbox?: string) => ({
   cubeName: CUBE,
-  confirm: CUBE,
   dimensions: [ROW, MEAS],
   cells: [{ elements: ["R1", "Amount"], value }],
   sandbox,
@@ -122,7 +121,8 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
 
     it("creates the managed sandbox and lists it", async (ctx) => {
       if (!sandboxing) ctx.skip();
-      const created = await h.ok("tm1_create_sandbox", {
+      const created = await h.ok("tm1_manage_sandbox", {
+        action: "create",
         sandboxName: MANAGED,
       });
       expect(created.json.success).toBe(true);
@@ -164,9 +164,9 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
 
     it("discard empties the sandbox and keeps it", async (ctx) => {
       if (!sandboxing) ctx.skip();
-      await h.ok("tm1_discard_sandbox", {
+      await h.ok("tm1_manage_sandbox", {
+        action: "discard",
         sandboxName: MANAGED,
-        confirm: MANAGED,
       });
       const r = await h.ok("tm1_compare_sandbox", {
         sandboxName: MANAGED,
@@ -184,7 +184,6 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       await h.ok("tm1_write_cells", writeCell(30, MANAGED));
       await h.ok("tm1_publish_sandbox", {
         sandboxName: MANAGED,
-        confirm: MANAGED,
       });
       expect(await cellAt(h)).toBe(30);
       // TM1 may keep or drop the sandbox after a publish. Both the next block
@@ -209,14 +208,17 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       if (!sandboxing) ctx.skip();
       const results = [
         await sb.call("tm1_write_cells", writeCell(99, FOREIGN)),
-        await sb.call("tm1_create_sandbox", { sandboxName: FOREIGN }),
-        await sb.call("tm1_discard_sandbox", {
+        await sb.call("tm1_manage_sandbox", {
+          action: "create",
           sandboxName: FOREIGN,
-          confirm: FOREIGN,
         }),
-        await sb.call("tm1_delete_sandbox", {
+        await sb.call("tm1_manage_sandbox", {
+          action: "discard",
           sandboxName: FOREIGN,
-          confirm: FOREIGN,
+        }),
+        await sb.call("tm1_manage_sandbox", {
+          action: "delete",
+          sandboxName: FOREIGN,
         }),
       ];
       for (const r of results) {
@@ -230,7 +232,6 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       const r = await sb.call("tm1_write_cells", {
         ...writeCell(1, MANAGED),
         cubeName: CONTROL,
-        confirm: CONTROL,
       });
       expect(r.isError).toBe(true);
       expect(r.json.code).toBe("PERMISSION_DENIED");
@@ -243,14 +244,16 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       await expect(
         sb.call("tm1_publish_sandbox", {
           sandboxName: MANAGED,
-          confirm: MANAGED,
         }),
       ).rejects.toThrow(/not registered/);
     });
 
     it("creates, writes, reads and deletes a managed sandbox", async (ctx) => {
       if (!sandboxing) ctx.skip();
-      await sb.ok("tm1_create_sandbox", { sandboxName: MANAGED });
+      await sb.ok("tm1_manage_sandbox", {
+        action: "create",
+        sandboxName: MANAGED,
+      });
       const row = (await listSandboxes(sb)).find((s) => s.name === MANAGED);
       expect(row?.managed).toBe(true);
 
@@ -259,9 +262,9 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       expect(await cellAt(sb, MANAGED)).toBe(40);
       expect(await cellAt(h)).toBe(30);
 
-      await sb.ok("tm1_delete_sandbox", {
+      await sb.ok("tm1_manage_sandbox", {
+        action: "delete",
         sandboxName: MANAGED,
-        confirm: MANAGED,
       });
       expect((await listSandboxes(sb)).some((s) => s.name === MANAGED)).toBe(
         false,

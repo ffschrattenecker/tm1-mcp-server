@@ -11,7 +11,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import { z, type ZodRawShape } from "zod";
 import type { TM1Client } from "../tm1-client.js";
-import { ConnectionRegistry } from "../connections.js";
+import { ConnectionRegistry, type ConnectionInfo } from "../connections.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
 import type { Tm1ToolAnnotations } from "./annotations.js";
 import type { McpToolResult } from "./error-format.js";
@@ -180,6 +180,47 @@ export function specFor(name: string): ResolvedSpec | undefined {
 /** Every spec defined so far. Used by the lint gates and by tests. */
 export function allSpecs(): ReadonlyMap<string, ResolvedSpec> {
   return SPECS;
+}
+
+export function gateConnection(
+  spec: {
+    name: string;
+    annotations: Tm1ToolAnnotations;
+    sandboxScoped?: boolean;
+    version?: 11 | 12;
+  },
+  info: ConnectionInfo,
+): ConnectionInfo {
+  if (!spec.annotations.readOnlyHint && info.mode === "readonly") {
+    throw new TM1Error({
+      code: TM1ErrorCode.PERMISSION_DENIED,
+      message: `${spec.name} changes TM1, but connection "${info.name}" is readonly.`,
+      hint:
+        info.modeReason ??
+        "Set TM1_MODE=readwrite in that connection's .env to allow writes.",
+    });
+  }
+  if (
+    !spec.annotations.readOnlyHint &&
+    info.mode === "sandbox" &&
+    !spec.sandboxScoped
+  ) {
+    throw new TM1Error({
+      code: TM1ErrorCode.PERMISSION_DENIED,
+      message: `${spec.name} changes TM1 outside a sandbox, but connection "${info.name}" is in sandbox mode.`,
+      hint:
+        info.modeReason ??
+        "Set TM1_MODE=readwrite in that connection's .env to allow writes outside sandboxes.",
+    });
+  }
+  if (spec.version !== undefined && info.version !== spec.version) {
+    throw new TM1Error({
+      code: TM1ErrorCode.UNSUPPORTED_OPERATION,
+      message: `${spec.name} needs TM1 v${spec.version}; connection "${info.name}" is v${info.version}.`,
+      hint: `Pick a v${spec.version} connection, or use the v${spec.version} equivalent.`,
+    });
+  }
+  return info;
 }
 
 export function defineTool<I extends ZodRawShape>(

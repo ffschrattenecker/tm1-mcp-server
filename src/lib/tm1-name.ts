@@ -35,3 +35,8 @@ export const splitDimensionHierarchy = (
     ? { dimension: name, hierarchy: name }
     : { dimension: name.slice(0, idx), hierarchy: name.slice(idx + 1) };
 };
+
+/**
+ * Shared predicate for TM1 control objects (names starting with `}`).
+ */
+export const isControlName = (name: string): boolean => name.startsWith("}");

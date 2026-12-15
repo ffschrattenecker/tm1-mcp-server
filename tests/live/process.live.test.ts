@@ -121,7 +121,6 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
     const r = await h.ok("tm1_execute_process", {
       processName: PROC_A,
       parameters: { pAmount: 5 },
-      confirm: PROC_A,
     });
     expect(r.json).toMatchObject({
       success: true,
@@ -129,15 +128,15 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
     });
   });
 
-  it("copy_process clones PROC_A to PROC_B", async () => {
-    const r = await h.ok("tm1_copy_process", {
-      sourceName: PROC_A,
-      targetName: PROC_B,
+  it("upsert_process copyFrom clones PROC_A to PROC_B", async () => {
+    const r = await h.ok("tm1_upsert_process", {
+      copyFrom: PROC_A,
+      processName: PROC_B,
     });
     expect(r.json).toMatchObject({
       success: true,
-      sourceName: PROC_A,
-      targetName: PROC_B,
+      copiedFrom: PROC_A,
+      processName: PROC_B,
     });
   });
 
@@ -155,8 +154,9 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
     expect(JSON.stringify(r.json)).toContain("identical");
   });
 
-  it("diagnose_process_error returns a structured (possibly empty) log set", async () => {
-    const r = await h.ok("tm1_diagnose_process_error", {
+  it("tm1_error_logs diagnose returns a structured (possibly empty) log set", async () => {
+    const r = await h.ok("tm1_error_logs", {
+      mode: "diagnose",
       processName: PROC_A,
       includeRelated: false,
     });
@@ -181,7 +181,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
 
     // diagnose accepts a process name and returns a structured envelope
     // regardless of whether a runtime error log exists.
-    const diag = await h.ok("tm1_diagnose_process_error", {
+    const diag = await h.ok("tm1_error_logs", {
+      mode: "diagnose",
       processName: PROC_BAD,
       includeRelated: false,
     });
@@ -191,14 +192,7 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
     });
   });
 
-  it("tm1_rest_write DELETE removes PROC_B (confirm gate)", async () => {
-    const refused = await h.call("tm1_rest_write", {
-      method: "DELETE",
-      path: seg("Processes", PROC_B),
-      confirm: "wrong",
-    });
-    expect(refused.isError).toBe(true);
-    expect(await names(h, "Processes", PROC_B)).toContain(PROC_B);
+  it("tm1_rest_write DELETE removes PROC_B", async () => {
     await restWrite(h, "DELETE", seg("Processes", PROC_B));
     // Gone now: get_process should error.
     const gone = await h.call("tm1_get_process", { processName: PROC_B });
@@ -217,7 +211,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
       });
 
       // 2. Export: hasSecurityAccess must be carried into the exported JSON.
-      const exp1 = await h.ok("tm1_export_process_to_git", {
+      const exp1 = await h.ok("tm1_export_process", {
+        format: "git",
         processName: PROC_GIT_SRC,
       });
       expect(exp1.json.hasSecurityAccess).toBe(true);
@@ -228,7 +223,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
         `"Name": "${PROC_GIT_SRC}"`,
         `"Name": "${PROC_GIT_DST}"`,
       );
-      const imp = await h.ok("tm1_import_process_from_git", {
+      const imp = await h.ok("tm1_import_process", {
+        format: "git",
         jsonContent: retargeted,
         tiContent: exp1.json.ti,
         mode: "upsert",
@@ -238,7 +234,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
 
       // 4. Re-export the second process: hasSecurityAccess must have survived
       // the second hop too.
-      const exp2 = await h.ok("tm1_export_process_to_git", {
+      const exp2 = await h.ok("tm1_export_process", {
+        format: "git",
         processName: PROC_GIT_DST,
       });
       expect(exp2.json.hasSecurityAccess).toBe(true);
@@ -294,7 +291,6 @@ describe.skipIf(!LIVE_ENABLED)("live: process deploy safety", () => {
     const r = await h.call("tm1_upsert_process", {
       processName: PROC,
       prolog: "CellPutN(1, 'Sales Plan', 'a', 'b');",
-      confirm: PROC,
     });
     expect(r.isError).toBe(true);
     expect(r.json).toMatchObject({
@@ -310,14 +306,12 @@ describe.skipIf(!LIVE_ENABLED)("live: process deploy safety", () => {
     await h.ok("tm1_upsert_process", {
       processName: PROC,
       epilog: "CellGetN('Sales Plan', 'a');",
-      confirm: PROC,
       preflight: false,
     });
     // Only the prolog is sent; the installed epilog still names the cube.
     const r = await h.call("tm1_upsert_process", {
       processName: PROC,
       prolog: "nX = 3;",
-      confirm: PROC,
     });
     expect(r.isError).toBe(true);
     expect(r.json.issues[0]).toMatchObject({
@@ -338,7 +332,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process deploy safety", () => {
       ].join("\r\n"),
     });
     expect(r.json.action).toBe("created");
-    const refs = await h.ok("tm1_validate_process_refs", {
+    const refs = await h.ok("tm1_check_process_code", {
+      checkRefs: true,
       processName: GUARDED,
     });
     expect(refs.json).toMatchObject({ unresolved: 0, partial: false });
@@ -391,8 +386,9 @@ describe.skipIf(!LIVE_ENABLED)("live: process .pro files", () => {
     }
   });
 
-  it("export_process_to_pro returns inline .pro content", async () => {
-    const r = await h.ok("tm1_export_process_to_pro", {
+  it("export_process pro returns inline .pro content", async () => {
+    const r = await h.ok("tm1_export_process", {
+      format: "pro",
       processName: PRO_SRC,
     });
     expect(r.json).toMatchObject({
@@ -404,18 +400,19 @@ describe.skipIf(!LIVE_ENABLED)("live: process .pro files", () => {
     proContent = r.json.content as string;
   });
 
-  it("diff_process_with_file reports identical against its own export", async () => {
+  it("diff_processes with filePath/content reports identical against its own export", async () => {
     expect(proContent).not.toBe("");
-    const r = await h.ok("tm1_diff_process_with_file", {
+    const r = await h.ok("tm1_diff_processes", {
       content: proContent,
       processName: PRO_SRC,
     });
     expect(r.json).toMatchObject({ processName: PRO_SRC, identical: true });
   });
 
-  it("import_pro_file creates a new process from .pro content", async () => {
+  it("import_process pro creates a new process from .pro content", async () => {
     expect(proContent).not.toBe("");
-    const r = await h.ok("tm1_import_pro_file", {
+    const r = await h.ok("tm1_import_process", {
+      format: "pro",
       content: proContent,
       processName: PRO_IMPORT,
       mode: "create",
@@ -442,7 +439,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process .pro files", () => {
     vi.stubEnv("TM1_LOCAL_FILE_ROOT", "");
     let r;
     try {
-      r = await h.ok("tm1_install_pro_bundle", {
+      r = await h.ok("tm1_import_process", {
+        format: "pro",
         directory: bundleDir,
         dryRun: true,
         preflight: true,

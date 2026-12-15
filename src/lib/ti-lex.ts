@@ -7,7 +7,11 @@
 //   - a string does not span lines: an unterminated one ends at end-of-line,
 //     so it cannot swallow the rest of the text.
 
-import { TI_VAR } from "./ti-identifier.js";
+/**
+ * A TI variable name as TM1 accepts it (`v.A`, `v$A`, `v%A`, ``v`A``).
+ * Function names stay `\w`-only; this is for variables.
+ */
+export const TI_VAR = "[A-Za-z_][\\w.$%`]*";
 
 /** Caps the argument walk of callArgs so an unterminated call cannot scan a whole tab. */
 const ARG_SCAN_MAX_CHARS = 2000;
@@ -195,4 +199,68 @@ export function keywordPositions(text: string, keyword: string): number[] {
     found.push(i);
   }
   return found;
+}
+
+/**
+ * Splits multi-statement TI lines (`; stmt2`) onto separate lines while
+ * preserving string literals and `#` comments. `lineOrigin[i]` is the
+ * 1-based source line that normalized line `i + 1` came from.
+ */
+export function splitMultiStatementLines(src: string): {
+  text: string;
+  lineOrigin: number[];
+} {
+  let out = "";
+  const lineOrigin = [1];
+  let srcLine = 1;
+  const copy = (c: string) => {
+    out += c;
+    if (c === "\n") {
+      srcLine++;
+      lineOrigin.push(srcLine);
+    }
+  };
+  let inString = false;
+  let inLineComment = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]!;
+    if (inLineComment) {
+      copy(c);
+      if (c === "\n") inLineComment = false;
+      continue;
+    }
+    if (inString) {
+      copy(c);
+      if (c === "'") {
+        if (src[i + 1] === "'") {
+          copy("'");
+          i++;
+        } else {
+          inString = false;
+        }
+      }
+      continue;
+    }
+    if (c === "'") {
+      inString = true;
+      copy(c);
+      continue;
+    }
+    if (c === "#") {
+      inLineComment = true;
+      copy(c);
+      continue;
+    }
+    if (c === ";") {
+      copy(c);
+      const next = src[i + 1];
+      if (next !== undefined && next !== "\n" && next !== "\r") {
+        out += "\n";
+        lineOrigin.push(srcLine);
+      }
+      continue;
+    }
+    copy(c);
+  }
+  return { text: out, lineOrigin };
 }

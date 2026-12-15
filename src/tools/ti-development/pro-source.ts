@@ -1,11 +1,10 @@
 // A .pro file handed over either as a host `filePath` or as inline `content`,
 // parsed once. Shared by the tools that read a .pro body (import, diff, validate
 // refs), so the input fields and the "which source" rule live in one place.
-import { promises as fs } from "node:fs";
 import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
-import { parseProFile } from "../../lib/pro-parser.js";
-import { resolveLocalPath } from "../local-file.js";
+import { parseProFile } from "../../lib/pro-format.js";
+import { readLocalTextFile, resolveLocalPath } from "../local-file.js";
 
 export const PRO_SOURCE_SCHEMA = {
   filePath: z
@@ -36,6 +35,6 @@ export async function loadProSource({
   }
   const body = content
     ? content
-    : await fs.readFile(resolveLocalPath(filePath!), "utf8");
+    : await readLocalTextFile(resolveLocalPath(filePath!));
   return parseProFile(body);
 }

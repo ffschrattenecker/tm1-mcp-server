@@ -119,6 +119,9 @@ export function chunkedStore(open: (account: string) => RawEntry): SecretStore {
       const head = open(account).getPassword();
       if (!head?.startsWith(CHUNK_HEADER)) return head ?? undefined;
       const n = partsOf(head);
+      if (n <= 0) {
+        throw new Error(`Malformed chunked secret header for ${account}`);
+      }
       let value = "";
       for (let i = 1; i <= n; i++) {
         const part = open(`${account}#${i}`).getPassword();

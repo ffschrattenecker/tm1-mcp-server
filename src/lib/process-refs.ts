@@ -47,12 +47,20 @@
 // AttrPut*/ElementAttrPut* on that element later in the same tab fails with
 // "Element not found" on the run that creates it (11.8.03500). Kind
 // "uncommittedElement"; *Direct inserts are not flagged.
-import { isControlName } from "./control-name.js";
 import { buildProcessEnv, type ProcessEnv } from "./callgraph/variableEnv.js";
+import { joinContinuationLines } from "./callgraph/tiParser.js";
 import { TI_ARG_IDX } from "./callgraph/tiArgIndex.js";
 import { mapSettledWithConcurrency } from "./concurrency.js";
-import { callArgs, quotedLiteral, truncateSnippet } from "./ti-lex.js";
-import { tm1NameKey, withoutSandboxes } from "./tm1-name.js";
+import {
+  callArgs,
+  neutralizeLine,
+  quotedLiteral,
+  splitMultiStatementLines,
+  stripLineComment,
+  TI_VAR,
+  truncateSnippet,
+} from "./ti-lex.js";
+import { isControlName, tm1NameKey, withoutSandboxes } from "./tm1-name.js";
 
 const TABS = ["prolog", "metadata", "data", "epilog"] as const;
 type Tab = (typeof TABS)[number];
@@ -223,11 +231,12 @@ function forEachCall(
     offset: number,
   ) => void,
 ): void {
-  const lines = code.split(/\r?\n/).map((ln) => (/^\s*#/.test(ln) ? "" : ln));
+  const lines = code.split(/\r?\n/).map(stripLineComment);
   const text = lines.join("\n");
+  const scanText = lines.map(neutralizeLine).join("\n");
   fnRe.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = fnRe.exec(text)) !== null) {
+  while ((m = fnRe.exec(scanText)) !== null) {
     const args = callArgs(text, m.index + m[0].length - 1);
     if (args === null) continue;
     const line = text.slice(0, m.index).split("\n").length;
@@ -266,8 +275,10 @@ function attrElementIndex(fn: string, args: string[]): number | undefined {
 // Variable env: only a variable bound to exactly one string literal counts;
 // params, datasource vars, and dynamic bindings return null (unresolvable at
 // parse time).
+const IDENT_ARG_RE = new RegExp(`^\\s*(${TI_VAR})\\s*$`);
+
 function identLiteral(argText: string, env: ProcessEnv): string | null {
-  const m = /^\s*([A-Za-z_]\w*)\s*$/.exec(argText);
+  const m = IDENT_ARG_RE.exec(argText);
   if (!m) return null;
   const binding = env.vars.get(m[1]!.toLowerCase());
   return binding?.kind === "literal" ? binding.value : null;
@@ -418,7 +429,12 @@ function scanProcessRefs(code: ProcessCode): {
   // like sCube = 'Sales'; makes CellGetN(sCube, ...) resolvable. Params
   // are unknown here (only code is scanned), so param-fed identifiers
   // stay unresolvable — conservative.
-  const env = buildProcessEnv(TABS.map((t) => code[t] ?? "").join("\n"), []);
+  const joinedEnvCode = joinContinuationLines(
+    TABS.map((t) => code[t] ?? "")
+      .join("\n")
+      .split(/\r?\n/),
+  ).join("\n");
+  const env = buildProcessEnv(splitMultiStatementLines(joinedEnvCode).text, []);
   const s: ScanState = {
     cubeRefs: new Map(),
     dimRefs: new Map(),

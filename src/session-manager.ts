@@ -7,7 +7,7 @@ import {
 } from "./tm1-client/connection/profile.js";
 import { getTm1Dispatcher, tm1Fetch } from "./tm1-client/dispatcher.js";
 import { cookiePairs } from "./tm1-client/cookies.js";
-import { tm1SessionHeaders } from "./tm1-client/http.js";
+import { tm1SessionHeaders } from "./tm1-client/http-utils.js";
 import { TM1Error, TM1ErrorCode } from "./types.js";
 import type pino from "pino";
 
@@ -63,6 +63,7 @@ export class SessionManager {
   private gatewayCookies = false;
   private authInFlight: Promise<string> | null = null;
   private keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+  private keepAliveInFlight = false;
   // Set once TM1 rejects the configured credentials (401/403 on login).
   // Until the credentials change every later attempt would be rejected the
   // same way — and each one counts against MaximumLoginAttempts. Latching
@@ -166,20 +167,14 @@ export class SessionManager {
       "Authenticating with TM1",
     );
 
-    const response = await withTimeout(
-      this.config.requestTimeoutMs,
+    const response = await this.sendSessionRequest(
       "Authentication",
-      (signal) =>
-        tm1Fetch(loginReq.url, {
-          method: loginReq.method,
-          headers: tm1SessionHeaders({
-            ...loginReq.headers,
-            Accept: "application/json",
-          }),
-          body: loginReq.body,
-          signal,
-          dispatcher: getTm1Dispatcher(this.config),
-        } as unknown as RequestInit).then(drained),
+      loginReq.url,
+      {
+        method: loginReq.method,
+        headers: { ...loginReq.headers, Accept: "application/json" },
+        body: loginReq.body,
+      },
     );
 
     if (response.status === 401 || response.status === 403) {
@@ -268,19 +263,10 @@ export class SessionManager {
 
     let response: Response;
     try {
-      response = await withTimeout(
-        this.config.requestTimeoutMs,
-        "Keep-alive",
-        (signal) =>
-          tm1Fetch(url, {
-            method: "GET",
-            headers: tm1SessionHeaders({
-              Cookie: this.cookieHeader(usedCookie),
-            }),
-            signal,
-            dispatcher: getTm1Dispatcher(this.config),
-          } as unknown as RequestInit).then(drained),
-      );
+      response = await this.sendSessionRequest("Keep-alive", url, {
+        method: "GET",
+        headers: { Cookie: this.cookieHeader(usedCookie) },
+      });
     } catch (err) {
       if (err instanceof TimeoutError) {
         // Clear the cookie so the next real request re-authenticates up front
@@ -347,9 +333,15 @@ export class SessionManager {
     );
 
     this.keepAliveTimer = setInterval(() => {
-      this.keepAlive().catch((err) => {
-        this.logger.error({ err }, "Keep-alive error");
-      });
+      if (this.keepAliveInFlight) return;
+      this.keepAliveInFlight = true;
+      this.keepAlive()
+        .catch((err) => {
+          this.logger.error({ err }, "Keep-alive error");
+        })
+        .finally(() => {
+          this.keepAliveInFlight = false;
+        });
     }, this.config.keepAliveIntervalMs);
 
     // Don't block Node.js from exiting
@@ -398,6 +390,26 @@ export class SessionManager {
    * `DELETE /api/v1/ActiveSession` answers 400 "DELETE not supported on this
    * resource!" on 11.8 and 12.5 and leaves the session open.
    */
+  private async sendSessionRequest(
+    label: string,
+    url: string,
+    init: {
+      method: string;
+      headers?: Record<string, string>;
+      body?: string | undefined;
+    },
+  ): Promise<Response> {
+    return withTimeout(this.config.requestTimeoutMs, label, (signal) =>
+      tm1Fetch(url, {
+        method: init.method,
+        headers: tm1SessionHeaders(init.headers),
+        ...(init.body !== undefined ? { body: init.body } : {}),
+        signal,
+        dispatcher: getTm1Dispatcher(this.config),
+      } as unknown as RequestInit).then(drained),
+    );
+  }
+
   private async endSession(): Promise<void> {
     const cookie = this.sessionCookie;
     if (!cookie) {
@@ -408,24 +420,14 @@ export class SessionManager {
     this.logger.info("Logging out from TM1");
 
     try {
-      // Bound the logout request — authenticate() calls endSession() first, so a
-      // hung request (slow/unreachable server) would otherwise block re-auth
-      // indefinitely. On timeout we still clear the cookie below.
-      const response = await withTimeout(
-        this.config.requestTimeoutMs,
-        "Logout",
-        (signal) =>
-          tm1Fetch(url, {
-            method: "POST",
-            body: "{}",
-            headers: tm1SessionHeaders({
-              "Content-Type": "application/json",
-              Cookie: this.cookieHeader(cookie),
-            }),
-            dispatcher: getTm1Dispatcher(this.config),
-            signal,
-          } as unknown as RequestInit).then(drained),
-      );
+      const response = await this.sendSessionRequest("Logout", url, {
+        method: "POST",
+        body: "{}",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: this.cookieHeader(cookie),
+        },
+      });
 
       this.sessionCookie = null;
       // A 401 means the session was already gone, which is the goal.

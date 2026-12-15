@@ -1,13 +1,14 @@
 // Cube domain service. Owns the OData calls under /api/v1/Cubes(...) — listing,
 // creating, deleting, rules, clear, unload. Held as `TM1Client.cubes`, so call
 // sites read like `client.cubes.list()`.
+import { randomUUID } from "node:crypto";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import type { Cube, CubeRules, RuleSyntaxError } from "../../types.js";
 import type { RequestOptions, TM1HttpClient } from "../http.js";
 import { odataKey } from "./odata-page.js";
 import { classifyExecution } from "./process-status.js";
 import { DimensionOrderCache } from "./dimension-order.js";
-import { parseRules } from "../../lib/callgraph/rulesParser.js";
+import { hasSkipcheck } from "../../lib/rules-text.js";
 
 export interface AllRulesOpts {
   /** Include control cubes (`}`-prefixed). Default false. */
@@ -179,7 +180,7 @@ export class CubeService {
       return {
         cubeName,
         rulesText,
-        skipCheck: parseRules(rulesText).hasSkipcheck,
+        skipCheck: hasSkipcheck(rulesText),
       };
     } catch (err) {
       if (
@@ -245,7 +246,7 @@ export class CubeService {
       return {
         cubeName: c.Name,
         rulesText,
-        skipCheck: parseRules(rulesText).hasSkipcheck,
+        skipCheck: hasSkipcheck(rulesText),
         ...(c.Dimensions
           ? { dimensions: c.Dimensions.map((d) => d.Name) }
           : {}),
@@ -312,8 +313,8 @@ export class CubeService {
   ): Promise<void> {
     // Cap the sanitized cube name so the temp process name stays under TM1's
     // ~256-char process-name limit (prefix + timestamp suffix add ~25 chars).
-    const safeName = cubeName.replace(/[^A-Za-z0-9_]/g, "_").slice(0, 200);
-    const procName = `}TempClear_${safeName}_${Date.now()}`;
+    const safeName = cubeName.replace(/[^A-Za-z0-9_]/g, "_").slice(0, 190);
+    const procName = `}TempClear_${safeName}_${randomUUID().slice(0, 8)}`;
     const safeCube = cubeName.replace(/'/g, "''");
     const prologCode = `CubeClearData('${safeCube}');`;
 

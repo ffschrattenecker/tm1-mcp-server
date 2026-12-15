@@ -148,7 +148,6 @@ describe("tm1_write_cells address resolution", () => {
     const { call, writes } = setup(SANDBOXED);
     const res = await call({
       cubeName: "C",
-      confirm: "C",
       dimensions: ["Measure", "Row"],
       cells: [{ elements: ["Amount", "R1"], value: 5 }],
     });
@@ -172,7 +171,6 @@ describe("tm1_write_cells address resolution", () => {
     });
     const res = await call({
       cubeName: "C",
-      confirm: "C",
       dimensions: ["Measure", "Row"],
       cells: [
         { elements: ["Amount", "R1"], value: 5 },
@@ -192,7 +190,6 @@ describe("tm1_write_cells address resolution", () => {
     });
     const res = await call({
       cubeName: "C",
-      confirm: "C",
       dimensions: ["Measure", "Row"],
       cells: [{ elements: ["Amount", "R1"], value: 5 }],
     });
@@ -208,7 +205,6 @@ describe("tm1_write_cells address resolution", () => {
     await expect(
       call({
         cubeName: "C",
-        confirm: "C",
         dimensions: ["Sandboxes", "Row"],
         cells: [{ elements: ["Base", "R2"], value: 5 }],
       }),

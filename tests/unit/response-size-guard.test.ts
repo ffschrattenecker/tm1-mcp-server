@@ -6,8 +6,8 @@ import { READ_ONLY } from "../../src/tools/annotations.js";
 import {
   narrowingHint,
   trimPageToFit,
-  withAnnotations,
 } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { PAGINATION_SCHEMA } from "../../src/tools/pagination.js";
 import { mockLogger } from "../helpers/client-harness.js";
 

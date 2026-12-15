@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { registerCheckFeeders } from "../../src/tools/celldata/check-feeders.js";
 import { registerTraceFeeders } from "../../src/tools/celldata/trace-feeders.js";
 import { captureParsedTool } from "../helpers/client-harness.js";
 
@@ -14,22 +13,28 @@ function parseJson<T>(res: ToolTextResult): T {
 }
 
 describe("feeder tool self-correcting hints", () => {
-  it("tm1_check_feeders adds a hint when no unfed cells are found and omits it otherwise", async () => {
+  it("tm1_trace_feeders mode=check adds a hint when no unfed cells are found and omits it otherwise", async () => {
     const emptyClient = {
       cells: { checkFeeders: async () => [] },
     };
     const callEmpty = captureParsedTool<ToolTextResult>(
-      registerCheckFeeders,
+      registerTraceFeeders,
       emptyClient as never,
     );
     const emptyRes = parseJson<{
       count: number;
       unfedCount: number;
       hint?: string;
-    }>(await callEmpty({ cubeName: "Sales", elements: ["2026", "Actual"] }));
+    }>(
+      await callEmpty({
+        cubeName: "Sales",
+        elements: ["2026", "Actual"],
+        mode: "check",
+      }),
+    );
     expect(emptyRes.count).toBe(0);
     expect(emptyRes.unfedCount).toBe(0);
-    expect(emptyRes.hint).toContain("tm1_trace_feeders");
+    expect(emptyRes.hint).toContain("mode='trace'");
     expect(emptyRes.hint).toContain("tm1_trace_cell_calculation");
 
     const unfedClient = {
@@ -40,14 +45,20 @@ describe("feeder tool self-correcting hints", () => {
       },
     };
     const callUnfed = captureParsedTool<ToolTextResult>(
-      registerCheckFeeders,
+      registerTraceFeeders,
       unfedClient as never,
     );
     const unfedRes = parseJson<{
       count: number;
       unfedCount: number;
       hint?: string;
-    }>(await callUnfed({ cubeName: "Sales", elements: ["2026", "Actual"] }));
+    }>(
+      await callUnfed({
+        cubeName: "Sales",
+        elements: ["2026", "Actual"],
+        mode: "check",
+      }),
+    );
     expect(unfedRes.count).toBe(1);
     expect(unfedRes.unfedCount).toBe(1);
     expect(unfedRes.hint).toBeUndefined();
@@ -67,7 +78,7 @@ describe("feeder tool self-correcting hints", () => {
       await callEmpty({ cubeName: "Sales", elements: ["2026", "Actual"] }),
     );
     expect(emptyRes.count).toBe(0);
-    expect(emptyRes.hint).toContain("tm1_check_feeders");
+    expect(emptyRes.hint).toContain("mode='check'");
 
     const fedClient = {
       cells: {

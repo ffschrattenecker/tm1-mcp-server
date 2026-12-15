@@ -535,7 +535,7 @@ describe("TM1Client – Cell Data Methods", () => {
         expect(createUrl).toContain("/Processes");
         expect(createOpts.method).toBe("POST");
         const createBody = JSON.parse(createOpts.body);
-        expect(createBody.Name).toMatch(/^}TempClear_Sales_\d+$/);
+        expect(createBody.Name).toMatch(/^}TempClear_Sales_[a-f0-9]+$/);
         expect(createBody.PrologProcedure).toBe("CubeClearData('Sales');");
         expect(
           fetchSpy.mock.calls.some(([u]) => String(u).includes("tm1.Clear")),
@@ -572,7 +572,7 @@ describe("TM1Client – Cell Data Methods", () => {
       // Deleting a TI that still waits on a lock cancels it (12.5), so the
       // temp process must survive a timeout.
       expect(fetchSpy).toHaveBeenCalledTimes(2);
-      expect((err as Error).message).toMatch(/}TempClear_Sales_\d+/);
+      expect((err as Error).message).toMatch(/}TempClear_Sales_[a-f0-9]+/);
     });
 
     it("11.x clear: an execute with no status code is not a confirmed clear (T-4)", async () => {

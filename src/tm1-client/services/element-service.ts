@@ -321,15 +321,23 @@ export class ElementService {
   private async readTypes(
     baseUrl: string,
   ): Promise<Map<string, { name: string; type: string }>> {
-    const resp = await this.http.request<{
-      value?: Array<{ Name: string; Type: number | string }>;
-    }>("GET", `${baseUrl}?$select=Name,Type`);
     const map = new Map<string, { name: string; type: string }>();
-    for (const e of resp.value ?? []) {
-      map.set(tm1NameKey(e.Name), {
-        name: e.Name,
-        type: normalizeElementType(e.Type),
-      });
+    const PAGE = 10000;
+    for (let skip = 0; ; skip += PAGE) {
+      const resp = await this.http.request<{
+        value?: Array<{ Name: string; Type: number | string }>;
+      }>(
+        "GET",
+        `${baseUrl}?$select=Name,Type&$orderby=Name&$top=${PAGE}&$skip=${skip}`,
+      );
+      const batch = resp.value ?? [];
+      for (const e of batch) {
+        map.set(tm1NameKey(e.Name), {
+          name: e.Name,
+          type: normalizeElementType(e.Type),
+        });
+      }
+      if (batch.length < PAGE) break;
     }
     return map;
   }
@@ -848,12 +856,11 @@ export class ElementService {
     const total = counted["@odata.count"] ?? 0;
     if (opts.limit === 0 || opts.offset >= total) return { total, items: [] };
 
-    const esc = (s: string): string => s.replace(/]/g, "]]");
-    const dim = esc(dimensionName);
+    const dim = escapeMdxName(dimensionName);
     const attrDim = `[}ElementAttributes_${dim}].[}ElementAttributes_${dim}]`;
     const columns =
       opts.attributeNames && opts.attributeNames.length > 0
-        ? `{${opts.attributeNames.map((a) => `${attrDim}.[${esc(a)}]`).join(", ")}}`
+        ? `{${opts.attributeNames.map((a) => `${attrDim}.[${escapeMdxName(a)}]`).join(", ")}}`
         : `{TM1SUBSETALL(${attrDim})}`;
     const mdx =
       `SELECT ${columns} ON COLUMNS, ` +
@@ -875,39 +882,6 @@ export class ElementService {
     return { total, items };
   }
 
-  /**
-   * Set a single attribute value. See {@link updateAttributeValues}.
-   */
-  async updateAttributeValue(
-    dimensionName: string,
-    elementName: string,
-    attributeName: string,
-    value: number | string,
-    hierarchyName: string = dimensionName,
-  ): Promise<void> {
-    await this.updateAttributeValues(
-      dimensionName,
-      [{ elementName, attributeName, value }],
-      hierarchyName,
-    );
-  }
-
-  /**
-   * Set attribute values by writing to the `}ElementAttributes_{Dim}` control
-   * cube — every update in ONE cellset write (CellService.writeCells).
-   *
-   * The attributes are looked up once. TM1 matches attribute names ignoring
-   * case and spaces, so the lookup compares the same way; an unknown attribute
-   * is NOT_FOUND, raised before anything is written — without the check TM1
-   * answers with a raw MDX syntax error (no attribute at all means no
-   * attribute cube). Values are coerced to the attribute's type: a Numeric
-   * attribute takes a number or a numeric string (`"12.5"`), String and Alias
-   * attributes take the value as text; a non-numeric value for a Numeric
-   * attribute is a VALIDATION_ERROR that names it.
-   *
-   * Prefer TI processes (CellPutS / AttrPutS) for reproducible deployments;
-   * this REST-direct path is for ad-hoc / debugging use.
-   */
   async updateAttributeValues(
     dimensionName: string,
     updates: Array<{
@@ -920,7 +894,6 @@ export class ElementService {
     if (updates.length === 0) return;
     const attrs = await this.listAttributes(dimensionName, hierarchyName);
     const types = new Map(attrs.map((a) => [tm1NameKey(a.name), a.type]));
-    const esc = (s: string): string => s.replace(/]/g, "]]");
     const cells = updates.map((u) => {
       const type = types.get(tm1NameKey(u.attributeName));
       if (type === undefined) {
@@ -946,7 +919,7 @@ export class ElementService {
       }
       // Qualified for the same reason as getAttributeValues; writeCells passes
       // a `[Dim].[Hier].[Elem]` coordinate through unchanged.
-      const member = `[${esc(dimensionName)}].[${esc(hierarchyName)}].[${esc(u.elementName)}]`;
+      const member = `[${escapeMdxName(dimensionName)}].[${escapeMdxName(hierarchyName)}].[${escapeMdxName(u.elementName)}]`;
       return { elements: [member, u.attributeName], value };
     });
     await this.cells.writeCells(

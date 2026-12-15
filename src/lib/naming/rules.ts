@@ -9,7 +9,7 @@
  * "avoid" recommendations from the IBM docs are intentionally not modelled.
  */
 
-import { isControlName } from "../control-name.js";
+import { isControlName } from "../tm1-name.js";
 
 export type ObjectKind =
   | "cube"

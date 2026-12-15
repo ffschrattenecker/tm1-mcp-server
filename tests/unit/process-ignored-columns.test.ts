@@ -12,7 +12,7 @@ import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import {
   ignoredColumnsOf,
   parseVariableColumns,
-} from "../../src/lib/variables-ui-data.js";
+} from "../../src/lib/git-process.js";
 
 // Shape TM1 writes, measured on 11.8 and 12.5 (and in 396 columns across the
 // .pro corpus): fields separated by form feed, ColType 1165 = Ignore.

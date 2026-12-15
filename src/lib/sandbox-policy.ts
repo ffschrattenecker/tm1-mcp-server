@@ -74,7 +74,7 @@ export function requireManagedSandbox(
   throw new TM1Error({
     code: TM1ErrorCode.PERMISSION_DENIED,
     message: `TM1_MODE=sandbox: "${name}" does not start with "${ctx.sandboxPrefix}", so this server may not create, write, discard or delete it. Nothing was sent.`,
-    hint: `Use a sandbox named "${ctx.sandboxPrefix}…" — create one with tm1_create_sandbox. Sandboxes without the prefix belong to other applications or people using the same account.`,
+    hint: `Use a sandbox named "${ctx.sandboxPrefix}…" — create one with tm1_manage_sandbox(op="create", ...). Sandboxes without the prefix belong to other applications or people using the same account.`,
   });
 }
 
@@ -93,7 +93,7 @@ export function resolveWriteSandbox(
         code: TM1ErrorCode.PERMISSION_DENIED,
         message:
           "TM1_MODE=sandbox: a write must name a sandbox; base data is not writable in this mode. Nothing was sent.",
-        hint: `Pass sandbox="${ctx.sandboxPrefix}…" (tm1_create_sandbox makes one), then tm1_compare_sandbox to review the change. Publishing into base data needs TM1_MODE=readwrite.`,
+        hint: `Pass sandbox="${ctx.sandboxPrefix}…" (tm1_manage_sandbox(op="create", ...) makes one), then tm1_compare_sandbox to review the change. Publishing into base data needs TM1_MODE=readwrite.`,
       });
     }
     return undefined;

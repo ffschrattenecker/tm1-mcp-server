@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { applyRulesPatch } from "../../src/lib/rules-patch.js";
+import { applyRulesPatch } from "../../src/lib/rules-text.js";
 import { registerSetCubeRules } from "../../src/tools/model-building/set-cube-rules.js";
 import { registerCheckCubeRule } from "../../src/tools/model-building/check-cube-rule.js";
 import { TM1Error } from "../../src/types.js";
@@ -130,7 +130,6 @@ describe("tm1_set_cube_rules sources", () => {
     await expect(
       call({
         cubeName: "Sales",
-        confirm: "Sales",
         edits: [
           { find: "['Fcst']", replace: "['Actual']" },
           { find: "['Missing']", replace: "" },
@@ -147,7 +146,6 @@ describe("tm1_set_cube_rules sources", () => {
     process.env.TM1_LOCAL_FILE_ROOT = root;
     const res = await call({
       cubeName: "Sales",
-      confirm: "Sales",
       filePath: file,
     });
     expect(written).toEqual([["Sales", "SKIPCHECK;\n['A'] = 1;\n"]]);
@@ -155,13 +153,12 @@ describe("tm1_set_cube_rules sources", () => {
   });
 
   it("requires exactly one source", async () => {
-    await expect(call({ cubeName: "Sales", confirm: "Sales" })).rejects.toThrow(
+    await expect(call({ cubeName: "Sales" })).rejects.toThrow(
       /exactly one of rules, edits or filePath \(got 0\)/,
     );
     await expect(
       call({
         cubeName: "Sales",
-        confirm: "Sales",
         rules: "SKIPCHECK;",
         edits: [{ find: "a", replace: "b" }],
       }),

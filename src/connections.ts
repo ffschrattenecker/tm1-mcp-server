@@ -53,11 +53,30 @@ const SERVER_LEVEL_KEYS = new Set([
   "TM1_CONNECTIONS",
   "TM1_LOCAL_FILE_ROOT",
   "TM1_ALLOW_UNMASKED_SECRETS",
+  "TM1_TOOL_DISCOVERY",
   "TM1_TOOLSETS",
 ]);
 
 function isServerLevelKey(key: string): boolean {
   return SERVER_LEVEL_KEYS.has(key) || key.startsWith("TM1_MCP_");
+}
+
+export function parseConnectionEnv(
+  folder: string,
+  env: NodeJS.ProcessEnv,
+): { connEnv: NodeJS.ProcessEnv; ignored: string[] } {
+  const connEnv: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (!key.startsWith("TM1_") || isServerLevelKey(key)) connEnv[key] = value;
+  }
+  const fileEnv = parseDotenv(readFileSync(join(folder, ".env")));
+  const ignored: string[] = [];
+  for (const [key, value] of Object.entries(fileEnv)) {
+    if (isServerLevelKey(key)) ignored.push(key);
+    else connEnv[key] = value;
+  }
+  ignored.sort();
+  return { connEnv, ignored };
 }
 
 /** Server-level keys a connection folder's `.env` sets — all of them ignored. */
@@ -71,30 +90,11 @@ export function connectionsDir(env: NodeJS.ProcessEnv): string {
   return env.TM1_CONNECTIONS_DIR || join(homedir(), ".tm1", "mcp-servers");
 }
 
-/**
- * The environment one connection folder resolves to — the only way a
- * connection's `.env` is read, by the server and by scripts/run-live-for.ts
- * alike, so a script can never log in with a differently parsed password.
- *
- * Server-level settings and non-TM1 variables (PATH, proxies) carry over from
- * `env`; connection-level TM1_* keys come from the folder only, so a stray
- * TM1_INSTANCE in the shell cannot reroute a v11 connection. The folder may
- * not override server-level settings: one folder's TM1_MCP_TRANSPORT must not
- * reconfigure the whole process.
- */
 export function connectionEnv(
   folder: string,
   env: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
-  const connEnv: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (!key.startsWith("TM1_") || isServerLevelKey(key)) connEnv[key] = value;
-  }
-  const fileEnv = parseDotenv(readFileSync(join(folder, ".env")));
-  for (const [key, value] of Object.entries(fileEnv)) {
-    if (!isServerLevelKey(key)) connEnv[key] = value;
-  }
-  return connEnv;
+  return parseConnectionEnv(folder, env).connEnv;
 }
 
 function mtimeOf(file: string): number {
@@ -161,6 +161,8 @@ export class ConnectionRegistry {
   /** Folder (and process env) discovery runs against; unset for single/of(). */
   private discoveryDir: string | undefined;
   private discoveryEnv: NodeJS.ProcessEnv = {};
+  private readonly saveQueues = new Map<string, Promise<void>>();
+  private readonly reloadLocks = new Map<string, Promise<Entry>>();
 
   private constructor(
     private readonly logger: pino.Logger,
@@ -290,7 +292,7 @@ export class ConnectionRegistry {
   ): boolean {
     const envMtime = mtimeOf(join(folder, ".env"));
     try {
-      const ignored = serverLevelKeysIn(folder);
+      const { connEnv, ignored } = parseConnectionEnv(folder, env);
       if (ignored.length > 0) {
         this.logger.warn(
           { connection: name, keys: ignored },
@@ -299,7 +301,6 @@ export class ConnectionRegistry {
             "variable) and restart the client",
         );
       }
-      const connEnv = connectionEnv(folder, env);
       this.addEnv(name, connEnv, folder);
       const entry = this.entries.get(name)!;
       entry.envMtime = envMtime;
@@ -379,11 +380,11 @@ export class ConnectionRegistry {
       this.logger.info({ connection: name }, "connection folder (re)loaded");
     }
     this.warnPlaintext(plaintext);
-    // Keep the name-sorted order discovery gave, whatever was added or replaced.
+    if (!changed) return;
     const sorted = [...this.entries].sort(([a], [b]) => a.localeCompare(b));
     this.entries.clear();
     for (const [name, entry] of sorted) this.entries.set(name, entry);
-    if (changed) this._revision++;
+    this._revision++;
   }
 
   /** Revision counter incremented when discovered connections change. */
@@ -553,20 +554,31 @@ export class ConnectionRegistry {
    */
   async get(name: string | undefined): Promise<TM1Client> {
     let entry = this.entryFor(name);
-    if (
-      entry.client?.loginRejected &&
-      entry.info.dir !== undefined &&
-      (await this.credentialsChanged(entry))
-    ) {
-      this.logger.info(
-        { connection: entry.info.name },
-        "credentials changed after a rejected login; reloading connection",
-      );
-      this.entries.delete(entry.info.name);
-      this.dispose(entry);
-      this.loadFolder(entry.info.name, entry.info.dir, this.discoveryEnv);
-      this._revision++;
-      entry = this.entryFor(entry.info.name);
+    if (entry.client?.loginRejected && entry.info.dir !== undefined) {
+      const connName = entry.info.name;
+      const inflight = this.reloadLocks.get(connName);
+      if (inflight) {
+        entry = await inflight;
+      } else {
+        const reload = (async (): Promise<Entry> => {
+          const pendingSave = this.saveQueues.get(connName);
+          if (pendingSave) await pendingSave;
+          if (!(await this.credentialsChanged(entry))) return entry;
+          this.logger.info(
+            { connection: connName },
+            "credentials changed after a rejected login; reloading connection",
+          );
+          this.entries.delete(connName);
+          this.dispose(entry);
+          this.loadFolder(connName, entry.info.dir!, this.discoveryEnv);
+          this._revision++;
+          return this.entryFor(connName);
+        })().finally(() => {
+          this.reloadLocks.delete(connName);
+        });
+        this.reloadLocks.set(connName, reload);
+        entry = await reload;
+      }
     }
     if (!entry.client && entry.env) {
       // Concurrent first calls share one keychain read. A failure is not
@@ -638,10 +650,10 @@ export class ConnectionRegistry {
   ): void {
     const key = "TM1_ENTRA_REFRESH_TOKEN";
     const name = entry.info.name;
-    void (
-      this.secretStore ? Promise.resolve(this.secretStore) : keychainStore()
-    )
-      .then(async (store) => {
+    const prevQueue = this.saveQueues.get(name) ?? Promise.resolve();
+    const nextQueue = prevQueue
+      .then(async () => {
+        const store = this.secretStore ?? (await keychainStore());
         if (store.get(name, key) !== previous) {
           logger.info(
             "keychain holds a newer sign-in; rotated token not saved",
@@ -655,7 +667,13 @@ export class ConnectionRegistry {
       })
       .catch((err: unknown) => {
         logger.warn({ err }, "saving the rotated refresh token failed");
+      })
+      .finally(() => {
+        if (this.saveQueues.get(name) === nextQueue) {
+          this.saveQueues.delete(name);
+        }
       });
+    this.saveQueues.set(name, nextQueue);
   }
 
   /** The full config of a keychain connection, secrets included. */

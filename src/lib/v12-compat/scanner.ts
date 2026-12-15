@@ -3,7 +3,7 @@
 // comments before matching; inline comments are uncommon in TI but accepted as
 // a small false-positive surface in exchange for simplicity.
 import { V12_DEPRECATED_TI, V12_DEPRECATED_TI_REGEX } from "./deprecated-ti.js";
-import { isCommentLine, truncateSnippet } from "../ti-lex.js";
+import { isCommentLine, neutralizeLine, truncateSnippet } from "../ti-lex.js";
 
 export interface ScanHit {
   line: number; // 1-based line number
@@ -23,10 +23,11 @@ export function scanForDeprecatedTi(text: string): ScanHit[] {
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!;
     if (isCommentLine(raw)) continue;
+    const scanLine = neutralizeLine(raw);
     const seenOnThisLine = new Set<string>();
     V12_DEPRECATED_TI_REGEX.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = V12_DEPRECATED_TI_REGEX.exec(raw)) !== null) {
+    while ((m = V12_DEPRECATED_TI_REGEX.exec(scanLine)) !== null) {
       const key = m[1]!.toLowerCase();
       if (seenOnThisLine.has(key)) continue;
       seenOnThisLine.add(key);

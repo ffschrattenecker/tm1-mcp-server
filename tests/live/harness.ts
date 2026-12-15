@@ -18,7 +18,7 @@ import { loadConfig, type TM1Config } from "../../src/config.js";
 import { SessionManager } from "../../src/session-manager.js";
 import { TM1Client } from "../../src/tm1-client.js";
 import { createLogger } from "../../src/logger.js";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { registerAllTools } from "../../src/tools/index.js";
 import type { McpToolResult } from "../../src/tools/error-format.js";
 import { shapeOf } from "../helpers/client-harness.js";
@@ -251,19 +251,11 @@ export async function restWrite(
   method: "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
-  confirm?: string,
 ): Promise<CallResult> {
-  const last = [...path.matchAll(/\('((?:[^']|'')*)'\)|\((\d+)\)/g)].pop();
-  const target =
-    confirm ??
-    (last
-      ? decodeURIComponent(last[1] ?? last[2]).replace(/''/g, "'")
-      : undefined);
   return h.ok("tm1_rest_write", {
     method,
     path,
     ...(body === undefined ? {} : { body }),
-    ...(target === undefined ? {} : { confirm: target }),
   });
 }
 

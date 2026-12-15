@@ -8,13 +8,17 @@ import { traceLogBindings } from "./lib/trace-context.js";
 const SENSITIVE_FIELDS = [
   "password",
   "Authorization",
+  "authorization",
   "TM1SessionId",
   "Cookie",
   "cookie",
   "clientSecret",
   "accessToken",
+  "refreshToken",
+  "httpToken",
   "apiKey",
   "camPassport",
+  "proxy",
 ];
 const MASK_VALUE = "***";
 
@@ -24,6 +28,8 @@ function redactPaths(): string[] {
     paths.push(field);
     paths.push(`*.${field}`);
     paths.push(`headers.${field}`);
+    paths.push(`*.headers.${field}`);
+    paths.push(`err.cause.${field}`);
   }
   return paths;
 }

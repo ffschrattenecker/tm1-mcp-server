@@ -11,9 +11,6 @@ import { captureTool } from "../helpers/client-harness.js";
 type Args = {
   processName: string;
   parameters?: Record<string, string | number>;
-  // K2/S9: execute_process carries the confirmation guard, so every call has
-  // to repeat the process name — exactly as a real client would.
-  confirm: string;
 };
 
 function captureHandler(
@@ -34,10 +31,7 @@ describe("tm1_execute_process isError contract (T2.1)", () => {
       outcome: "rolled_back" as const,
       processErrorStatus: "DataSource error",
     }));
-    const result = await cb(
-      { processName: "Failing.Process", confirm: "Failing.Process" },
-      {},
-    );
+    const result = await cb({ processName: "Failing.Process" }, {});
     expect(result.isError).toBe(true);
     // Payload is preserved for diagnosis.
     expect(result.content[0]?.text).toContain("DataSource error");
@@ -54,10 +48,7 @@ describe("tm1_execute_process isError contract (T2.1)", () => {
       processErrorStatus: "HasMinorErrors",
       errorLogFile: "TM1ProcessError_20260718_Partial.log",
     }));
-    const result = await cb(
-      { processName: "Partial.Process", confirm: "Partial.Process" },
-      {},
-    );
+    const result = await cb({ processName: "Partial.Process" }, {});
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("completed_with_errors");
     expect(result.content[0]?.text).toContain("HasMinorErrors");
@@ -84,7 +75,7 @@ describe("tm1_execute_process isError contract (T2.1)", () => {
       },
     );
     const out = JSON.parse(
-      (await cb({ processName: "P", confirm: "P" }, {})).content[0].text,
+      (await cb({ processName: "P" }, {})).content[0].text,
     );
     expect(fetched).toEqual(["TM1ProcessError_x.log"]);
     expect(out.errorLog).toMatchObject({
@@ -108,7 +99,7 @@ describe("tm1_execute_process isError contract (T2.1)", () => {
         throw new Error("404");
       },
     );
-    const res = await cb({ processName: "P", confirm: "P" }, {});
+    const res = await cb({ processName: "P" }, {});
     const out = JSON.parse(res.content[0].text);
     expect(res.isError).toBe(true);
     expect(out.processErrorStatus).toBe("Aborted");
@@ -124,10 +115,7 @@ describe("tm1_execute_process isError contract (T2.1)", () => {
       outcome: "succeeded" as const,
       processErrorStatus: "CompletedSuccessfully" as const,
     }));
-    const result = await cb(
-      { processName: "Ok.Process", confirm: "Ok.Process" },
-      {},
-    );
+    const result = await cb({ processName: "Ok.Process" }, {});
     expect(result.isError).toBeUndefined();
   });
 });
@@ -142,10 +130,7 @@ describe("tm1_execute_process abort handling (M2)", () => {
 
     let caught: unknown;
     try {
-      await cb(
-        { processName: "Long.Process", confirm: "Long.Process" },
-        { signal: controller.signal },
-      );
+      await cb({ processName: "Long.Process" }, { signal: controller.signal });
     } catch (e) {
       caught = e;
     }
@@ -175,9 +160,7 @@ describe("tm1_execute_process transport hints", () => {
         }),
       ),
     );
-    const err = await cb({ processName: "P", confirm: "P" }, {}).catch(
-      (e: unknown) => e,
-    );
+    const err = await cb({ processName: "P" }, {}).catch((e: unknown) => e);
     expect((err as TM1Error).hint).toBe(
       "Only the waiting stopped, not the run.",
     );

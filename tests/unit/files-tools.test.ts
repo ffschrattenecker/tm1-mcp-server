@@ -270,7 +270,6 @@ describe("tm1_files_write op=upload", () => {
       op: "upload",
       fileName: "imports/a.csv",
       content: "x,y",
-      confirm: "imports/a.csv",
     });
     expect(files.upload).toHaveBeenCalledWith(
       "imports/a.csv",
@@ -299,7 +298,6 @@ describe("tm1_files_write op=upload", () => {
       content: BINARY.toString("base64"),
       encoding: "base64",
       container: "applications",
-      confirm: "book.xlsx",
     });
     expect(files.upload).toHaveBeenCalledWith(
       "book.xlsx",
@@ -317,7 +315,6 @@ describe("tm1_files_write op=upload", () => {
       content: "x",
       container: "applications",
       overwrite: true,
-      confirm: "Reports/a.xlsx",
     });
     expect(files.upload).toHaveBeenCalledWith(
       "Reports/a.xlsx",
@@ -326,7 +323,7 @@ describe("tm1_files_write op=upload", () => {
       true,
     );
     await expect(
-      call({ op: "delete", fileName: "a", overwrite: true, confirm: "a" }),
+      call({ op: "delete", fileName: "a", overwrite: true }),
     ).rejects.toMatchObject({
       message: expect.stringMatching(/overwrite does not apply/),
     });
@@ -335,7 +332,7 @@ describe("tm1_files_write op=upload", () => {
   it("refuses a missing content", async () => {
     const { call, files } = setup(registerFilesWrite);
     await expect(
-      call({ op: "upload", fileName: "a.csv", confirm: "a.csv" }),
+      call({ op: "upload", fileName: "a.csv" }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
       message: expect.stringMatching(/exactly one of content or sourcePath/),
@@ -349,7 +346,6 @@ describe("tm1_files_write op=upload", () => {
       op: "upload",
       fileName: "big.bin",
       content: "a".repeat(32 * 1024 * 1024 + 1),
-      confirm: "big.bin",
     });
     expect(res.isError).toBe(true);
     expect(json(res)).toMatchObject({ code: "VALIDATION_ERROR" });
@@ -375,7 +371,7 @@ describe("tm1_files_write op=delete", () => {
   it("refuses content on delete", async () => {
     const { call, files } = setup(registerFilesWrite);
     await expect(
-      call({ op: "delete", fileName: "a", content: "x", confirm: "a" }),
+      call({ op: "delete", fileName: "a", content: "x" }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
       message: expect.stringMatching(/content does not apply/),
@@ -391,7 +387,6 @@ describe("tm1_files_write op=create_folder", () => {
       op: "create_folder",
       fileName: "Reports/2026",
       container: "applications",
-      confirm: "Reports/2026",
     });
     expect(files.createFolder).toHaveBeenCalledWith(
       "Reports/2026",
@@ -438,7 +433,6 @@ describe("tm1_files_write op=upload, sourcePath and read-back", () => {
       fileName: "Reports/book.xlsm",
       sourcePath: src,
       container: "applications",
-      confirm: "Reports/book.xlsm",
     });
     expect(files.upload).toHaveBeenCalledWith(
       "Reports/book.xlsm",
@@ -462,7 +456,6 @@ describe("tm1_files_write op=upload, sourcePath and read-back", () => {
       op: "upload",
       fileName: "a.csv",
       content: "x",
-      confirm: "a.csv",
     });
     expect(res.structuredContent).toMatchObject({
       success: true,
@@ -478,7 +471,6 @@ describe("tm1_files_write op=upload, sourcePath and read-back", () => {
         fileName: "a.csv",
         content: "x",
         sourcePath: path.join(dir, "a.csv"),
-        confirm: "a.csv",
       }),
     ).rejects.toThrow(/exactly one of content or sourcePath/);
     await expect(
@@ -486,7 +478,6 @@ describe("tm1_files_write op=upload, sourcePath and read-back", () => {
         op: "delete",
         fileName: "a.csv",
         sourcePath: path.join(dir, "a.csv"),
-        confirm: "a.csv",
       }),
     ).rejects.toThrow(/sourcePath does not apply/);
     expect(files.upload).not.toHaveBeenCalled();
@@ -504,7 +495,6 @@ describe("tm1_files_write op=upload, sourcePath and read-back", () => {
       op: "upload",
       fileName: "big.bin",
       sourcePath: src,
-      confirm: "big.bin",
     });
     expect(res.isError).toBe(true);
     expect(json(res)).toMatchObject({ code: "VALIDATION_ERROR" });
@@ -520,7 +510,6 @@ describe("tm1_files_write op=upload, sourcePath and read-back", () => {
         op: "upload",
         fileName: "a.csv",
         sourcePath: path.join(path.dirname(dir), "outside.csv"),
-        confirm: "a.csv",
       }),
     ).rejects.toThrow(/escapes/);
     expect(files.upload).not.toHaveBeenCalled();

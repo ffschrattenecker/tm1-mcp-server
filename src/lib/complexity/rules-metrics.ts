@@ -5,8 +5,7 @@
  * (string/comment-aware DB() extraction). A future AST upgrade can replace the
  * rule-line heuristic without changing this file's contract.
  */
-import { parseRules } from "../callgraph/rulesParser.js";
-import { findDbCalls } from "../rules-db-check.js";
+import { findDbCalls, parseRules } from "../rules-text.js";
 import { isCommentedOutCode } from "./comment-classifier.js";
 
 export interface RulesMetrics {

@@ -273,16 +273,6 @@ describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
       expect(await storage()).toEqual([DIM, DIM2]);
     });
 
-    it("refuses a DELETE without the matching confirm", async () => {
-      const r = await h.call("tm1_rest_write", {
-        method: "DELETE",
-        path: seg("Cubes", CUBE),
-        confirm: "wrong",
-      });
-      expect(r.isError).toBe(true);
-      expect(await names(h, "Cubes", CUBE)).toContain(CUBE);
-    });
-
     it("refuses what a kept tool owns: rules, process bodies, cell writes", async () => {
       const cases: Array<[string, string, unknown]> = [
         ["PATCH", seg("Cubes", CUBE), { Rules: "SKIPCHECK;" }],
@@ -304,7 +294,6 @@ describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
       const r = await h.call("tm1_rest_write", {
         method: "DELETE",
         path: `${dim}/${seg("Hierarchies", SCRATCH)}`,
-        confirm: SCRATCH,
       });
       expect(r.isError).toBe(true);
       expect(r.json.hint).toContain("DELETE Dimensions(");
@@ -317,7 +306,6 @@ describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
       const r = await h.call("tm1_rest_write", {
         method: "POST",
         path: "Threads(999999999)/tm1.CancelOperation",
-        confirm: "999999999",
       });
       expect(typeof r.isError).toBe("boolean");
     });

@@ -8,9 +8,40 @@
 import { parseTiCode } from "../callgraph/tiParser.js";
 import type { TiStatement } from "../callgraph/types.js";
 import { isCommentedOutCode } from "./comment-classifier.js";
-import { walkStatements } from "./walk.js";
+import { splitMultiStatementLines } from "../ti-lex.js";
 
 export type TiTab = "prolog" | "metadata" | "data" | "epilog";
+
+export interface StatementVisit {
+  stmt: TiStatement;
+  /** Number of enclosing while loops. */
+  loopDepth: number;
+  /** Number of enclosing if / elseif / else bodies. */
+  ifDepth: number;
+}
+
+/**
+ * Yields every statement in pre-order, descending into if/elseif/else and
+ * while bodies.
+ */
+export function* walkStatements(
+  stmts: TiStatement[],
+  loopDepth = 0,
+  ifDepth = 0,
+): Generator<StatementVisit> {
+  for (const stmt of stmts) {
+    yield { stmt, loopDepth, ifDepth };
+    if (stmt.type === "if") {
+      yield* walkStatements(stmt.thenBody, loopDepth, ifDepth + 1);
+      for (const c of stmt.elseIfClauses) {
+        yield* walkStatements(c.body, loopDepth, ifDepth + 1);
+      }
+      yield* walkStatements(stmt.elseBody, loopDepth, ifDepth + 1);
+    } else if (stmt.type === "while") {
+      yield* walkStatements(stmt.body, loopDepth + 1, ifDepth);
+    }
+  }
+}
 
 /**
  * Tunable weights for the v2 cognitive-style score. All optional; unset fields
@@ -162,67 +193,6 @@ const TABS: ReadonlyArray<TiTab> = ["prolog", "metadata", "data", "epilog"];
 // of strings and `#` line-comments) before parsing. Raw LOC counts use the
 // original source via classifyLines.
 //
-// `lineOrigin[i]` is the 1-based source line that normalized line i + 1 came from,
-// so findings can point at the line the author wrote.
-export function splitMultiStatementLines(src: string): {
-  text: string;
-  lineOrigin: number[];
-} {
-  let out = "";
-  const lineOrigin = [1];
-  let srcLine = 1;
-  const copy = (c: string) => {
-    out += c;
-    if (c === "\n") {
-      srcLine++;
-      lineOrigin.push(srcLine);
-    }
-  };
-  let inString = false;
-  let inLineComment = false;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i]!;
-    if (inLineComment) {
-      copy(c);
-      if (c === "\n") inLineComment = false;
-      continue;
-    }
-    if (inString) {
-      copy(c);
-      if (c === "'") {
-        if (src[i + 1] === "'") {
-          copy("'");
-          i++;
-        } else {
-          inString = false;
-        }
-      }
-      continue;
-    }
-    if (c === "'") {
-      inString = true;
-      copy(c);
-      continue;
-    }
-    if (c === "#") {
-      inLineComment = true;
-      copy(c);
-      continue;
-    }
-    if (c === ";") {
-      copy(c);
-      const next = src[i + 1];
-      if (next !== undefined && next !== "\n" && next !== "\r") {
-        out += "\n";
-        lineOrigin.push(srcLine);
-      }
-      continue;
-    }
-    copy(c);
-  }
-  return { text: out, lineOrigin };
-}
-
 /**
  * Parses one tab the way metrics and the linter both need it: statements packed
  * onto one line are split first. Returns null when the tab does not parse.

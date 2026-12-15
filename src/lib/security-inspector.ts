@@ -1,5 +1,6 @@
 import type { TM1Client } from "../tm1-client.js";
 import { escapeMdxName } from "./mdx.js";
+import { maskSecretValues } from "./mask-secrets.js";
 import {
   TM1Error,
   TM1ErrorCode,
@@ -262,7 +263,9 @@ export async function inspectEffectiveSecurity(
           items: [],
         };
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = maskSecretValues(
+        err instanceof Error ? err.message : String(err),
+      );
       return {
         securityCubeExists: true,
         ...(params.dimensionName

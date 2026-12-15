@@ -76,19 +76,6 @@ export class TM1Client {
     this.cells = new CellService(this.http, dimOrder);
     this.views = new ViewService(this.http);
     this.subsets = new SubsetService(this.http);
-    // ElementService depends on CellService and BatchService — both MUST be
-    // constructed above. Enforced at runtime so a future reorder fails loudly
-    // instead of injecting `undefined`.
-    if (!this.cells) {
-      throw new Error(
-        "TM1Client init order: CellService must be constructed before ElementService",
-      );
-    }
-    if (!this.batch) {
-      throw new Error(
-        "TM1Client init order: BatchService must be constructed before ElementService",
-      );
-    }
     this.elements = new ElementService(this.http, this.cells, this.batch);
     this.processes = new ProcessService(this.http);
     this.chores = new ChoreService(this.http);

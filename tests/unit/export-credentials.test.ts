@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { TM1Client } from "../../src/tm1-client.js";
-import { registerExportProcessToPro } from "../../src/tools/ti-development/export-process-to-pro.js";
-import { registerExportProcessToGit } from "../../src/tools/ti-development/export-process-to-git.js";
-import { supportsCredentialExport } from "../../src/lib/credential-format.js";
+import { registerExportProcess } from "../../src/tools/ti-development/export-process.js";
 import { serializeProcessToGit } from "../../src/lib/git-process.js";
-import { serializeToPro } from "../../src/lib/pro-serializer.js";
-import { parseProFile } from "../../src/lib/pro-parser.js";
+import { parseProFile, serializeToPro } from "../../src/lib/pro-format.js";
 import { captureTool, type ToolCb } from "../helpers/client-harness.js";
 
 // Over HTTP resolveLocalPath rejects host paths while no TM1_LOCAL_FILE_ROOT is
@@ -52,7 +49,7 @@ function captureProExport(version: 11 | 12 = 11): {
       };
     },
   };
-  const { cb } = captureTool(registerExportProcessToPro, {
+  const { cb } = captureTool(registerExportProcess, {
     processes,
     version,
   } as unknown as TM1Client);
@@ -111,16 +108,6 @@ describe("credential export is opt-in", () => {
   });
 });
 
-describe("credential export is v12-only", () => {
-  it("says no for v11", () => {
-    expect(supportsCredentialExport(11)).toBe(false);
-  });
-
-  it("says yes for v12, whose value is the password itself", () => {
-    expect(supportsCredentialExport(12)).toBe(true);
-  });
-});
-
 describe("git export refuses credentials on v11", () => {
   function captureGitExport(
     version: 11 | 12,
@@ -142,11 +129,12 @@ describe("git export refuses credentials on v11", () => {
         Variables: [],
       }),
     };
-    const { cb } = captureTool(registerExportProcessToGit, {
+    const { cb } = captureTool(registerExportProcess, {
       processes,
       version,
     } as unknown as TM1Client);
-    return cb;
+    return (args: Record<string, unknown>, extra: Record<string, unknown>) =>
+      cb({ format: "git", ...args }, extra);
   }
 
   it("refuses on v11 and names the two working alternatives", async () => {
@@ -159,7 +147,7 @@ describe("git export refuses credentials on v11", () => {
         },
         {},
       ),
-    ).rejects.toThrow(/tm1_copy_process[\s\S]*dataSourcePassword/);
+    ).rejects.toThrow(/tm1_upsert_process[\s\S]*dataSourcePassword/);
   });
 
   it("lets v12 through, whose value is the password itself", async () => {

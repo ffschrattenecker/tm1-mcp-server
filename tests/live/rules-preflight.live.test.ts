@@ -47,7 +47,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
     await createCube(h, CUBE, [ROW, MEAS]);
     await h.ok("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       rules: GOOD,
     });
   });
@@ -57,7 +56,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
   it("refuses broken text and leaves the stored rules untouched", async () => {
     const r = await h.call("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       edits: [{ find: "* 2;", replace: "* 2 +;" }],
     });
     expect(r.isError).toBe(true);
@@ -83,7 +81,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
   it("TM1 itself stores the broken text when the preflight is off", async () => {
     await h.ok("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       rules: BROKEN,
       preflight: false,
     });
@@ -106,7 +103,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
 
     const refused = await h.call("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       rules: short,
     });
     expect(refused.isError).toBe(true);
@@ -114,21 +110,18 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
 
     await h.ok("tm1_write_cells", {
       cubeName: CUBE,
-      confirm: CUBE,
       dimensions: [ROW, MEAS],
       cells: [{ elements: ["R1", "Amount"], value: 5 }],
     });
     const double = () => cellValue(h, CUBE, [ROW, MEAS], ["R1", "Double"]);
     await h.ok("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       rules: short,
       preflight: false,
     });
     expect(await double()).toBeNull();
     await h.ok("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       rules: dbRule(`!${ROW}`, "'Amount'"),
     });
     expect(await double()).toBe(10);
@@ -153,7 +146,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
 
     const refused = await h.call("tm1_set_cube_rules", {
       cubeName: CUBE,
-      confirm: CUBE,
       rules: missing,
     });
     expect(refused.isError).toBe(true);
@@ -164,7 +156,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
     for (const rules of [gone, missing]) {
       await h.ok("tm1_set_cube_rules", {
         cubeName: CUBE,
-        confirm: CUBE,
         rules,
         preflight: false,
       });
@@ -196,7 +187,6 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
     await h.ok("tm1_set_cube_rules", { cubeName: CUBE, confirm: CUBE, rules });
     await h.ok("tm1_write_cells", {
       cubeName: CUBE,
-      confirm: CUBE,
       dimensions: [ROW, MEAS],
       cells: [{ elements: ["R1", "Amount"], value: 5 }],
     });
@@ -207,13 +197,12 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
     await h.ok("tm1_delete_elements", {
       dimensionName: ROW,
       elementNames: ["Spare"],
-      confirm: ROW,
     });
     const back = await h.ok("tm1_get_cube_rules", { cubeName: CUBE });
     expect(String(back.json.rulesText).replace(/\r\n/g, "\n")).toBe(rules);
     expect(await double()).toBeNull();
 
-    const sweep = await h.ok("tm1_check_all_cube_rules", {});
+    const sweep = await h.ok("tm1_check_cube_rule", {});
     const mine = sweep.json.cubes.find(
       (c: { cube: string }) => c.cube === CUBE,
     );
@@ -280,7 +269,6 @@ describe.skipIf(!LIVE_ENABLED)(
       await h.ok("tm1_set_cube_rules", {
         cubeName: OUT_CUBE,
         rules: RULES,
-        confirm: OUT_CUBE,
       });
       const outline = await h.ok("tm1_get_cube_rules", {
         cubeName: OUT_CUBE,
@@ -310,7 +298,6 @@ describe.skipIf(!LIVE_ENABLED)(
       // Patch the slice back in, quoted as served (LF against CRLF storage).
       await h.ok("tm1_set_cube_rules", {
         cubeName: OUT_CUBE,
-        confirm: OUT_CUBE,
         edits: [
           {
             find: slice.json.rulesText,
@@ -326,7 +313,6 @@ describe.skipIf(!LIVE_ENABLED)(
 
       const ambiguous = await h.call("tm1_set_cube_rules", {
         cubeName: OUT_CUBE,
-        confirm: OUT_CUBE,
         edits: [{ find: "* 3;", replace: "* 4;" }],
       });
       expect(ambiguous.isError).toBe(true);

@@ -297,7 +297,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
       // No rule cube with a discoverable populated cell — skip gracefully.
       return;
     }
-    const r = await h.call("tm1_check_feeders", {
+    const r = await h.call("tm1_trace_feeders", {
+      mode: "check",
       cubeName: sampleCube,
       elements: sampleElements,
     });
@@ -374,7 +375,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
     // A model with no alternate hierarchy anywhere cannot exercise this.
     if (!probe) return;
 
-    const ok = await h.call("tm1_check_feeders", {
+    const ok = await h.call("tm1_trace_feeders", {
+      mode: "check",
       cubeName: probe.cube,
       elements: probe.coords,
     });
@@ -385,7 +387,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
     const bogus = [...probe.coords];
     const element = probe.coords[probe.slot].slice(probe.altHier.length + 1);
     bogus[probe.slot] = `ZZ_NO_SUCH_HIERARCHY:${element}`;
-    const bad = await h.call("tm1_check_feeders", {
+    const bad = await h.call("tm1_trace_feeders", {
+      mode: "check",
       cubeName: probe.cube,
       elements: bogus,
     });

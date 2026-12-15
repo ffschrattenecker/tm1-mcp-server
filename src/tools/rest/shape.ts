@@ -92,7 +92,7 @@ function maskProcedures(v: unknown): unknown {
     const out: Record<string, unknown> = {};
     for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
       out[k] =
-        typeof child === "string" && /procedure$/i.test(k)
+        typeof child === "string" && /^(?:.*procedure|code)$/i.test(k)
           ? maskCode(child)
           : maskProcedures(child);
     }

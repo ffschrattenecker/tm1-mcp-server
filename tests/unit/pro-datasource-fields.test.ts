@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseProFile } from "../../src/lib/pro-parser.js";
-import { serializeToPro } from "../../src/lib/pro-serializer.js";
+import { parseProFile, serializeToPro } from "../../src/lib/pro-format.js";
 import type { DataSource } from "../../src/types.js";
 
 // Line codes below were verified two ways: by scanning 1001 .pro files written

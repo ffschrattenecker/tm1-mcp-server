@@ -35,6 +35,7 @@ import { registerAllTools } from "./index.js";
 import { toolsetsCacheKey, type ToolsetName } from "./toolsets.js";
 import {
   prepareToolRegistration,
+  validateStrictInput,
   type PreparedToolRegistration,
   type ToolCallback,
 } from "./with-annotations.js";
@@ -205,17 +206,17 @@ export function attachCompiledSurface(
       if (surface.searchProjection) {
         const metaTool = surface.searchProjection.metaTools.get(toolName);
         if (metaTool) {
-          const validation = await metaTool.strictInput["~standard"].validate(
+          const validation = await validateStrictInput(
+            metaTool.strictInput,
             request.params.arguments ?? {},
           );
-          if ("issues" in validation && validation.issues) {
-            const msg = validation.issues.map((i) => i.message).join("; ");
+          if (!validation.ok) {
             throw new ProtocolError(
               ProtocolErrorCode.InvalidParams,
-              `Input validation error: Invalid arguments for tool ${toolName}: ${msg}`,
+              `Input validation error: Invalid arguments for tool ${toolName}: ${validation.message}`,
             );
           }
-          const args = validation.value as Record<string, unknown>;
+          const args = validation.value;
           const meta = extraMeta(ctx);
           const trace = extractTraceContext(meta, extraHttpHeaders(ctx));
           return metaTool.invoke(args, ctx, lowLevel, trace);
@@ -246,30 +247,28 @@ export function attachCompiledSurface(
         );
       }
 
-      const validation = await entry.prepared.strictInput["~standard"].validate(
+      const validation = await validateStrictInput(
+        entry.prepared.strictInput,
         request.params.arguments ?? {},
       );
-      if ("issues" in validation && validation.issues) {
-        const msg = validation.issues.map((i) => i.message).join("; ");
+      if (!validation.ok) {
         throw new ProtocolError(
           ProtocolErrorCode.InvalidParams,
-          `Input validation error: Invalid arguments for tool ${toolName}: ${msg}`,
+          `Input validation error: Invalid arguments for tool ${toolName}: ${validation.message}`,
         );
       }
 
-      const args = validation.value as Record<string, unknown>;
+      const args = validation.value;
       const meta = extraMeta(ctx);
       const trace = extractTraceContext(meta, extraHttpHeaders(ctx));
 
       if (
         taskManager &&
         entry.prepared.taskSupport !== undefined &&
-        (toolName === "tm1_execute_process" ||
-          toolName === "tm1_execute_chore") &&
         Tm1TaskManager.clientSupportsTasks(meta, request.params)
       ) {
         const taskOrResult = await taskManager.startToolTask(
-          toolName,
+          toolName as "tm1_execute_process" | "tm1_execute_chore",
           args,
           trace,
         );

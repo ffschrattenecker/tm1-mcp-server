@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { parseRules } from "../../lib/callgraph/rulesParser.js";
+import { findDbCalls, parseRules } from "../../lib/rules-text.js";
 import { extractBracketLists } from "../../lib/feeders/brackets.js";
 import { neutralizeLine } from "../../lib/ti-lex.js";
-import { findDbCalls } from "../../lib/rules-db-check.js";
 import {
   detectBroaderThanMatchedRule,
   detectBroaderThanRule,
@@ -23,7 +22,7 @@ import {
   type CubeStatsItem,
   type StatsUnavailableReason,
 } from "../../lib/cube-stats/fetcher.js";
-import { isControlName } from "../../lib/control-name.js";
+import { isControlName } from "../../lib/tm1-name.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";

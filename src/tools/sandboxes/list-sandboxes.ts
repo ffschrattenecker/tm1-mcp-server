@@ -9,7 +9,7 @@ export const registerListSandboxes = defineTool({
   description: [
     "List the signed-in user's sandboxes with their state (active, loaded, queued).",
     "`managed` marks the ones whose name starts with TM1_SANDBOX_PREFIX: the only sandboxes the server may write, discard or delete when TM1_MODE=sandbox.",
-    "Related: tm1_create_sandbox, tm1_compare_sandbox.",
+    "Related: tm1_manage_sandbox, tm1_compare_sandbox.",
   ],
   annotations: READ_ONLY,
   unavailable: sandboxingOff,

@@ -28,6 +28,7 @@ import { TOOLSET_NAMES, type ToolsetName } from "../toolsets.js";
 import {
   postProcessToolResult,
   strictInputSchema,
+  validateStrictInput,
   type PreparedToolRegistration,
 } from "../with-annotations.js";
 import {
@@ -188,7 +189,7 @@ export function buildSearchSurfaceProjection(opts: {
       readOnly,
       destructive,
       pinned,
-      sandboxScoped: false,
+      sandboxScoped: prepared.sandboxScoped,
       ...(prepared.taskSupport !== undefined
         ? { taskSupport: prepared.taskSupport }
         : {}),
@@ -202,6 +203,23 @@ export function buildSearchSurfaceProjection(opts: {
 
   const index = new ToolSearchIndex(docs);
   const metaTools = new Map<string, CompiledMetaTool>();
+
+  const toolNotFoundError = (toolName: string): CallToolResult => {
+    const suggestions = index
+      .search({ query: toolName, limit: 3 })
+      .map((m) => m.doc.name);
+    const hint =
+      suggestions.length > 0
+        ? `Did you mean: ${suggestions.join(", ")}? Or call tm1_search_tools.`
+        : "Call tm1_search_tools to find available TM1 tools.";
+    return formatTm1ErrorResult(
+      new TM1Error({
+        code: TM1ErrorCode.NOT_FOUND,
+        message: `Tool "${toolName}" is not available in this server configuration (mode=${opts.mode}).`,
+        hint,
+      }),
+    ) as CallToolResult;
+  };
 
   // 1. tm1_search_tools
   {
@@ -310,22 +328,7 @@ export function buildSearchSurfaceProjection(opts: {
         const toolName = String(args.toolName);
         const entry = opts.toolsByName.get(toolName);
         if (!entry) {
-          const suggestions = index
-            .search({ query: toolName, limit: 3 })
-            .map((m) => m.doc.name);
-          const hint =
-            suggestions.length > 0
-              ? `Did you mean: ${suggestions.join(", ")}? Or call tm1_search_tools.`
-              : "Call tm1_search_tools to find available TM1 tools.";
-          return Promise.resolve(
-            formatTm1ErrorResult(
-              new TM1Error({
-                code: TM1ErrorCode.NOT_FOUND,
-                message: `Tool "${toolName}" is not available in this server configuration (mode=${opts.mode}).`,
-                hint,
-              }),
-            ) as CallToolResult,
-          );
+          return Promise.resolve(toolNotFoundError(toolName));
         }
 
         const { prepared, toolDef: baseDef, toolset } = entry;
@@ -391,20 +394,7 @@ export function buildSearchSurfaceProjection(opts: {
         const targetName = String(args.toolName);
         const entry = opts.toolsByName.get(targetName);
         if (!entry) {
-          const suggestions = index
-            .search({ query: targetName, limit: 3 })
-            .map((m) => m.doc.name);
-          const hint =
-            suggestions.length > 0
-              ? `Did you mean: ${suggestions.join(", ")}? Or call tm1_search_tools.`
-              : "Call tm1_search_tools to find available TM1 tools.";
-          return formatTm1ErrorResult(
-            new TM1Error({
-              code: TM1ErrorCode.NOT_FOUND,
-              message: `Tool "${targetName}" is not available in this server configuration (mode=${opts.mode}).`,
-              hint,
-            }),
-          ) as CallToolResult;
+          return toolNotFoundError(targetName);
         }
 
         const isReadOnly = entry.prepared.annotations.readOnlyHint === true;
@@ -429,20 +419,21 @@ export function buildSearchSurfaceProjection(opts: {
 
         const innerArgs =
           (args.arguments as Record<string, unknown> | undefined) ?? {};
-        const validation =
-          await entry.prepared.strictInput["~standard"].validate(innerArgs);
-        if ("issues" in validation && validation.issues) {
-          const msg = validation.issues.map((i) => i.message).join("; ");
+        const validation = await validateStrictInput(
+          entry.prepared.strictInput,
+          innerArgs,
+        );
+        if (!validation.ok) {
           return formatTm1ErrorResult(
             new TM1Error({
               code: TM1ErrorCode.VALIDATION_ERROR,
-              message: `Invalid arguments for ${targetName}: ${msg}`,
+              message: `Invalid arguments for ${targetName}: ${validation.message}`,
               hint: `Call tm1_describe_tool with toolName="${targetName}" to inspect its inputSchema.`,
             }),
           ) as CallToolResult;
         }
 
-        const validatedArgs = validation.value as Record<string, unknown>;
+        const validatedArgs = validation.value;
         const result = (await runWithTraceContext(trace, () =>
           entry.prepared.wrappedCb(validatedArgs, ctx),
         )) as CallToolResult;

@@ -127,7 +127,6 @@ describe.skipIf(!LIVE_ENABLED)("async TI execution", () => {
     const r = await h.ok("tm1_execute_process", {
       processName: PROC,
       parameters: run("TOOL", 1500),
-      confirm: PROC,
     });
     expect(r.json?.success).toBe(true);
     expect(await cell("TOOL")).toBe(7);

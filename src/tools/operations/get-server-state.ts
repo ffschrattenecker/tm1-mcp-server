@@ -1,4 +1,5 @@
 import { FORMAT_SCHEMA, payloadResponse, renderKV } from "../format.js";
+import { maskSecretValues } from "../../lib/mask-secrets.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 
@@ -30,7 +31,7 @@ function settleCount(res: PromiseSettledResult<number>): {
   if (res.status === "fulfilled") return { count: res.value };
   return {
     count: null,
-    error: reasonText(res.reason),
+    error: maskSecretValues(reasonText(res.reason)),
   };
 }
 

@@ -14,7 +14,6 @@ export default defineConfig({
     environment: "node",
     include: ["tests/live/**/*.live.test.ts"],
     globalSetup: ["tests/live/global-setup.ts"],
-    setupFiles: ["tests/setup/no-process-backup.ts"],
     // Live calls hit a real server: auth round-trip, OData, process compile.
     // Generous timeout; transaction-log style calls are deliberately avoided.
     testTimeout: 120000,

@@ -231,7 +231,7 @@ export const registerQueryLogs = defineTool({
         unavailable: {
           reason: "unsupported_v12",
           message:
-            "TM1 v12 / Planning Analytics Engine deprecated TransactionLogEntries and MessageLogEntries (they always return empty). Use tm1_list_error_logs for TI/chore logs, or inspect logs via Planning Analytics Administration.",
+            "TM1 v12 / Planning Analytics Engine deprecated TransactionLogEntries and MessageLogEntries (they always return empty). Use tm1_error_logs for TI/chore logs, or inspect logs via Planning Analytics Administration.",
         },
       };
       return payloadResponse(payload, format, renderLogsMarkdown);

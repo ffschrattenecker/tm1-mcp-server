@@ -10,6 +10,7 @@ import type {
 } from "../../types.js";
 import type { TM1HttpClient } from "../http.js";
 import { withSandboxParam } from "../../lib/sandbox-policy.js";
+import { odataKey } from "./odata-page.js";
 
 /** Bit 29 (1 << 28 = 268435456) in TM1's Updateable bitmask = NOT updateable. */
 export const CELL_NOT_UPDATEABLE_BIT = 0x10000000;
@@ -44,21 +45,6 @@ export function buildCellsExpand(
   return `Cells(${opts.join(";")})`;
 }
 
-// TM1 escaping: `]` inside a bracketed identifier is doubled. Cellset IDs are
-// server-generated GUIDs so this is defensive, but keeps the pattern uniform.
-function encId(id: string): string {
-  return id.replace(/]/g, "]]");
-}
-
-// Best-effort DELETE of a read-path cellset. Cellsets are session-scoped and
-// never auto-expire while keep-alive holds the session open, so a read that
-// leaves one behind leaks TM1 server memory indefinitely (mirrors TM1py's
-// delete_cellset). Never throws: cleanup failure must not turn a successful
-// read into an error.
-//
-// Deliberately takes no RequestOptions: the caller's signal is often already
-// aborted when cleanup runs, and a DELETE carrying it is never sent, so the
-// cellset stayed on the server. Cleanup gets its own short budget instead.
 const FREE_CELLSET_TIMEOUT_MS = 10000;
 
 export async function freeCellset(
@@ -71,7 +57,7 @@ export async function freeCellset(
     // A cellset opened in a sandbox is freed in it too, as TM1py does.
     await http.request<void>(
       "DELETE",
-      withSandboxParam(`/api/v1/Cellsets('${encId(id)}')`, sandbox),
+      withSandboxParam(`/api/v1/Cellsets('${odataKey(id)}')`, sandbox),
       undefined,
       { timeoutMs: FREE_CELLSET_TIMEOUT_MS },
     );

@@ -14,7 +14,7 @@
  */
 import type { BracketEntry, BracketList } from "./brackets.js";
 import type { ElementTypeCache } from "./element-type-cache.js";
-import { findDbCalls } from "../rules-db-check.js";
+import { findDbCalls } from "../rules-text.js";
 
 /**
  * Pull every concrete element name out of a bracket list into a flat set.

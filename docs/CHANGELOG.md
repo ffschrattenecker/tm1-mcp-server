@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **MDX injection & OData hardening**: replaced raw bracket-prefix pass-through with strict `qualifyMdxMember` dimension validation and re-escaping; fixed `freeCellset` `odataKey` encoding; validated ISO timestamps and OData literals in server logs; blocked `\` and control characters in `FileService` paths; enforced symlink `realResolved` return and byte limits in `readLocalTextFile`.
+- **Secret masking & redaction**: expanded `logger.ts` redaction paths (`authorization`, `refreshToken`, `httpToken`, `proxy`, headers, error causes); hardened `maskSecretValues`, `maskCodeLine`, and `maskSecretsDeep` (cyclic guard, `__proto__` guard, `ODBCOpenEx`, `ExecuteCommand` flags, URL credentials, REST `Processes.Code` shaping).
+- **ReDoS, HTTP, Task & DoS caps**: replaced `safe-regex`/`regexp-tree` with a zero-dependency static ReDoS analyzer; hardened HTTP transport (`415` content-type, exact `/mcp`, `@` Host rejection, socket timeouts, SSE teardown wrapper); added caller-principal task isolation, `inflightPolls` coalescing, and `MAX_TASKS` cap in `Tm1TaskManager`; capped `buildCallGraph` with `maxNodes` (`2000`).
+- **Sandbox & REST guards**: added space-insensitive `sandboxes.list()` verification and control-character checks in `tm1_manage_sandbox`; blocked `%2F` traversal and tightened `tm1.compile` detection in REST guard; blocked `TM1_ALLOW_UNMASKED_SECRETS` folder `.env` overrides.
+
+### Changed (Breaking)
+
+- **Tool surface consolidated (72 → 55 tools across 11 categories)**: merged overlapping sandbox, feeder, rules, TI process/export/import/diff/ref-check, error-log, and callgraph tools (`tm1_manage_sandbox`, `tm1_trace_feeders`, `tm1_get_cube_rules`, `tm1_check_cube_rule`, `tm1_get_process`, `tm1_upsert_process`, `tm1_check_process_code`, `tm1_diff_processes`, `tm1_export_process`, `tm1_import_process`, `tm1_error_logs`, `tm1_analyze_callgraph`) and removed `tm1_read_server_file`.
+- **Codebase restructuring**: split `src/tm1-client/http.ts` (`http-utils.ts`, `http-errors.ts`, `async-ops.ts`), collapsed dead `src/schemas/` files into `src/types.ts`, removed `withAnnotations` runtime Proxy from production code, and consolidated `src/lib/` modules (`rules-text.ts`, `pro-format.ts`, `ti-lex.ts`, `tm1-name.ts`, `git-process.ts`, `callgraph/callGraph.ts`, `complexity/ti-lint.ts`).
+
 ## [11.7.0] - 2026-12-14
 
 ### Added

@@ -17,6 +17,20 @@ import { rethrowIfSystemicOrDenied } from "./fallback.js";
 import { escapeOdataLiteral, odataKey } from "./odata-page.js";
 import { maskSecretValues } from "../../lib/mask-secrets.js";
 
+function assertIsoFilterTimestamp(value: string, fieldName: string): void {
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+      value,
+    )
+  ) {
+    throw new TM1Error({
+      code: TM1ErrorCode.VALIDATION_ERROR,
+      message: `Invalid ${fieldName} timestamp "${value}".`,
+      hint: 'Use ISO 8601 format, e.g. "2026-11-27T00:00:00Z".',
+    });
+  }
+}
+
 export function normalizeLogTimestamp(raw: string, fieldName: string): string {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) {
@@ -194,7 +208,8 @@ export class ServerService {
     let query = "?$orderby=Filename desc";
     if (opts.processName) {
       // Superset of every pattern matched below; narrowed client-side.
-      query += `&$filter=contains(tolower(Filename),'${odataKey(opts.processName.toLowerCase())}')`;
+      const filterExpr = `contains(tolower(Filename),'${escapeOdataLiteral(opts.processName.toLowerCase())}')`;
+      query += `&$filter=${encodeURIComponent(filterExpr)}`;
     } else if (!opts.since) {
       query += `&$top=${top}`;
     }
@@ -469,6 +484,8 @@ export class ServerService {
     order: "asc" | "desc";
     request?: RequestOptions;
   }): Promise<{ total: number | undefined; entries: TransactionLogEntry[] }> {
+    assertIsoFilterTimestamp(opts.since, "since");
+    if (opts.until) assertIsoFilterTimestamp(opts.until, "until");
     const clauses: string[] = [`TimeStamp ge ${opts.since}`];
     if (opts.until) clauses.push(`TimeStamp le ${opts.until}`);
     if (opts.cubeName) {
@@ -530,6 +547,8 @@ export class ServerService {
     order: "asc" | "desc";
     request?: RequestOptions;
   }): Promise<{ total: number | undefined; entries: MessageLogEntry[] }> {
+    assertIsoFilterTimestamp(opts.since, "since");
+    if (opts.until) assertIsoFilterTimestamp(opts.until, "until");
     const clauses: string[] = [`TimeStamp ge ${opts.since}`];
     if (opts.until) clauses.push(`TimeStamp le ${opts.until}`);
     if (opts.level) {

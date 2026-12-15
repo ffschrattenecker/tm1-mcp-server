@@ -15,6 +15,7 @@ import {
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import type pino from "pino";
 import type { ServerSettings } from "./config.js";
+import { runWithCallerPrincipal } from "./tasks/tm1-task-manager.js";
 
 // Streamable HTTP transport (stateless JSON, single /mcp endpoint).
 //
@@ -42,7 +43,7 @@ function buildAllowedHosts(config: ServerSettings): {
   const exactHostPorts = new Set<string>();
   const h = config.httpHost.trim();
   if (h && h !== "0.0.0.0" && h !== "::" && h !== "[::]") {
-    hostnames.add(extractHostname(h));
+    hostnames.add(extractHostname(h).toLowerCase());
   }
   for (const entry of config.httpAllowedHosts) {
     const trimmed = entry.trim();
@@ -110,10 +111,36 @@ export async function startHttpTransport(
     try {
       const response = await transport.handleRequest(webReq, { parsedBody });
       const contentType = response.headers.get("content-type") ?? "";
-      if (!contentType.includes("text/event-stream")) {
+      if (!contentType.includes("text/event-stream") || !response.body) {
         teardown();
+        return response;
       }
-      return response;
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            const { done, value } = await reader.read();
+            if (done) {
+              teardown();
+              controller.close();
+              return;
+            }
+            controller.enqueue(value);
+          } catch (err) {
+            teardown();
+            controller.error(err);
+          }
+        },
+        async cancel(reason) {
+          teardown();
+          await reader.cancel(reason).catch(() => undefined);
+        },
+      });
+      return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
     } catch (err) {
       teardown();
       throw err;
@@ -123,6 +150,16 @@ export async function startHttpTransport(
   const nodeHandler = toNodeHandler(
     {
       fetch: async (webReq: Request): Promise<Response> => {
+        const rawHostHeader = webReq.headers.get("host");
+        if (rawHostHeader && rawHostHeader.includes("@")) {
+          return new Response(
+            JSON.stringify({ error: `Invalid Host: ${rawHostHeader}` }),
+            {
+              status: 403,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
+        }
         const hostRejected = hostHeaderValidationResponse(
           webReq,
           allowedHostnames,
@@ -208,7 +245,7 @@ export async function startHttpTransport(
     // eslint-disable-next-line @typescript-eslint/no-misused-promises -- async request handler intentional; pre-checks run before delegating to toNodeHandler
     async (req: IncomingMessage, res: ServerResponse) => {
       const path = (req.url ?? "").split(/[?#]/, 1)[0] ?? "";
-      if (path !== "/mcp" && !path.startsWith("/mcp/")) {
+      if (path !== "/mcp") {
         res.statusCode = 404;
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ error: "Not found. Use POST /mcp." }));
@@ -220,6 +257,18 @@ export async function startHttpTransport(
         res.setHeader("Content-Type", "application/json");
         res.end(
           JSON.stringify({ error: "Method not allowed. Use POST /mcp." }),
+        );
+        return;
+      }
+      const rawCt = req.headers["content-type"] ?? "";
+      const mediaType = rawCt.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+      if (mediaType !== "application/json") {
+        res.statusCode = 415;
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            error: "Unsupported Media Type. Expected application/json.",
+          }),
         );
         return;
       }
@@ -255,12 +304,17 @@ export async function startHttpTransport(
         return;
       }
 
-      await nodeHandler(
-        req as unknown as Parameters<typeof nodeHandler>[0],
-        res,
+      const authHeader = req.headers.authorization;
+      const principal = authHeader
+        ? createHash("sha256").update(authHeader).digest("hex")
+        : "anonymous";
+      await runWithCallerPrincipal(principal, () =>
+        nodeHandler(req as unknown as Parameters<typeof nodeHandler>[0], res),
       );
     },
   );
+  httpServer.headersTimeout = 15_000;
+  httpServer.requestTimeout = 120_000;
 
   await new Promise<void>((resolve, reject) => {
     httpServer.once("error", reject);

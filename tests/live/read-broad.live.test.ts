@@ -129,7 +129,7 @@ describe.skipIf(!LIVE_ENABLED)("live: broad read sweep", () => {
     await restGet(h, "Users?$select=Name&$expand=Groups($select=Name)&$top=5");
     await restGet(h, "Groups?$select=Name&$top=5");
     await restGet(h, "Sessions?$select=ID&$expand=User($select=Name)&$top=5");
-    await h.call("tm1_list_error_logs", { limit: 5 });
+    await h.call("tm1_error_logs", { mode: "list", limit: 5 });
     await h.call("tm1_files_read", { op: "list" });
   });
 });

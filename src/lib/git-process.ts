@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type {
   DataSource,
+  IgnoredColumn,
   ProcessParameter,
   ProcessVariable,
 } from "../types.js";
-import type { ParsedProcess } from "./pro-parser.js";
+import type { ParsedProcess } from "./pro-format.js";
 import {
   DataSourceInputSchema,
   DataSourceSchema,
@@ -486,4 +487,68 @@ export function parseProcessFromGit(
     ...(typeof meta.uiData === "string" ? { uiData: meta.uiData } : {}),
     dataSource,
   };
+}
+
+// ─── VariablesUIData (Ignored Datasource Columns) ────────────────────────────
+
+const UI_DATA_SEPARATOR = "\f";
+const IGNORED_COL_TYPE = "1165";
+
+/** One datasource column as the Architect UI records it. */
+export interface VariableColumn {
+  /** 1-based column position in the datasource. */
+  position: number;
+  ignored: boolean;
+  /** Variable name the column had before it was set to Ignore, if TM1 kept one. */
+  ignoredName?: string;
+}
+
+function fieldsOf(entry: string): Map<string, string> {
+  const fields = new Map<string, string>();
+  for (const part of entry.split(UI_DATA_SEPARATOR)) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    fields.set(part.slice(0, eq), part.slice(eq + 1));
+  }
+  return fields;
+}
+
+/**
+ * Decode `VariablesUIData` into one entry per datasource column. Returns an
+ * empty array when the process has no UI data (nothing was ever ignored, or the
+ * server was asked without the `$select`).
+ */
+export function parseVariableColumns(
+  uiData: readonly string[] | undefined,
+): VariableColumn[] {
+  if (!uiData) return [];
+  return uiData.map((entry, idx) => {
+    const fields = fieldsOf(entry);
+    const ignoredName = fields.get("IgnoredInputVarName");
+    const column: VariableColumn = {
+      position: idx + 1,
+      ignored: fields.get("ColType") === IGNORED_COL_TYPE,
+    };
+    // TM1 only writes the remembered name on ignored columns, but a column can
+    // be ignored without one — treat the flag, not the name, as the signal.
+    if (ignoredName !== undefined && ignoredName !== "")
+      column.ignoredName = ignoredName;
+    return column;
+  });
+}
+
+/**
+ * The ignored columns alone, ready for tool output. `name` is the variable name
+ * the column carried before it was ignored; TM1 keeps it so the setting can be
+ * undone in Architect.
+ */
+export function ignoredColumnsOf(
+  uiData: readonly string[] | undefined,
+): IgnoredColumn[] {
+  return parseVariableColumns(uiData)
+    .filter((c) => c.ignored)
+    .map((c) => ({
+      position: c.position,
+      ...(c.ignoredName !== undefined ? { name: c.ignoredName } : {}),
+    }));
 }

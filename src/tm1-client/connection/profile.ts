@@ -114,6 +114,7 @@ async function exchangeIamApiKey(
     encodeURIComponent(apiKey);
   const response = await fetch(iamUrl, {
     method: "POST",
+    redirect: "error",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/x-www-form-urlencoded",

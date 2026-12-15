@@ -107,7 +107,6 @@ describe.skipIf(!LIVE_ENABLED)("live: chore lifecycle", () => {
     // Chore is deactivated; on-demand execute bypasses the schedule.
     const r = await h.ok("tm1_execute_chore", {
       choreName: CHORE,
-      confirm: CHORE,
     });
     // What comes back depends on the server, and both answers are correct:
     // v12 12.5.0+ has tm1.ExecuteWithReturn on Chore and reports a real status
@@ -130,7 +129,7 @@ describe.skipIf(!LIVE_ENABLED)("live: chore lifecycle", () => {
   });
 
   it("analyze_chore_graph returns task structure", async () => {
-    const r = await h.ok("tm1_analyze_chore_graph", { choreName: CHORE });
+    const r = await h.ok("tm1_analyze_callgraph", { choreName: CHORE });
     expect(r.json.choreName).toBeTruthy();
     expect(Array.isArray(r.json.tasks)).toBe(true);
     expect(r.json.tasks.length).toBeGreaterThanOrEqual(1);

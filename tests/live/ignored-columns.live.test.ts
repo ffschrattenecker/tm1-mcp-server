@@ -114,21 +114,23 @@ describe.skipIf(!LIVE_ENABLED)("live: ignored datasource columns", () => {
     expect(plain.json.ignoredColumns).toBeUndefined();
   });
 
-  it("tm1_copy_process carries the ignored column to the copy", async () => {
-    await h.ok("tm1_copy_process", { sourceName: SRC, targetName: COPY });
+  it("tm1_upsert_process copyFrom carries the ignored column to the copy", async () => {
+    await h.ok("tm1_upsert_process", { copyFrom: SRC, processName: COPY });
     const r = await h.ok("tm1_get_process", { processName: COPY });
     expect(r.json.ignoredColumns).toEqual([{ position: 1, name: "vsDropped" }]);
   });
 
   it("survives a .pro export → import round trip", async () => {
-    const exported = await h.ok("tm1_export_process_to_pro", {
+    const exported = await h.ok("tm1_export_process", {
+      format: "pro",
       processName: SRC,
     });
     // The block counts COLUMNS: three entries for two variables.
     expect(exported.json.content).toContain("582,3");
     expect(exported.json.content).toContain("IgnoredInputVarName=vsDropped");
 
-    await h.ok("tm1_import_pro_file", {
+    await h.ok("tm1_import_process", {
+      format: "pro",
       content: exported.json.content,
       processName: FROM_PRO,
       mode: "create",
@@ -140,12 +142,14 @@ describe.skipIf(!LIVE_ENABLED)("live: ignored datasource columns", () => {
   });
 
   it("survives a git export → import round trip", async () => {
-    const exported = await h.ok("tm1_export_process_to_git", {
+    const exported = await h.ok("tm1_export_process", {
+      format: "git",
       processName: SRC,
     });
     expect(JSON.parse(exported.json.json).VariablesUIData).toEqual(UI_DATA);
 
-    await h.ok("tm1_import_process_from_git", {
+    await h.ok("tm1_import_process", {
+      format: "git",
       jsonContent: exported.json.json,
       tiContent: exported.json.ti,
       processName: FROM_GIT,

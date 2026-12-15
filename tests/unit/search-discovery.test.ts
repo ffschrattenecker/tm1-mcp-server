@@ -140,12 +140,7 @@ describe("TM1_TOOL_DISCOVERY=search", () => {
     })) as { structuredContent: { matches: Array<{ name: string }> } };
     expect(
       searchRes.structuredContent.matches.map((m) => m.name).sort(),
-    ).toEqual([
-      "tm1_create_sandbox",
-      "tm1_delete_sandbox",
-      "tm1_discard_sandbox",
-      "tm1_write_cells",
-    ]);
+    ).toEqual(["tm1_manage_sandbox", "tm1_write_cells"]);
 
     await mcp.close();
     await server.close();

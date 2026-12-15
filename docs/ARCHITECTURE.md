@@ -26,16 +26,19 @@ src/tm1-client/services/*               Domain-scoped REST wrappers (TM1py-style
          │
          ▼
 src/tm1-client/http.ts                  TM1HttpClient (auth, retry, timeout, errors)
+  src/tm1-client/http-utils.ts          URL/JSON/payload helpers
+  src/tm1-client/http-errors.ts         HTTP/OData error mapping
+  src/tm1-client/async-ops.ts           TM1 /_async('id') polling & cancellation
   src/session-manager.ts                Cookie/session lifecycle & keep-alive
   src/tm1-client/dispatcher.ts          undici TLS & SOCKS5 dispatcher
 
-src/schemas/*                           Canonical Zod wire shapes (imported by tools
-                                        and client; imports neither)
+src/schemas/*                           Canonical Zod wire shapes (cells.ts, processes.ts)
+src/types.ts                            Shared domain TypeScript interfaces & errors
 ```
 
 ## Single source of truth for schemas
 
-Wire shapes shared between the client and tool layers live once in `src/schemas/` as Zod schemas, with TypeScript types derived via `z.infer`. `src/types.ts` re-exports types; `src/tools/schemas/` re-exports or derives tool output schemas (e.g. `markdownCapable()`). `src/schemas/` never imports from `src/tools/`, `src/tm1-client/`, or `src/types.ts` (enforced by `tests/unit/schema-single-source.test.ts`).
+Wire shapes shared between the client and tool layers live in `src/schemas/` (`cells.ts`, `processes.ts`) as Zod schemas, while plain TypeScript domain interfaces live in `src/types.ts`. `src/schemas/` never imports from `src/tools/`, `src/tm1-client/`, or `src/types.ts` (enforced by `tests/unit/schema-single-source.test.ts`). Domain helpers under `src/lib/` are grouped into cohesive modules (`rules-text.ts`, `pro-format.ts`, `ti-lex.ts`, `tm1-name.ts`, `git-process.ts`, `callgraph/callGraph.ts`, `complexity/ti-lint.ts`).
 
 ## Server, transports & mode gating
 

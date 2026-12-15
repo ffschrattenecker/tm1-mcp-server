@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from "vitest";
 import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type pino from "pino";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { registerAllTools } from "../../src/tools/index.js";
 import { ConnectionRegistry } from "../../src/connections.js";
 import type { TM1Client } from "../../src/tm1-client.js";
@@ -25,10 +25,8 @@ const logger = {
 
 const SANDBOX_TOOLS = [
   "tm1_compare_sandbox",
-  "tm1_create_sandbox",
-  "tm1_delete_sandbox",
-  "tm1_discard_sandbox",
   "tm1_list_sandboxes",
+  "tm1_manage_sandbox",
   "tm1_publish_sandbox",
 ];
 
@@ -67,7 +65,7 @@ const errorText = (res: unknown) =>
   (res as { content: { text: string }[] }).content[0].text;
 
 describe("sandbox tools are listed whatever DisableSandboxing says", () => {
-  it("lists all six while the setting is unknown, off or on", async () => {
+  it("lists all four while the setting is unknown, off or on", async () => {
     for (const value of [undefined, false, true]) {
       const { listedSandboxTools } = await connect(fakeClient(value));
       expect(await listedSandboxTools()).toEqual(SANDBOX_TOOLS);
@@ -78,9 +76,9 @@ describe("sandbox tools are listed whatever DisableSandboxing says", () => {
 describe("a call on a server with sandboxing off says why", () => {
   it.each([
     ["tm1_list_sandboxes", {}],
-    ["tm1_create_sandbox", { sandboxName: "mcp-a" }],
-    ["tm1_discard_sandbox", { sandboxName: "mcp-a" }],
-    ["tm1_delete_sandbox", { sandboxName: "mcp-a" }],
+    ["tm1_manage_sandbox", { op: "create", sandboxName: "mcp-a" }],
+    ["tm1_manage_sandbox", { op: "discard", sandboxName: "mcp-a" }],
+    ["tm1_manage_sandbox", { op: "delete", sandboxName: "mcp-a" }],
     ["tm1_publish_sandbox", { sandboxName: "mcp-a" }],
     [
       "tm1_compare_sandbox",

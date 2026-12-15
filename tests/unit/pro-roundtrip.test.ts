@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { parseProFile } from "../../src/lib/pro-parser.js";
+import { parseProFile } from "../../src/lib/pro-format.js";
 import {
   serializeToPro,
   type ProcessSerializeInput,
-} from "../../src/lib/pro-serializer.js";
+} from "../../src/lib/pro-format.js";
 import type {
   DataSource,
   ProcessParameter,

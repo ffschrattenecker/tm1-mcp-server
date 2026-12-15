@@ -38,6 +38,9 @@ function sanitize(payload: UniformErrorPayload): UniformErrorPayload {
   return {
     ...payload,
     message: maskSecretValues(payload.message),
+    ...(payload.endpoint !== undefined
+      ? { endpoint: maskSecretValues(payload.endpoint) }
+      : {}),
     ...(payload.details !== undefined
       ? { details: maskSecretValues(payload.details) }
       : {}),

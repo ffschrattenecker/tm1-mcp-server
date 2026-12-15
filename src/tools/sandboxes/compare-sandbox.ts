@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { CellValue, MdxAxis, MdxResult } from "../../types.js";
-import type { SandboxDifference } from "../../schemas/sandboxes.js";
+import type { SandboxDifference } from "../../types.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";

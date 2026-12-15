@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isControlName } from "../../lib/control-name.js";
+import { isControlName } from "../../lib/tm1-name.js";
 import { tm1NameEquals } from "../../lib/tm1-name.js";
 import type { TM1Client } from "../../tm1-client.js";
 import { buildIndexFromTM1 } from "../../lib/callgraph/tm1-adapter.js";

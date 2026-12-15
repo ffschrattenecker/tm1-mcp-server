@@ -16,7 +16,7 @@ import type {
   MdxSetTuple,
 } from "../../types.js";
 import type { RequestOptions, TM1HttpClient } from "../http.js";
-import { escapeMdxName } from "../../lib/mdx.js";
+import { escapeMdxName, qualifyMdxMember } from "../../lib/mdx.js";
 import { dimensionCountMismatch } from "../../lib/coordinate-error.js";
 import { bindLeftOutSandbox } from "../../lib/cell-address.js";
 import { withSandboxParam } from "../../lib/sandbox-policy.js";
@@ -63,11 +63,10 @@ function splitHierarchyQualified(
 // hierarchy to the dimension name (`[Dim].[Dim].[Elem]`); every bare name
 // component is `]`-escaped so a `]` in a name cannot mis-address the cell.
 function qualifyWriteMember(dim: string, element: string): string {
-  const d = escapeMdxName(dim);
-  if (element.startsWith("[") && element.includes("].[")) return element;
-  if (element.startsWith("[") && element.endsWith("]"))
-    return `[${d}].[${d}].${element}`;
-  return `[${d}].[${d}].[${escapeMdxName(element)}]`;
+  return qualifyMdxMember(dim, element, {
+    requireHierarchy: true,
+    strictDimension: true,
+  });
 }
 
 export class CellService {
@@ -103,16 +102,12 @@ export class CellService {
     if (elements.length !== dims.length) {
       throw dimensionCountMismatch(cubeName, dims, elements);
     }
-    const qualify = (dim: string, element: string): string => {
-      const d = escapeMdxName(dim);
-      // Pre-qualified MDX member reference — pass through (caller owns escaping).
-      if (element.startsWith("[") && element.includes("].[")) return element;
-      // Single bracketed member like `[Foo]` — prepend dimension.
-      if (element.startsWith("[") && element.endsWith("]"))
-        return `[${d}].${element}`;
-      return `[${d}].[${escapeMdxName(element)}]`;
-    };
-    const qualified = dims.map((d, i) => qualify(d, elements[i]!));
+    const qualified = dims.map((d, i) =>
+      qualifyMdxMember(d, elements[i]!, {
+        requireHierarchy: false,
+        strictDimension: true,
+      }),
+    );
     const cube = escapeMdxName(cubeName);
 
     const colMember = qualified[0]!;
@@ -351,14 +346,7 @@ export class CellService {
         if (!refusedByTm1(err)) unanswered.add(c);
         throw err;
       } finally {
-        try {
-          await this.http.request<void>(
-            "DELETE",
-            withSandboxParam(`/api/v1/Cellsets('${odataKey(id)}')`, sandbox),
-          );
-        } catch {
-          // cleanup best-effort
-        }
+        await freeCellset(this.http, id, sandbox);
       }
     };
 
@@ -446,17 +434,7 @@ export class CellService {
         // That re-walk is paid only on the failing path.
         bulkFailed = true;
       } finally {
-        try {
-          await this.http.request<void>(
-            "DELETE",
-            withSandboxParam(
-              `/api/v1/Cellsets('${odataKey(cellset.ID)}')`,
-              sandbox,
-            ),
-          );
-        } catch {
-          // cleanup best-effort
-        }
+        await freeCellset(this.http, cellset.ID, sandbox);
       }
 
       if (!bulkFailed) continue;

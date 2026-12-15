@@ -3,7 +3,7 @@
 
 import type { MdxResult, CellValue } from "../types.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
-import { escapeMdxName } from "./mdx.js";
+import { escapeMdxName, qualifyMdxMember } from "./mdx.js";
 import { BASE_SANDBOX } from "./cell-address.js";
 import { SANDBOX_DIMENSION, tm1NameEquals } from "./tm1-name.js";
 
@@ -48,11 +48,11 @@ export interface SampleCell {
   formattedValue: string;
 }
 
-const memberRef = (dim: string, elem: string): string => {
-  // Pre-qualified pass-through (e.g. caller passes "[Dim].[Elem]").
-  if (elem.startsWith("[") && elem.includes("].[")) return elem;
-  return `[${escapeMdxName(dim)}].[${escapeMdxName(elem)}]`;
-};
+const memberRef = (dim: string, elem: string): string =>
+  qualifyMdxMember(dim, elem, {
+    requireHierarchy: false,
+    strictDimension: true,
+  });
 
 export function buildSampleCellsMdx(
   args: SampleCellsBuildArgs,

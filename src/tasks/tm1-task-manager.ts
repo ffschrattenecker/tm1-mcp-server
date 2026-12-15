@@ -6,6 +6,7 @@
 // backed by TM1's server-side `/_async('id')` operation, and subsequent
 // `tasks/get` / `tasks/cancel` POSTs poll or cancel that TM1 operation without
 // pinning an HTTP request open for minutes.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type pino from "pino";
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
@@ -25,7 +26,7 @@ import {
   narrowingHint,
   postProcessToolResult,
 } from "../tools/with-annotations.js";
-import { specFor } from "../tools/define-tool.js";
+import { gateConnection, specFor } from "../tools/define-tool.js";
 import { formatChoreExecutionResult } from "../tools/scheduling/execute-chore.js";
 import { formatProcessExecutionResult } from "../tools/ti-development/execute-process.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
@@ -34,6 +35,21 @@ export const TASKS_EXTENSION_ID = "io.modelcontextprotocol/tasks";
 
 const DEFAULT_TASK_TTL_MS = 3_600_000;
 const DEFAULT_POLL_INTERVAL_MS = 1000;
+const MAX_TASKS = 500;
+const SWEEP_INTERVAL_MS = 60_000;
+
+const callerPrincipalStorage = new AsyncLocalStorage<string | undefined>();
+
+export function runWithCallerPrincipal<T>(
+  principal: string | undefined,
+  fn: () => T,
+): T {
+  return callerPrincipalStorage.run(principal, fn);
+}
+
+function currentCallerPrincipal(): string | undefined {
+  return callerPrincipalStorage.getStore();
+}
 
 export interface CreateTaskResult {
   resultType: "task";
@@ -118,6 +134,7 @@ interface TaskEntry {
   ttlMs: number;
   expiresAt: number;
   pollIntervalMs: number;
+  ownerPrincipal?: string | undefined;
   result?: McpToolResult;
   error?: { code: number; message: string };
   trace?: TraceContext;
@@ -125,12 +142,21 @@ interface TaskEntry {
 
 export class Tm1TaskManager {
   private readonly tasks = new Map<string, TaskEntry>();
+  private readonly inflightPolls = new Map<string, Promise<GetTaskResult>>();
+  private readonly sweepTimer: ReturnType<typeof setInterval>;
 
   constructor(
     private readonly registry: ConnectionRegistry,
     private readonly settings: ServerSettings,
     private readonly logger: pino.Logger,
-  ) {}
+  ) {
+    this.sweepTimer = setInterval(() => this.pruneExpired(), SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref();
+  }
+
+  dispose(): void {
+    clearInterval(this.sweepTimer);
+  }
 
   /** True if the client declared support for `io.modelcontextprotocol/tasks`. */
   static clientSupportsTasks(
@@ -156,32 +182,25 @@ export class Tm1TaskManager {
     }
   }
 
+  private ensureTaskCapacity(): void {
+    this.pruneExpired();
+    if (this.tasks.size < MAX_TASKS) return;
+    for (const [id, entry] of this.tasks) {
+      if (entry.status !== "working") {
+        this.tasks.delete(id);
+        if (this.tasks.size < MAX_TASKS) return;
+      }
+    }
+    throw new TM1Error({
+      code: TM1ErrorCode.VALIDATION_ERROR,
+      message: `Task limit (${MAX_TASKS} active tasks) reached. Wait for existing tasks to finish or cancel them.`,
+    });
+  }
+
   private gateConnection(toolName: string, connection: string | undefined) {
     const info = this.registry.resolveInfo(connection);
     const spec = specFor(toolName);
-    if (spec && !spec.annotations.readOnlyHint && info.mode === "readonly") {
-      throw new TM1Error({
-        code: TM1ErrorCode.PERMISSION_DENIED,
-        message: `${toolName} changes TM1, but connection "${info.name}" is readonly.`,
-        hint:
-          info.modeReason ??
-          "Set TM1_MODE=readwrite in that connection's .env to allow writes.",
-      });
-    }
-    if (
-      spec &&
-      !spec.annotations.readOnlyHint &&
-      info.mode === "sandbox" &&
-      !spec.sandboxScoped
-    ) {
-      throw new TM1Error({
-        code: TM1ErrorCode.PERMISSION_DENIED,
-        message: `${toolName} changes TM1 outside a sandbox, but connection "${info.name}" is in sandbox mode.`,
-        hint:
-          info.modeReason ??
-          "Set TM1_MODE=readwrite in that connection's .env to allow writes outside sandboxes.",
-      });
-    }
+    if (spec) return gateConnection(spec, info);
     return info;
   }
 
@@ -216,6 +235,7 @@ export class Tm1TaskManager {
 
     return runWithTraceContext(trace, async () => {
       try {
+        this.ensureTaskCapacity();
         const connection = args.connection as string | undefined;
         const info = this.gateConnection(toolName, connection);
         const client = await this.registry.get(info.name);
@@ -304,6 +324,7 @@ export class Tm1TaskManager {
       ttlMs: input.ttlMs,
       expiresAt: Date.now() + input.ttlMs,
       pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+      ownerPrincipal: currentCallerPrincipal(),
       ...(input.trace ? { trace: input.trace } : {}),
     };
     this.tasks.set(taskId, entry);
@@ -326,7 +347,7 @@ export class Tm1TaskManager {
   ): Promise<GetTaskResult> {
     this.pruneExpired();
     const entry = this.tasks.get(taskId);
-    if (!entry) {
+    if (!entry || entry.ownerPrincipal !== currentCallerPrincipal()) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         `Unknown or expired task: ${taskId}`,
@@ -337,8 +358,13 @@ export class Tm1TaskManager {
       return this.snapshot(entry);
     }
 
+    const existingPoll = this.inflightPolls.get(taskId);
+    if (existingPoll) {
+      return existingPoll;
+    }
+
     const activeTrace = trace ?? entry.trace;
-    return runWithTraceContext(activeTrace, async () => {
+    const pollPromise = runWithTraceContext(activeTrace, async () => {
       try {
         const client = await this.registry.get(entry.connectionName);
         if (entry.kind.toolName === "tm1_execute_process") {
@@ -384,8 +410,12 @@ export class Tm1TaskManager {
         entry.statusMessage = msg;
         entry.lastUpdatedAt = new Date().toISOString();
         return this.snapshot(entry);
+      } finally {
+        this.inflightPolls.delete(taskId);
       }
     });
+    this.inflightPolls.set(taskId, pollPromise);
+    return pollPromise;
   }
 
   async cancelTask(
@@ -394,7 +424,7 @@ export class Tm1TaskManager {
   ): Promise<CancelTaskResult> {
     this.pruneExpired();
     const entry = this.tasks.get(taskId);
-    if (!entry) {
+    if (!entry || entry.ownerPrincipal !== currentCallerPrincipal()) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         `Unknown or expired task: ${taskId}`,
@@ -410,19 +440,31 @@ export class Tm1TaskManager {
       );
     }
 
+    this.gateConnection(entry.kind.toolName, entry.connectionName);
+
     const activeTrace = trace ?? entry.trace;
     return runWithTraceContext(activeTrace, async () => {
-      const client = await this.registry.get(entry.connectionName);
-      const cancelled =
-        entry.kind.toolName === "tm1_execute_process"
-          ? await client.processes.cancelExecute(entry.asyncId, entry.path)
-          : await client.chores.cancelExecute(entry.asyncId, entry.path);
-      entry.status = "cancelled";
-      entry.statusMessage = cancelled
-        ? `Cancelled '${entry.kind.targetName}' on TM1`
-        : `Cancel requested for '${entry.kind.targetName}' on TM1`;
-      entry.lastUpdatedAt = new Date().toISOString();
-      return { resultType: "complete" };
+      try {
+        const client = await this.registry.get(entry.connectionName);
+        const cancelled =
+          entry.kind.toolName === "tm1_execute_process"
+            ? await client.processes.cancelExecute(entry.asyncId, entry.path)
+            : await client.chores.cancelExecute(entry.asyncId, entry.path);
+        entry.status = "cancelled";
+        entry.statusMessage = cancelled
+          ? `Cancelled '${entry.kind.targetName}' on TM1`
+          : `Cancel requested for '${entry.kind.targetName}' on TM1`;
+        entry.lastUpdatedAt = new Date().toISOString();
+        return { resultType: "complete" };
+      } catch (err) {
+        const msg = maskSecretValues(
+          err instanceof Error ? err.message : String(err),
+        );
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          `Failed to cancel task '${taskId}': ${msg}`,
+        );
+      }
     });
   }
 

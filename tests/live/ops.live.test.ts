@@ -49,7 +49,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
     await h.call("tm1_files_write", {
       op: "delete",
       fileName: FILE_NAME,
-      confirm: FILE_NAME,
     });
     // Removes the test folder whatever is left in it, which no tool does, so
     // it reaches past the service layer for that one request.
@@ -78,14 +77,15 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
     expect(JSON.parse(r.text as string)).toEqual(r.result.structuredContent);
   });
 
-  it("tm1_get_error_log_content fetches a real log or errors cleanly on a bogus name", async () => {
-    const list = await h.ok("tm1_list_error_logs", { limit: 1 });
+  it("tm1_error_logs fetches a real log or errors cleanly on a bogus name", async () => {
+    const list = await h.ok("tm1_error_logs", { mode: "list", limit: 1 });
     const items = (list.json?.items ?? list.json) as unknown;
     const first = Array.isArray(items) ? items[0] : undefined;
     const filename =
       typeof first === "string" ? first : (first as { name?: string })?.name;
     if (filename) {
-      const r = await h.ok("tm1_get_error_log_content", {
+      const r = await h.ok("tm1_error_logs", {
+        mode: "get",
         filename,
         tail: 20,
       });
@@ -93,7 +93,8 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
       expect(r.json ?? r.text).toBeTruthy();
     } else {
       // No error logs on this server — exercise the not-found path instead.
-      const r = await h.call("tm1_get_error_log_content", {
+      const r = await h.call("tm1_error_logs", {
+        mode: "get",
         filename: `${SANDBOX}_DOES_NOT_EXIST.log`,
       });
       expect(r.isError).toBe(true);
@@ -160,7 +161,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
       op: "upload",
       fileName: FILE_NAME,
       content: FILE_BODY,
-      confirm: FILE_NAME,
     });
     expect(up.json).toMatchObject({ success: true });
 
@@ -175,7 +175,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
     const del = await h.ok("tm1_files_write", {
       op: "delete",
       fileName: FILE_NAME,
-      confirm: FILE_NAME,
     });
     expect(del.json).toMatchObject({ success: true, deleted: true });
 
@@ -193,9 +192,8 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
     const mk = (p: string) => ({
       op: "create_folder",
       fileName: p,
-      confirm: p,
     });
-    const rm = (p: string) => ({ op: "delete", fileName: p, confirm: p });
+    const rm = (p: string) => ({ op: "delete", fileName: p });
     const made = await h.call("tm1_files_write", mk(dir));
     if (h.client.version === 11) {
       expect(made.isError).toBe(true);
@@ -241,7 +239,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
       const folder = {
         op: "create_folder",
         fileName: DOC_DIR,
-        confirm: DOC_DIR,
         ...apps,
       };
       const dir1 = await h.ok("tm1_files_write", folder);
@@ -252,7 +249,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
         op: "upload",
         fileName: DOC_NAME,
         sourcePath: src,
-        confirm: DOC_NAME,
         ...apps,
       };
 
@@ -293,7 +289,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
       const rmdir = {
         op: "delete",
         fileName: DOC_DIR,
-        confirm: DOC_DIR,
         ...apps,
       };
       const filled = await h.call("tm1_files_write", rmdir);
@@ -302,7 +297,6 @@ describe.skipIf(!LIVE_ENABLED)("live: ops / security / files", () => {
       await h.ok("tm1_files_write", {
         op: "delete",
         fileName: DOC_NAME,
-        confirm: DOC_NAME,
         ...apps,
       });
       await h.ok("tm1_files_write", rmdir);

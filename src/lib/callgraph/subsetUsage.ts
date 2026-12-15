@@ -8,8 +8,16 @@ import {
   resolveExpression,
   type ProcessEnv,
 } from "./variableEnv.js";
-import { matchParen, quotedLiteral, splitTopLevel } from "../ti-lex.js";
+import {
+  matchParen,
+  neutralizeLine,
+  quotedLiteral,
+  splitMultiStatementLines,
+  splitTopLevel,
+  stripLineComment,
+} from "../ti-lex.js";
 import { classifyAccess } from "./callGraph.js";
+import { joinContinuationLines } from "./tiParser.js";
 
 interface ViewUsage {
   view?: string | undefined;
@@ -43,7 +51,11 @@ export function extractSubsetUsage(
   text: string,
   env?: ProcessEnv,
 ): Map<string, SubsetUsage> {
-  const baseEnv = env ?? buildProcessEnv(text, []);
+  const lines = joinContinuationLines(
+    text.split(/\r?\n/).map(stripLineComment),
+  );
+  const baseEnv =
+    env ?? buildProcessEnv(splitMultiStatementLines(lines.join("\n")).text, []);
   const usage = new Map<string, SubsetUsage>();
   const viewToSubsets = new Map<string, string[]>(); // lc "cube view" -> subset lc keys
   let synth = 0;
@@ -73,13 +85,13 @@ export function extractSubsetUsage(
   let hasCellRead = false;
   let hasCellWrite = false;
   let hasZeroWrite = false;
-  const iteratedSubsets = new Set<string>();
+  const iteratedSubsets = new Map<string, string>();
 
-  const lines = text.split("\n");
   for (const line of lines) {
+    const scanLine = neutralizeLine(line);
     let m: RegExpExecArray | null;
     CALL_RE.lastIndex = 0;
-    while ((m = CALL_RE.exec(line)) !== null) {
+    while ((m = CALL_RE.exec(scanLine)) !== null) {
       const fn = m[1]!.toLowerCase();
       const open = m.index + m[0].length - 1;
       const close = matchParen(line, open);
@@ -122,7 +134,10 @@ export function extractSubsetUsage(
         }
       } else if (fn === "subsetgetelementname" || fn === "subsetgetsize") {
         const sub = resolveArg(args[0], baseEnv);
-        if (sub.resolved) iteratedSubsets.add(sub.value!.toLowerCase());
+        if (sub.resolved && sub.value !== undefined) {
+          const lc = sub.value.toLowerCase();
+          if (!iteratedSubsets.has(lc)) iteratedSubsets.set(lc, sub.value);
+        }
       } else {
         const access = classifyAccess(fn, "process");
         if (access === "read") hasCellRead = true;
@@ -139,8 +154,8 @@ export function extractSubsetUsage(
   }
 
   // Attribute the process-wide loop read/write to each iterated subset (loose heuristic).
-  for (const subLc of iteratedSubsets) {
-    const u = getBucket(subLc, subLc, true);
+  for (const [subLc, subName] of iteratedSubsets) {
+    const u = getBucket(subLc, subName, true);
     if (hasCellRead) u.loopRead = true;
     if (hasCellWrite) u.loopWrite = true;
     if (hasZeroWrite) u.loopZero = true;

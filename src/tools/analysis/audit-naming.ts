@@ -8,7 +8,7 @@ import {
 } from "../../lib/naming/rules.js";
 import { mapSettledWithConcurrency } from "../../lib/concurrency.js";
 import { elementViolationFilter } from "../../lib/naming/odata-filter.js";
-import { isControlName } from "../../lib/control-name.js";
+import { isControlName } from "../../lib/tm1-name.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";

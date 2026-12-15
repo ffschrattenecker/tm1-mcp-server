@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { McpServer } from "@modelcontextprotocol/server";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 // A real tool name is used below so its defineTool() spec resolves; the barrel
 // import is what runs the spec definitions.
 import "../../src/tools/index.js";

@@ -8,7 +8,6 @@
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import type {
   CellMetadataProperty,
-  CubeView,
   ViewDefinition,
   ViewResult,
 } from "../../types.js";
@@ -20,60 +19,11 @@ import {
   transformCellsetResponse,
   type RawCellsetResponse,
 } from "./cellset-transform.js";
-import { rethrowIfSystemicOrDenied } from "./fallback.js";
+import { rethrowIfSystemic } from "./fallback.js";
 import { odataKey } from "./odata-page.js";
 
 export class ViewService {
   constructor(private readonly http: TM1HttpClient) {}
-
-  /**
-   * List public + private views on a cube. Each view's MDX is included if it
-   * is an MDXView; native views surface with mdx=undefined.
-   * GET /api/v1/Cubes('{c}')/Views + /PrivateViews
-   */
-  async list(cubeName: string): Promise<CubeView[]> {
-    // Public and private scopes are independent collections — issue both at
-    // once instead of paying two serial round-trips. Each keeps its own
-    // rethrow/swallow behaviour, and the results are concatenated in the
-    // original order (public first), so callers see no change but the wait.
-    //
-    // MDX stays in the $select: callers read it from the
-    // response, so dropping it to save bytes would be a breaking output change,
-    // not an optimisation.
-    const fetchScope = async (
-      collection: "Views" | "PrivateViews",
-      isPrivate: boolean,
-    ): Promise<CubeView[]> => {
-      try {
-        const res = await this.http.request<{
-          value: Array<{ Name: string; MDX?: string }>;
-        }>(
-          "GET",
-          `/api/v1/Cubes('${odataKey(cubeName)}')/${collection}?$select=Name,MDX`,
-        );
-        return res.value.map((v) => ({
-          name: v.Name,
-          mdx: v.MDX,
-          private: isPrivate,
-        }));
-      } catch (e) {
-        // An empty list here is indistinguishable from "this cube has no
-        // views", so a denial must NOT be swallowed — "you may not see them" is
-        // a different answer and the caller has to be told. Same reasoning the
-        // transaction-log window already uses. What stays swallowed is the case
-        // the catch was written for: a scope this server does not expose at all
-        // (404 on /PrivateViews), which really is "not there".
-        rethrowIfSystemicOrDenied(e);
-        return [];
-      }
-    };
-
-    const [pub, priv] = await Promise.all([
-      fetchScope("Views", false),
-      fetchScope("PrivateViews", true),
-    ]);
-    return [...pub, ...priv];
-  }
 
   /**
    * Execute a named public or private view and return its cells + axes. Cells
@@ -174,6 +124,7 @@ export class ViewService {
         resolvedPrivate = priv;
         break;
       } catch (e) {
+        rethrowIfSystemic(e);
         lastErr = e;
       }
     }

@@ -80,7 +80,6 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
       cubeName: C1,
       dimensions: [D1, D2],
       cells: [{ elements: [D1_PLAIN, D2_A], value: 42 }],
-      confirm: C1,
     });
     expect(await cellValue(h, C1, [D1, D2], [D1_PLAIN, D2_A])).toBe(42);
   });
@@ -90,7 +89,6 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
       cubeName: C1,
       dimensions: [D1, D2],
       cells: [{ elements: [D1_QUOTE, D2_B], value: 7 }],
-      confirm: C1,
     });
     expect(await cellValue(h, C1, [D1, D2], [D1_QUOTE, D2_B])).toBe(7);
   });
@@ -108,7 +106,6 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
       cubeName: C1,
       dimensions: actual,
       cells: [{ elements: [D1_PLAIN], value: 1 }],
-      confirm: C1,
     });
     expect(r.isError).toBe(true);
     expect(r.json.message).toContain("(by position):");
@@ -223,7 +220,7 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
 
   it("set_cube_rules then get_cube_rules reads the rule back", async () => {
     const rules = `SKIPCHECK;\n['${D1_PLAIN}'] = N: 1;\nFEEDERS;`;
-    await h.ok("tm1_set_cube_rules", { cubeName: C1, rules, confirm: C1 });
+    await h.ok("tm1_set_cube_rules", { cubeName: C1, rules });
     const r = await h.ok("tm1_get_cube_rules", { cubeName: C1 });
     const text = typeof r.json === "string" ? r.json : (r.json.rules ?? r.text);
     expect(String(text)).toContain("SKIPCHECK");
@@ -231,7 +228,7 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
   });
 
   it("get_all_cube_rules includes the sandbox cube (summary mode)", async () => {
-    const r = await h.ok("tm1_get_all_cube_rules", {
+    const r = await h.ok("tm1_get_cube_rules", {
       onlyWithRules: true,
       summary: true,
     });
@@ -252,7 +249,6 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
   it("clear_cube wipes the cube (confirm required)", async () => {
     const r = await h.call("tm1_clear_cube", {
       cubeName: C1,
-      confirm: C1,
     });
     expect(r.isError).toBeFalsy();
   });

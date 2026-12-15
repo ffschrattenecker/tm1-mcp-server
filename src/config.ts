@@ -134,7 +134,7 @@ const CAM_TOKEN_KEYS = [
  * The token-login settings, or undefined when TM1_CAM_URL is unset. Throws
  * on a half-configured or conflicting connection.
  */
-export function loadCamTokenConfig(
+function loadCamTokenConfig(
   env: NodeJS.ProcessEnv,
 ): CamTokenConfig | undefined {
   if (!env.TM1_CAM_URL?.trim()) return undefined;
@@ -161,10 +161,22 @@ export function loadCamTokenConfig(
     );
   }
   const camUrl = env.TM1_CAM_URL.trim().replace(/\/+$/, "");
+  let parsedCam: URL;
   try {
-    new URL(camUrl);
+    parsedCam = new URL(camUrl);
   } catch {
     throw new Error(`Invalid TM1_CAM_URL: "${env.TM1_CAM_URL}".`);
+  }
+  const camHost = parsedCam.hostname.toLowerCase();
+  const camLoopback =
+    camHost === "localhost" || camHost === "127.0.0.1" || camHost === "[::1]";
+  if (
+    parsedCam.protocol !== "https:" &&
+    !(parsedCam.protocol === "http:" && camLoopback)
+  ) {
+    throw new Error(
+      `TM1_CAM_URL must use https:// (http:// is allowed only for loopback): "${env.TM1_CAM_URL}".`,
+    );
   }
   return {
     camUrl,
@@ -263,7 +275,7 @@ export function loadServerSettings(
 
   // Default to loopback. Binding to 0.0.0.0 must be opt-in to avoid exposing
   // a TM1-credentialed MCP server to the LAN by accident.
-  const httpHost = env.TM1_MCP_HTTP_HOST || "127.0.0.1";
+  const httpHost = (env.TM1_MCP_HTTP_HOST || "127.0.0.1").trim();
   const httpPort = parseIntEnv(
     "TM1_MCP_HTTP_PORT",
     env.TM1_MCP_HTTP_PORT,
@@ -282,9 +294,15 @@ export function loadServerSettings(
   if (
     httpHost !== "127.0.0.1" &&
     httpHost !== "localhost" &&
-    httpHost !== "0.0.0.0"
+    httpHost !== "0.0.0.0" &&
+    httpHost !== "::" &&
+    httpHost !== "[::]"
   ) {
-    defaultOrigins.push(`http://${httpHost}:${httpPort}`);
+    const originHost =
+      httpHost.includes(":") && !httpHost.startsWith("[")
+        ? `[${httpHost}]`
+        : httpHost;
+    defaultOrigins.push(`http://${originHost}:${httpPort}`);
   }
   const extraOriginsRaw = env.TM1_MCP_HTTP_ALLOWED_ORIGINS;
   const extraOrigins = extraOriginsRaw
@@ -496,10 +514,9 @@ export function loadConfig(
   const sslRaw = env.TM1_SSL_REJECT_UNAUTHORIZED;
   const rejectUnauthorized = sslRaw === undefined ? true : sslRaw !== "false";
 
-  const keepAliveIntervalMs = parseIntEnv(
-    "TM1_KEEP_ALIVE_INTERVAL",
-    env.TM1_KEEP_ALIVE_INTERVAL,
-    60000,
+  const keepAliveIntervalMs = Math.max(
+    1000,
+    parseIntEnv("TM1_KEEP_ALIVE_INTERVAL", env.TM1_KEEP_ALIVE_INTERVAL, 60000),
   );
 
   const requestTimeoutMs = parseIntEnv(
@@ -605,7 +622,28 @@ export function loadConfig(
     clientSecret = env.TM1_CLIENT_SECRET || undefined;
     accessToken = env.TM1_ACCESS_TOKEN || undefined;
     apiKey = env.TM1_API_KEY || undefined;
-    iamUrl = env.TM1_IAM_URL || undefined;
+    iamUrl = env.TM1_IAM_URL?.trim() || undefined;
+    if (iamUrl) {
+      let parsedIam: URL;
+      try {
+        parsedIam = new URL(iamUrl);
+      } catch {
+        throw new Error(`Invalid TM1_IAM_URL: "${env.TM1_IAM_URL}".`);
+      }
+      const iamHost = parsedIam.hostname.toLowerCase();
+      const iamLoopback =
+        iamHost === "localhost" ||
+        iamHost === "127.0.0.1" ||
+        iamHost === "[::1]";
+      if (
+        parsedIam.protocol !== "https:" &&
+        !(parsedIam.protocol === "http:" && iamLoopback)
+      ) {
+        throw new Error(
+          `TM1_IAM_URL must use https:// (http:// is allowed only for loopback): "${env.TM1_IAM_URL}".`,
+        );
+      }
+    }
 
     const missingV12: string[] = [];
     // Every v12 mode — not just "basic" — sends `{ User: config.user }` in the

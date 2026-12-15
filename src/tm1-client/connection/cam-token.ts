@@ -16,6 +16,7 @@ import {
   type EntraTokens,
 } from "../../lib/entra.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
+import { maskSecretValues } from "../../lib/mask-secrets.js";
 import { cookieValue } from "../cookies.js";
 
 // Renew the access token this long before Entra's exp, so a passport is
@@ -59,6 +60,7 @@ export async function fetchCamPassport(
   const url = `${cam.camUrl}/api/v1/session`;
   const response = await fetch(url, {
     method: "PUT",
+    redirect: "error",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -74,10 +76,12 @@ export async function fetchCamPassport(
   const body = await response.text();
   const passport = cookieValue(response, "cam_passport");
   if (response.ok && passport) return passport;
-  const detail = body
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const detail = maskSecretValues(
+    body
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
   const message =
     `CAM namespace "${cam.namespace}" at ${url} answered ${response.status}` +
     (response.ok ? " without a cam_passport cookie" : "") +
@@ -94,6 +98,7 @@ export async function fetchCamPassport(
 export class CamTokenLogin {
   private tokens: EntraTokens | undefined;
   private refreshToken: string | undefined;
+  private inflightRefresh: Promise<string> | null = null;
 
   constructor(
     private readonly cam: CamTokenConfig,
@@ -113,31 +118,39 @@ export class CamTokenLogin {
     if (this.tokens && this.tokens.expiresAt - EXPIRY_MARGIN_MS > Date.now()) {
       return this.tokens.accessToken;
     }
+    if (this.inflightRefresh) {
+      return this.inflightRefresh;
+    }
     if (!this.refreshToken) {
       throw rejected(
         "No sign-in stored for this connection (TM1_ENTRA_REFRESH_TOKEN is not in the keychain).",
         LOGIN_HINT,
       );
     }
-    let tokens: EntraTokens;
-    try {
-      tokens = await refreshAccessToken(
-        this.cam,
-        this.refreshToken,
-        this.timeoutMs,
-      );
-    } catch (err) {
-      if (err instanceof EntraGrantError) {
-        throw rejected(err.message, LOGIN_HINT);
+    this.inflightRefresh = (async () => {
+      let tokens: EntraTokens;
+      try {
+        tokens = await refreshAccessToken(
+          this.cam,
+          this.refreshToken!,
+          this.timeoutMs,
+        );
+      } catch (err) {
+        if (err instanceof EntraGrantError) {
+          throw rejected(err.message, LOGIN_HINT);
+        }
+        throw err;
       }
-      throw err;
-    }
-    this.tokens = tokens;
-    if (tokens.refreshToken && tokens.refreshToken !== this.refreshToken) {
-      const previous = this.refreshToken;
-      this.refreshToken = tokens.refreshToken;
-      this.onRefreshToken?.(tokens.refreshToken, previous);
-    }
-    return tokens.accessToken;
+      this.tokens = tokens;
+      if (tokens.refreshToken && tokens.refreshToken !== this.refreshToken) {
+        const previous = this.refreshToken!;
+        this.refreshToken = tokens.refreshToken;
+        this.onRefreshToken?.(tokens.refreshToken, previous);
+      }
+      return tokens.accessToken;
+    })().finally(() => {
+      this.inflightRefresh = null;
+    });
+    return this.inflightRefresh;
   }
 }

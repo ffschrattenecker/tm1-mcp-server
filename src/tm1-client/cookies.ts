@@ -4,8 +4,12 @@
 export function cookiePairs(response: Response): string[] {
   return response.headers
     .getSetCookie()
+    .filter((raw) => !/;\s*Max-Age\s*=\s*0\b/i.test(raw))
     .map((c) => c.split(";")[0]?.trim() ?? "")
-    .filter((p) => p.includes("="));
+    .filter((p) => {
+      const eq = p.indexOf("=");
+      return eq > 0 && p.slice(eq + 1) !== "";
+    });
 }
 
 /** The value of the cookie `name` a response set, if any. */

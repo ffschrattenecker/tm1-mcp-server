@@ -107,68 +107,214 @@ export function hintForCode(code: TM1ErrorCode | string): string {
 
 // ── Domain models ────────────────────────────────────────────────────────────
 
-// Shapes whose single definition is the Zod schema in ./schemas/ — the type is
-// `z.infer` of it, so a field can only be added or removed in one place. They
-// are imported here (other declarations below build on them) and re-exported,
-// because every consumer already imports them from this module.
 import type {
-  ActivityItem,
-  CellItem,
   CellMetadataProperty,
-  CellValue,
-  Chore,
-  Client,
-  Cube,
   DataSource,
-  Dimension,
-  ErrorLogFile,
-  FedCellDescriptor,
-  HierarchyElement,
-  IgnoredColumn,
-  MdxAxis,
-  MdxSetMember,
-  MdxSetTuple,
-  MessageLogEntry,
-  ObjectSecurityRight,
-  Process,
-  ProcessCode,
   ProcessParameter,
   ProcessVariable,
-  SecurityRight,
-  SessionItem,
-  Subset,
-  TransactionLogEntry,
-  ViewAxisSubsetRef,
 } from "./schemas/index.js";
 
 export type {
-  ActivityItem,
-  CellItem,
   CellMetadataProperty,
-  CellValue,
-  Chore,
-  Client,
-  Cube,
   DataSource,
-  Dimension,
-  ErrorLogFile,
-  FedCellDescriptor,
-  HierarchyElement,
-  IgnoredColumn,
-  MdxAxis,
-  MdxSetMember,
-  MdxSetTuple,
-  MessageLogEntry,
-  ObjectSecurityRight,
-  Process,
-  ProcessCode,
   ProcessParameter,
   ProcessVariable,
-  SecurityRight,
-  SessionItem,
-  Subset,
-  TransactionLogEntry,
 };
+
+export type CellValue = string | number | null;
+
+export interface CellItem {
+  value: CellValue;
+  formattedValue: string;
+  ruleDerived?: boolean;
+  updateable?: boolean;
+  updateableBitmask?: number;
+  hasPicklist?: boolean;
+}
+
+export interface MdxSetMember {
+  name: string;
+  uniqueName?: string;
+  type?: string;
+  level?: number;
+  attributes?: Record<string, unknown>;
+}
+
+export interface MdxSetTuple {
+  ordinal: number;
+  members: MdxSetMember[];
+}
+
+export interface MdxAxis {
+  tuples: Array<{
+    members: Array<{ name: string; hierarchyName: string }>;
+  }>;
+}
+
+export interface FedCellDescriptor {
+  cube: string;
+  tuple: string[];
+  fed: boolean;
+}
+
+export interface Cube {
+  name: string;
+  dimensions: string[];
+  hasRules?: boolean;
+}
+
+export interface Dimension {
+  name: string;
+  hierarchies: string[];
+  elementCounts?: Record<string, number>;
+}
+
+export interface HierarchyElement {
+  name: string;
+  type: "Numeric" | "String" | "Consolidated";
+  level: number;
+  parents: string[];
+  children: Array<{ name: string; weight: number }>;
+}
+
+export interface ErrorLogFile {
+  filename: string;
+}
+
+export interface ActivityLocks {
+  read: number;
+  intentWrite: number;
+  write: number;
+}
+
+export interface ActivityItem {
+  id: string;
+  kind: "thread" | "job";
+  user: string | null;
+  state: string;
+  operation: string;
+  context?: string;
+  threadType?: string;
+  objectType?: string;
+  objectName?: string;
+  elapsedTime?: string;
+  waitTime?: string;
+  elapsedSeconds?: number;
+  waitSeconds?: number;
+  locks?: ActivityLocks;
+  waitingOn?: string[];
+  info?: string;
+  sessionId?: string;
+}
+
+export interface SessionItem {
+  id: string;
+  user: string | null;
+  friendlyName?: string;
+  active?: boolean;
+  context?: string;
+}
+
+export interface TransactionLogEntry {
+  id?: number;
+  changeSetId?: string;
+  timeStamp: string;
+  user: string;
+  cube: string;
+  tuple: string[];
+  oldValue: CellValue;
+  newValue: CellValue;
+}
+
+export interface MessageLogEntry {
+  id?: number;
+  timeStamp: string;
+  level: string;
+  logger: string;
+  message: string;
+  threadId?: number;
+  sessionId?: number;
+}
+
+export interface IgnoredColumn {
+  position: number;
+  name?: string;
+}
+
+export interface Process {
+  name: string;
+  parameters: ProcessParameter[];
+}
+
+export interface ProcessCode {
+  prolog: string;
+  metadata: string;
+  data: string;
+  epilog: string;
+}
+
+export interface SandboxInfo {
+  name: string;
+  includeInSandboxDimension: boolean | null;
+  isActive: boolean | null;
+  isLoaded: boolean | null;
+  isQueued: boolean | null;
+}
+
+export interface SandboxDifference {
+  coordinates: string[];
+  base: number | string | null;
+  sandbox: number | string | null;
+  change?: number;
+}
+
+export interface Chore {
+  name: string;
+  active: boolean;
+  startTime: string;
+  frequency: string;
+  processes: Array<{
+    name: string;
+    parameters: Record<string, string | number>;
+  }>;
+}
+
+export interface Client {
+  Name: string;
+  FriendlyName?: string;
+  Type?: string;
+  Enabled?: boolean;
+  Groups?: Array<{ Name: string }>;
+}
+
+export type SecurityRight =
+  "NONE" | "READ" | "WRITE" | "RESERVE" | "LOCK" | "ADMIN" | "UNRESTRICTED";
+
+export interface ObjectSecurityRight {
+  objectName: string;
+  effective: SecurityRight;
+  grantedBy: string[];
+  byGroup: Record<string, string>;
+  cellSecurityActive?: boolean;
+  securityOverlayActive?: boolean;
+}
+
+export interface Subset {
+  name: string;
+  dimensionName: string;
+  hierarchyName: string;
+  private: boolean;
+  expression?: string | undefined;
+  elements: string[];
+  alias?: string | undefined;
+}
+
+export interface ViewAxisSubsetRef {
+  dimensionName?: string | undefined;
+  hierarchyName?: string | undefined;
+  subsetName?: string | undefined;
+  expression?: string | undefined;
+}
 
 // NOT derived from a Zod schema, on purpose. The similarly-named schemas in
 // src/tools/schemas/ describe a DIFFERENT payload, not the same one written

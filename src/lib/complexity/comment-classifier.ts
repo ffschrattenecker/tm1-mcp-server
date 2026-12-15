@@ -17,7 +17,7 @@
  * disabled statement from prose with certainty.
  */
 
-import { TI_VAR } from "../ti-identifier.js";
+import { TI_VAR } from "../ti-lex.js";
 
 const CODE_SIGNALS: ReadonlyArray<RegExp> = [
   // Statement terminator at end of line — the strongest TM1 signal.

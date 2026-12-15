@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ProcessParameter, ProcessVariable } from "../../types.js";
-import { TM1ErrorCode } from "../../types.js";
+import { TM1Error, TM1ErrorCode } from "../../types.js";
+import { checkProcessRefs, type ProcessCode } from "../../lib/process-refs.js";
 import {
   DataSourceInputSchema,
   ProcessParameterSchema,
@@ -14,17 +15,24 @@ import { jsonResult } from "../format.js";
 export const registerCheckProcessCode = defineTool({
   name: "tm1_check_process_code",
   description: [
-    "Compile-check and static-lint unsaved TI tab code without saving (pre-flight before tm1_upsert_process).",
-    "Omitted tabs compile as empty (partial=true); lint findings (wrong tab, unreachable code, literal secrets) are advisory. To verify cube/dimension/element names on the server, use tm1_validate_process_refs.",
+    "Compile-check and static-lint TI code without saving (pre-flight before tm1_upsert_process).",
+    "Set checkRefs=true to also verify cube, dimension, and element literals against live server metadata.",
   ],
-  keywords: ["compile process", "syntax check", "lint ti", "preflight"],
+  keywords: [
+    "compile process",
+    "syntax check",
+    "lint ti",
+    "preflight",
+    "validate refs",
+    "missing element",
+  ],
   annotations: READ_ONLY,
   input: {
     processName: z
       .string()
       .optional()
       .describe(
-        "Process name used in the synthetic body (no save). Default '_compile_check'.",
+        "Process name used in synthetic compile check (or installed process to validate when checkRefs=true and tabs are omitted).",
       ),
     prolog: z.string().optional(),
     metadata: z.string().optional(),
@@ -48,6 +56,20 @@ export const registerCheckProcessCode = defineTool({
       .describe(
         "Existing process name to inherit parameters and variables from. Prevents 'undefined parameter' compile errors when validating code that references params defined on the saved process. Explicit parameters/variables override the inherited values.",
       ),
+    checkRefs: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        "Also verify cube, dimension, and element literals against live TM1 metadata.",
+      ),
+    includeControl: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "checkRefs: include '}'-prefixed control objects as valid targets (default true).",
+      ),
   },
   handler: async (
     {
@@ -60,9 +82,28 @@ export const registerCheckProcessCode = defineTool({
       variables,
       dataSource,
       baseProcess,
+      checkRefs = false,
+      includeControl = true,
     },
     tm1Client,
   ) => {
+    const anyTabProvided =
+      prolog !== undefined ||
+      metadata !== undefined ||
+      data !== undefined ||
+      epilog !== undefined;
+
+    if (checkRefs && !anyTabProvided) {
+      if (!processName) {
+        throw new TM1Error({
+          code: TM1ErrorCode.VALIDATION_ERROR,
+          message: "Provide processName or at least one code tab.",
+        });
+      }
+      const code = await tm1Client.processes.getCode(processName);
+      const refs = await checkProcessRefs(tm1Client, code, { includeControl });
+      return jsonResult({ processName, ...refs });
+    }
     let resolvedParams: ProcessParameter[] | undefined = parameters;
     let resolvedVars: ProcessVariable[] | undefined = variables;
     if (baseProcess) {
@@ -92,6 +133,16 @@ export const registerCheckProcessCode = defineTool({
     ).filter((t) => provided[t] !== undefined);
     const name = processName ?? "_compile_check";
     const partial = tabsChecked.length < 4;
+    let refs: Awaited<ReturnType<typeof checkProcessRefs>> | undefined;
+    if (checkRefs) {
+      const code: ProcessCode = {
+        prolog: prolog ?? "",
+        metadata: metadata ?? "",
+        data: data ?? "",
+        epilog: epilog ?? "",
+      };
+      refs = await checkProcessRefs(tm1Client, code, { includeControl });
+    }
     const payload = {
       ok: result.success,
       processName: name,
@@ -100,6 +151,7 @@ export const registerCheckProcessCode = defineTool({
       tabsChecked,
       partial,
       lint: lintCode(name, provided, partial),
+      ...(refs !== undefined ? { refs } : {}),
       ...(result.success
         ? {}
         : {

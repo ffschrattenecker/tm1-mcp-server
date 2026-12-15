@@ -1,6 +1,5 @@
 import type pino from "pino";
 import {
-  type McpServer,
   type StandardSchemaWithJSON,
   type ToolAnnotations,
 } from "@modelcontextprotocol/server";
@@ -13,8 +12,8 @@ import {
 } from "../lib/trace-context.js";
 import { extraHttpHeaders, extraMeta } from "./context.js";
 import { specFor, type ResolvedSpec } from "./define-tool.js";
-import { DEFAULT_MAX_RESPONSE_CHARS } from "../config.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
+import { STRUCTURED_PAYLOAD } from "./format.js";
 import {
   formatTm1ErrorResult,
   normalizeErrorResult,
@@ -185,6 +184,17 @@ function attachStructuredContent(
   }
   const raw = first.text.trim();
   if (!raw.startsWith("{") && !raw.startsWith("[")) return result;
+  if (result.structuredContent !== undefined) {
+    return responseMode === "structured" ? { ...result, content: [] } : result;
+  }
+  const prebuilt = (
+    result as { [STRUCTURED_PAYLOAD]?: McpToolResult["structuredContent"] }
+  )[STRUCTURED_PAYLOAD];
+  if (prebuilt !== undefined) {
+    return responseMode === "structured"
+      ? { ...result, content: [], structuredContent: prebuilt }
+      : { ...result, structuredContent: prebuilt };
+  }
   try {
     const parsed = JSON.parse(raw) as McpToolResult["structuredContent"];
     return responseMode === "structured"
@@ -228,12 +238,29 @@ export interface PreparedToolRegistration {
   title: string;
   description: string;
   annotations: ToolAnnotations;
+  sandboxScoped: boolean;
   taskSupport?: "optional" | "required";
   keywords?: readonly string[];
   strictInput: ZodTypeAny;
   slimInputSchema: StandardSchemaWithJSON<unknown, unknown>;
   sizeHint: string;
   wrappedCb: ToolCallback;
+}
+
+export async function validateStrictInput(
+  strictInput: ZodTypeAny,
+  rawArgs: unknown,
+): Promise<
+  { ok: true; value: Record<string, unknown> } | { ok: false; message: string }
+> {
+  const validation = await strictInput["~standard"].validate(rawArgs);
+  if ("issues" in validation && validation.issues) {
+    return {
+      ok: false,
+      message: validation.issues.map((i) => i.message).join("; "),
+    };
+  }
+  return { ok: true, value: validation.value as Record<string, unknown> };
 }
 
 /**
@@ -307,6 +334,7 @@ export function prepareToolRegistration(
     title: deriveTitle(name),
     description,
     annotations: annot,
+    sandboxScoped: spec.sandboxScoped,
     ...(spec.taskSupport !== undefined
       ? { taskSupport: spec.taskSupport }
       : {}),
@@ -316,54 +344,4 @@ export function prepareToolRegistration(
     sizeHint,
     wrappedCb,
   };
-}
-
-// Wrap McpServer so every server.registerTool(name, config, cb) call:
-//   1) injects title and the annotation declared in the tool's defineTool() spec
-//   2) wraps input schema with strict input + cached slimJsonSchema
-//   3) wraps the callback with OTel trace context, error normalization,
-//      structuredContent projection, and response size guard
-//   4) filters write/destructive tools according to `mode`
-export function withAnnotations(
-  server: McpServer,
-  logger: pino.Logger,
-  mode: "readwrite" | "sandbox" | "readonly",
-  responseMode: "legacy" | "structured" = "legacy",
-  maxResponseChars: number = DEFAULT_MAX_RESPONSE_CHARS,
-): McpServer {
-  const originalRegisterTool = server.registerTool.bind(server) as (
-    ...args: unknown[]
-  ) => unknown;
-
-  return new Proxy(server, {
-    get(target, prop, receiver) {
-      if (prop !== "registerTool") {
-        return Reflect.get(target, prop, receiver) as unknown;
-      }
-      return (
-        name: string,
-        rawConfig: {
-          description?: string;
-          inputSchema?: ZodRawShape;
-        },
-        rawCb: ToolCallback,
-      ) => {
-        const prepared = prepareToolRegistration(
-          name,
-          rawConfig.description ?? "",
-          rawConfig.inputSchema ?? {},
-          rawCb,
-          { logger, mode, responseMode, maxResponseChars },
-        );
-        if (!prepared) return undefined;
-        const config: Record<string, unknown> = {
-          title: prepared.title,
-          description: prepared.description,
-          inputSchema: prepared.slimInputSchema,
-          annotations: prepared.annotations,
-        };
-        return originalRegisterTool(name, config, prepared.wrappedCb);
-      };
-    },
-  });
 }

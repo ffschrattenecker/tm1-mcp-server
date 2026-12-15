@@ -119,9 +119,6 @@ export const TI_ARG_IDX = {
     viewzerosuppressionget: 0,
     viewzerosuppressionset: 0,
     viewzeroout: 0,
-    dbr: 0,
-    dbs: 1,
-    dbss: 1,
   },
   dimension: {
     dimsiz: 0,

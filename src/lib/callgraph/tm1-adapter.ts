@@ -1,5 +1,5 @@
 import type { TM1Client } from "../../tm1-client.js";
-import { isControlName } from "../control-name.js";
+import { isControlName } from "../tm1-name.js";
 import {
   buildReferenceIndex,
   type ReferenceIndex,

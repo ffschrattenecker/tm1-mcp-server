@@ -49,6 +49,17 @@ export async function runSecretsCli(
     io.err(USAGE);
     return 2;
   }
+  if (
+    connection === "." ||
+    connection === ".." ||
+    connection.includes("/") ||
+    connection.includes("\\") ||
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f]/.test(connection)
+  ) {
+    io.err(`Invalid connection name "${connection}".`);
+    return 2;
+  }
   if (keyArg !== undefined && !isSecretKey(keyArg)) {
     io.err(`Unknown KEY "${keyArg}". One of: ${SECRET_KEYS.join(", ")}.`);
     return 2;
@@ -193,7 +204,7 @@ function migrate(
   }
 
   const tmp = `${envFile}.tmp`;
-  writeFileSync(tmp, next);
+  writeFileSync(tmp, next, { mode: 0o600 });
   renameSync(tmp, envFile);
   io.out(
     `Removed ${keys.join(", ")} from ${envFile} and set TM1_SECRETS=keychain. ` +

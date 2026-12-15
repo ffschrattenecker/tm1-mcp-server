@@ -1,5 +1,5 @@
-import { splitMultiStatementLines } from "../complexity/process-metrics.js";
-import { TI_DATASOURCE_TYPES } from "../pro-parser.js";
+import { splitMultiStatementLines } from "../ti-lex.js";
+import { TI_DATASOURCE_TYPES } from "../pro-format.js";
 import { ASSIGNMENT_RE, neutralizeLine, stripLineComment } from "../ti-lex.js";
 import { splitDimensionHierarchy, tm1NameEquals } from "../tm1-name.js";
 import type { DataSourceEntry } from "./dataFlow.js";

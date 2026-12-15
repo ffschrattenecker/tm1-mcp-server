@@ -8,7 +8,7 @@
 
 Connect Claude Code or any MCP client straight to IBM Planning Analytics / TM1.
 
-**72 tools across 11 categories** ([full reference](docs/TOOLS.md)) on MCP v2: cubes, dimensions, MDX, cell I/O, TI, chores, security, logs, call-graph tracing, data-flow analysis, pre-write validation, and model audits. Tested on **TM1 11.8 (PA 2.0)** and **TM1 12.5 (PA Engine)**, with PA SaaS support.
+**55 tools across 11 categories** ([full reference](docs/TOOLS.md)) on MCP v2: cubes, dimensions, MDX, cell I/O, TI, chores, security, logs, call-graph tracing, data-flow analysis, pre-write validation, and model audits. Tested on **TM1 11.8 (PA 2.0)** and **TM1 12.5 (PA Engine)**, with PA SaaS support.
 
 ---
 

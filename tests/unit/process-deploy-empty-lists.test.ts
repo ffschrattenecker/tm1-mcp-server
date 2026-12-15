@@ -9,14 +9,12 @@ import os from "node:os";
 import path from "node:path";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { registerUpsertProcess } from "../../src/tools/ti-development/upsert-process.js";
-import { registerImportProcessFromGit } from "../../src/tools/ti-development/import-process-from-git.js";
-import { registerImportProFile } from "../../src/tools/ti-development/import-pro-file.js";
-import { registerInstallProBundle } from "../../src/tools/ti-development/install-pro-bundle.js";
+import { registerImportProcess } from "../../src/tools/ti-development/import-process.js";
 import { registerSearchCode } from "../../src/tools/ti-development/search-code.js";
 import type { ToolRegistrar } from "../../src/tools/define-tool.js";
 import { captureTool } from "../helpers/client-harness.js";
 import { ProcessVariablesInputSchema } from "../../src/schemas/processes.js";
-import { serializeToPro } from "../../src/lib/pro-serializer.js";
+import { serializeToPro } from "../../src/lib/pro-format.js";
 import { parseProcessFromGit } from "../../src/lib/git-process.js";
 
 // These are overwrites: the fork asks for confirm and backs the installed
@@ -85,9 +83,10 @@ function harness(
   return {
     calls,
     run: async (args: Record<string, unknown>) =>
-      JSON.parse(
-        (await call({ confirm: "Load.Sales", ...args }, {})).content[0].text,
-      ) as Record<string, unknown>,
+      JSON.parse((await call({ ...args }, {})).content[0].text) as Record<
+        string,
+        unknown
+      >,
     of: (name: string) => calls.filter((c) => c[0] === name),
   };
 }
@@ -180,9 +179,10 @@ describe("tm1_upsert_process", () => {
 });
 
 describe("imports apply empty lists and a None source", () => {
-  it("tm1_import_process_from_git", async () => {
-    const h = harness(registerImportProcessFromGit, { exists: true });
+  it("tm1_import_process format=git", async () => {
+    const h = harness(registerImportProcess, { exists: true });
     await h.run({
+      format: "git",
       jsonContent: JSON.stringify({
         name: "Load.Sales",
         hasSecurityAccess: false,
@@ -203,9 +203,10 @@ describe("imports apply empty lists and a None source", () => {
     });
   });
 
-  it("tm1_import_pro_file uses exists() instead of list() and sends a single PATCH", async () => {
-    const h = harness(registerImportProFile, { exists: true });
+  it("tm1_import_process format=pro uses exists() instead of list() and sends a single PATCH", async () => {
+    const h = harness(registerImportProcess, { exists: true });
     await h.run({
+      format: "pro",
       content: [
         `602,"Load.Sales"`,
         `562,"NULL"`,
@@ -230,10 +231,11 @@ describe("imports apply empty lists and a None source", () => {
 // The .pro footer (576 UIData, 1217 HasSecurityAccess) and the 582 block are
 // tested in the parser and serializer on their own; this runs the import
 // handler, where they have to reach the service unchanged.
-describe("tm1_import_pro_file carries the footer and the column layout", () => {
+describe("tm1_import_process carries the footer and the column layout", () => {
   it("passes false, an empty UIData and 582,0 through to a new process", async () => {
-    const h = harness(registerImportProFile, { exists: false });
+    const h = harness(registerImportProcess, { exists: false });
     await h.run({
+      format: "pro",
       content: serializeToPro({
         name: "Load.Sales",
         variablesUIData: [],
@@ -253,8 +255,9 @@ describe("tm1_import_pro_file carries the footer and the column layout", () => {
   });
 
   it("leaves both alone when the file has neither", async () => {
-    const h = harness(registerImportProFile, { exists: true });
+    const h = harness(registerImportProcess, { exists: true });
     await h.run({
+      format: "pro",
       content: serializeToPro({ name: "Load.Sales" }),
       mode: "update",
       preflight: false,
@@ -319,7 +322,7 @@ describe("tm1_install_pro_bundle case/space-insensitive lookup & error processNa
     );
 
     const calls: unknown[] = [];
-    const { cb } = captureTool(registerInstallProBundle, {
+    const { cb } = captureTool(registerImportProcess, {
       processes: {
         list: async (opts?: unknown) => {
           calls.push(["list", opts]);

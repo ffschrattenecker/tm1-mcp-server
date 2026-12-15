@@ -15,7 +15,7 @@ import { parseTiCode } from "../../src/lib/callgraph/tiParser.js";
 import { extractTiReferences } from "../../src/lib/callgraph/referenceIndex.js";
 import { extractSubsetUsage } from "../../src/lib/callgraph/subsetUsage.js";
 import { buildProcessEnv } from "../../src/lib/callgraph/variableEnv.js";
-import { findDbCalls } from "../../src/lib/rules-db-check.js";
+import { findDbCalls } from "../../src/lib/rules-text.js";
 
 describe("splitTopLevel", () => {
   it("splits on the separator at depth 0 and trims the pieces", () => {

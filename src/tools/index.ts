@@ -2,84 +2,69 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { ClientSource, ToolRegistrar } from "./define-tool.js";
 import type { ToolsetName } from "./toolsets.js";
 
-// Metadata tools
+// Metadata tools (2)
 import { registerResolveDefaultMembers } from "./metadata/resolve-default-members.js";
 import { registerSearchElements } from "./metadata/search-elements.js";
-import { registerListProcessesGrouped } from "./metadata/list-processes-grouped.js";
 
-// Cell data tools
+// Cell data tools (8)
 import { registerExecuteMdx } from "./celldata/execute-mdx.js";
 import { registerExecuteMdxSet } from "./celldata/execute-mdx-set.js";
 import { registerGetView } from "./celldata/get-view.js";
 import { registerSampleCells } from "./celldata/sample-cells.js";
 import { registerWriteCells } from "./celldata/write-cells.js";
-import { registerCheckFeeders } from "./celldata/check-feeders.js";
 import { registerTraceFeeders } from "./celldata/trace-feeders.js";
 import { registerTraceCellCalculation } from "./celldata/trace-cell-calculation.js";
-
-// TI development tools (process read/write, execution, code, .pro and git)
-import { registerExecuteProcess } from "./ti-development/execute-process.js";
-import { registerGetProcess } from "./ti-development/get-process.js";
-import { registerCopyProcess } from "./ti-development/copy-process.js";
-import { registerCheckProcessCode } from "./ti-development/check-process-code.js";
-import { registerGetAllProcessesCode } from "./ti-development/get-all-processes-code.js";
-import { registerSearchCode } from "./ti-development/search-code.js";
-import { registerImportProFile } from "./ti-development/import-pro-file.js";
-import { registerExportProcessToPro } from "./ti-development/export-process-to-pro.js";
-import { registerDiffProcessWithFile } from "./ti-development/diff-process-with-file.js";
-import { registerDiffProcesses } from "./ti-development/diff-processes.js";
-import { registerValidateProcessRefs } from "./ti-development/validate-process-refs.js";
-import { registerUpsertProcess } from "./ti-development/upsert-process.js";
-import { registerInstallProBundle } from "./ti-development/install-pro-bundle.js";
-import { registerExportProcessToGit } from "./ti-development/export-process-to-git.js";
-import { registerImportProcessFromGit } from "./ti-development/import-process-from-git.js";
 import { registerCheckWritableCoords } from "./celldata/check-writable-coords.js";
 
-// Dimension management tools
+// TI development tools (8)
+import { registerExecuteProcess } from "./ti-development/execute-process.js";
+import { registerGetProcess } from "./ti-development/get-process.js";
+import { registerCheckProcessCode } from "./ti-development/check-process-code.js";
+import { registerSearchCode } from "./ti-development/search-code.js";
+import { registerDiffProcesses } from "./ti-development/diff-processes.js";
+import { registerUpsertProcess } from "./ti-development/upsert-process.js";
+import { registerExportProcess } from "./ti-development/export-process.js";
+import { registerImportProcess } from "./ti-development/import-process.js";
+
+// Dimension management tools (3)
 import { registerDeleteElements } from "./dimension-management/delete-elements.js";
 import { registerBulkUpsertElements } from "./dimension-management/bulk-upsert-elements.js";
 import { registerUpdateElementAttributeValue } from "./dimension-management/update-element-attribute-value.js";
 
-// Model building tools
+// Model building tools (6)
 import { registerGetCubeRules } from "./model-building/get-cube-rules.js";
 import { registerSetCubeRules } from "./model-building/set-cube-rules.js";
 import { registerReorderCubeDimensions } from "./model-building/reorder-cube-dimensions.js";
 import { registerClearCube } from "./model-building/clear-cube.js";
-import { registerGetAllCubeRules } from "./model-building/get-all-cube-rules.js";
-import { registerCheckAllCubeRules } from "./model-building/check-all-cube-rules.js";
 import { registerCheckCubeRule } from "./model-building/check-cube-rule.js";
 import { registerSearchRules } from "./model-building/search-rules.js";
 
-// Scheduling tools
+// Scheduling tools (2)
 import { registerExecuteChore } from "./scheduling/execute-chore.js";
 import { registerUpdateChore } from "./scheduling/update-chore.js";
 
-// Operations tools
+// Operations tools (8)
 import { registerListConnections } from "./operations/list-connections.js";
 import { registerGetServerState } from "./operations/get-server-state.js";
 import { registerGetActivity } from "./operations/get-activity.js";
 import { registerInspectSecurity } from "./operations/inspect-security.js";
-import { registerListErrorLogs } from "./operations/list-error-logs.js";
-import { registerGetErrorLogContent } from "./operations/get-error-log-content.js";
-import { registerDiagnoseProcessError } from "./operations/diagnose-process-error.js";
+import { registerErrorLogs } from "./operations/error-logs.js";
 import { registerGetCubeStats } from "./operations/get-cube-stats.js";
 import { registerQueryLogs } from "./operations/query-logs.js";
 import { registerSaveData } from "./operations/save-data.js";
 
-// File operations tools
+// File operations tools (2)
 import { registerFilesRead } from "./fileops/files-read.js";
 import { registerFilesWrite } from "./fileops/files-write.js";
-import { registerReadServerFile } from "./fileops/read-server-file.js";
 
-// Generic REST tools
+// Generic REST tools (2)
 import { registerRestRead } from "./rest/rest-read.js";
 import { registerRestWrite } from "./rest/rest-write.js";
 
-// Analysis tools
+// Analysis tools (10)
 import { registerAnalyzeCallgraph } from "./analysis/analyze-callgraph.js";
 import { registerAnalyzeObjectUsage } from "./analysis/analyze-object-usage.js";
 import { registerTraceDataFlow } from "./analysis/trace-data-flow.js";
-import { registerAnalyzeChoreGraph } from "./analysis/analyze-chore-graph.js";
 import { registerDiffCubeRules } from "./analysis/diff-cube-rules.js";
 import { registerDiffHierarchy } from "./analysis/diff-hierarchy.js";
 import { registerCompareEnvironments } from "./analysis/compare-environments.js";
@@ -88,30 +73,19 @@ import { registerAuditNaming } from "./analysis/audit-naming.js";
 import { registerAuditComplexity } from "./analysis/audit-complexity.js";
 import { registerAuditFeeders } from "./analysis/audit-feeders.js";
 
-// Sandbox tools
+// Sandbox tools (4)
 import { registerListSandboxes } from "./sandboxes/list-sandboxes.js";
-import { registerCreateSandbox } from "./sandboxes/create-sandbox.js";
+import { registerManageSandbox } from "./sandboxes/manage-sandbox.js";
 import { registerCompareSandbox } from "./sandboxes/compare-sandbox.js";
-import { registerDiscardSandbox } from "./sandboxes/discard-sandbox.js";
-import { registerDeleteSandbox } from "./sandboxes/delete-sandbox.js";
 import { registerPublishSandbox } from "./sandboxes/publish-sandbox.js";
 
-// Single registry of every tool registrar, grouped by category. Adding a tool
-// = add its import above and one entry here (adjacent edit, one PR hunk). The
-// previous design kept a second hand-ordered call block that drifted from the
-// import order; this array is the only call site. check-conventions.mjs
-// fails the build if a `register*` export under src/tools/ is missing here.
 const TOOLSET_GROUPS: ReadonlyArray<{
   toolset: ToolsetName;
   registrars: readonly ToolRegistrar[];
 }> = [
   {
     toolset: "metadata",
-    registrars: [
-      registerResolveDefaultMembers,
-      registerSearchElements,
-      registerListProcessesGrouped,
-    ],
+    registrars: [registerResolveDefaultMembers, registerSearchElements],
   },
   {
     toolset: "celldata",
@@ -121,7 +95,6 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerGetView,
       registerSampleCells,
       registerWriteCells,
-      registerCheckFeeders,
       registerTraceFeeders,
       registerTraceCellCalculation,
       registerCheckWritableCoords,
@@ -129,24 +102,15 @@ const TOOLSET_GROUPS: ReadonlyArray<{
   },
   {
     toolset: "ti-development",
-    // TI development — writes go through registerUpsertProcess and reads
-    // through registerGetProcess (include-flags pick the parts).
     registrars: [
       registerExecuteProcess,
       registerGetProcess,
-      registerCopyProcess,
       registerCheckProcessCode,
-      registerGetAllProcessesCode,
       registerSearchCode,
-      registerImportProFile,
-      registerExportProcessToPro,
-      registerDiffProcessWithFile,
       registerDiffProcesses,
-      registerValidateProcessRefs,
       registerUpsertProcess,
-      registerInstallProBundle,
-      registerExportProcessToGit,
-      registerImportProcessFromGit,
+      registerExportProcess,
+      registerImportProcess,
     ],
   },
   {
@@ -163,8 +127,6 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerGetCubeRules,
       registerSetCubeRules,
       registerClearCube,
-      registerGetAllCubeRules,
-      registerCheckAllCubeRules,
       registerCheckCubeRule,
       registerSearchRules,
       registerReorderCubeDimensions,
@@ -181,9 +143,7 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerGetServerState,
       registerGetActivity,
       registerInspectSecurity,
-      registerListErrorLogs,
-      registerGetErrorLogContent,
-      registerDiagnoseProcessError,
+      registerErrorLogs,
       registerGetCubeStats,
       registerQueryLogs,
       registerSaveData,
@@ -191,7 +151,7 @@ const TOOLSET_GROUPS: ReadonlyArray<{
   },
   {
     toolset: "fileops",
-    registrars: [registerFilesRead, registerFilesWrite, registerReadServerFile],
+    registrars: [registerFilesRead, registerFilesWrite],
   },
   {
     toolset: "rest",
@@ -203,7 +163,6 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerAnalyzeCallgraph,
       registerAnalyzeObjectUsage,
       registerTraceDataFlow,
-      registerAnalyzeChoreGraph,
       registerDiffCubeRules,
       registerDiffHierarchy,
       registerCompareEnvironments,
@@ -215,14 +174,10 @@ const TOOLSET_GROUPS: ReadonlyArray<{
   },
   {
     toolset: "sandboxes",
-    // Sandboxes — create/discard/delete are sandboxScoped (registered in
-    // TM1_MODE=sandbox); publish writes base data and stays readwrite-only.
     registrars: [
       registerListSandboxes,
-      registerCreateSandbox,
+      registerManageSandbox,
       registerCompareSandbox,
-      registerDiscardSandbox,
-      registerDeleteSandbox,
       registerPublishSandbox,
     ],
   },
@@ -236,7 +191,6 @@ export function registerAllTools(
 ): void {
   for (const group of TOOLSET_GROUPS) {
     if (toolsets && !toolsets.has(group.toolset)) {
-      // Keep connection discovery available even when "operations" is omitted.
       if (group.toolset === "operations") {
         onToolset?.("operations");
         registerListConnections(server, source);

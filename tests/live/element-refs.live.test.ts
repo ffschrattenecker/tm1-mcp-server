@@ -72,17 +72,16 @@ describe.skipIf(!LIVE_ENABLED)("live: element reference check", () => {
       processName: RUN_PROC,
       prolog,
       preflight: false,
-      ...(exists ? { confirm: RUN_PROC } : {}),
     });
     return h.call("tm1_execute_process", {
       processName: RUN_PROC,
-      confirm: RUN_PROC,
     });
   };
 
   it("flags a cell call with the wrong element count, which TM1 compiles and then aborts on", async () => {
     const code = `x = CellGetN('${CUBE}', 'NA');`;
-    const r = await h.ok("tm1_validate_process_refs", {
+    const r = await h.ok("tm1_check_process_code", {
+      checkRefs: true,
       content: [
         "601,100",
         `602,"${PROC}"`,

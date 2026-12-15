@@ -132,8 +132,11 @@ function renderPage<T>(page: Page<T>, opts: PageRenderOpts<T>): string {
   return `## ${opts.title}\n\n${meta}\n\n${table}`;
 }
 
+export const STRUCTURED_PAYLOAD = Symbol("structuredPayload");
+
 interface TextResult {
   [x: string]: unknown;
+  [STRUCTURED_PAYLOAD]?: { [k: string]: unknown };
   content: Array<{ type: "text"; text: string }>;
   structuredContent?: { [k: string]: unknown };
 }
@@ -141,9 +144,17 @@ interface TextResult {
 // The text block every JSON result carries. Plain JSON.stringify, no indent:
 // the bytes a client gets are part of the contract, so change them here only.
 export function jsonResult(payload: unknown): TextResult {
-  return {
+  const result: TextResult = {
     content: [{ type: "text" as const, text: JSON.stringify(payload) }],
   };
+  if (
+    payload !== null &&
+    typeof payload === "object" &&
+    !Array.isArray(payload)
+  ) {
+    result[STRUCTURED_PAYLOAD] = payload as { [k: string]: unknown };
+  }
+  return result;
 }
 
 // A failed tool call whose body is still a JSON payload (code, message, hint).

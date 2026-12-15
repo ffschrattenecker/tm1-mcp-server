@@ -162,7 +162,12 @@ export async function startDeviceCode(
     userCode: String(json.user_code),
     verificationUri: String(json.verification_uri),
     message: String(json.message),
-    intervalSec: Number(json.interval ?? 5),
+    intervalSec: Math.max(
+      1,
+      Number.isFinite(Number(json.interval)) && Number(json.interval) > 0
+        ? Number(json.interval)
+        : 5,
+    ),
     expiresAt: Date.now() + Number(json.expires_in ?? 900) * 1000,
   };
 }

@@ -1,16 +1,19 @@
 import { z } from "zod";
-import { isControlName } from "../../lib/control-name.js";
+import { isControlName } from "../../lib/tm1-name.js";
 import {
   buildIndexFromTM1,
   invalidateCallgraphCache,
 } from "../../lib/callgraph/tm1-adapter.js";
 import {
   buildCallGraph,
+  buildChoreGraph,
   type CallGraphNode,
 } from "../../lib/callgraph/callGraph.js";
 import type { ReferenceIndex } from "../../lib/callgraph/referenceIndex.js";
 import { serializeNode } from "../../lib/callgraph/serialize.js";
 import {
+  isSecretName,
+  MASK,
   resolveMaskSecrets,
   maskSecretsInput,
 } from "../../lib/mask-secrets.js";
@@ -235,17 +238,35 @@ export function globalRanking(
   };
 }
 
+function maskChoreParams<T extends Record<string, unknown>>(
+  params: readonly T[] | undefined,
+): T[] | undefined {
+  if (!params) return params;
+  return params.map((p) => {
+    const name = (p.Name ?? p.name) as string | undefined;
+    return name && isSecretName(name) ? { ...p, Value: MASK, value: MASK } : p;
+  });
+}
+
 export const registerAnalyzeCallgraph = defineTool({
   name: "tm1_analyze_callgraph",
-  description:
-    "Build a process call graph (ExecuteProcess/RunProcess) for a TI process. direction='downstream' shows what `start` calls (with parameter env propagation: literal/passthrough/dynamic); direction='upstream' shows callers. Omit `start` for a global ranking by fan-out or fan-in. Calls whose target is computed or a process parameter cannot be resolved; they are flagged per node via `unresolvedCalls` (full/compact) or `unresolvedCount` (summary).",
+  description: [
+    "Build TI ExecuteProcess/RunProcess call graph starting from a process (`start`), global fan-out/fan-in ranking (when `start` and `choreName` are omitted),",
+    "or downstream call trees for every task of a TM1 chore (`choreName`).",
+  ],
   annotations: READ_ONLY,
   input: {
     start: z
       .string()
       .optional()
       .describe(
-        "Process name to start traversal from. Omit for global ranking across all processes.",
+        "Process name to start traversal from. Omit for global ranking (or pass choreName).",
+      ),
+    choreName: z
+      .string()
+      .optional()
+      .describe(
+        "Chore name (case-insensitive) to build downstream call graphs for every chore task.",
       ),
     direction: z.enum(["downstream", "upstream"]).default("downstream"),
     maxDepth: z.number().int().min(1).max(50).optional().default(20),
@@ -301,6 +322,7 @@ export const registerAnalyzeCallgraph = defineTool({
   handler: async (
     {
       start,
+      choreName,
       direction,
       maxDepth,
       includeSystem,
@@ -313,17 +335,38 @@ export const registerAnalyzeCallgraph = defineTool({
     },
     tm1Client,
   ) => {
-    // A model-supplied `maskSecrets:false` only takes effect when the
-    // operator allowed it via TM1_ALLOW_UNMASKED_SECRETS.
     const maskSecrets = resolveMaskSecrets(maskSecretsRequested);
-    // refresh: invalidate first so the rebuilt index is published for the
-    // other analysis tools too, then bypass the cache so a build that was
-    // already in flight (pre-invalidation) is not handed back as "fresh".
     if (refresh) invalidateCallgraphCache(tm1Client.connectionId);
     const index = await buildIndexFromTM1(tm1Client, {
       includeControl,
       bypassCache: refresh,
     });
+
+    if (choreName !== undefined && choreName !== "") {
+      const graph = buildChoreGraph(index, choreName, { includeSystem });
+      if (!graph) {
+        return jsonResult({
+          choreName,
+          tasks: [],
+          warning: `Chore "${choreName}" not found.`,
+          indexedChoreCount: index.choreTasks.size,
+        });
+      }
+      return jsonResult({
+        choreName: graph.choreName,
+        maskSecrets,
+        tasks: graph.tasks.map((t) => ({
+          step: t.step,
+          processName: t.processName,
+          choreParams: maskSecrets
+            ? maskChoreParams(
+                t.choreParams as unknown as Record<string, unknown>[],
+              )
+            : t.choreParams,
+          tree: serializeNode(t.tree, maskSecrets, { unresolvedCalls: true }),
+        })),
+      });
+    }
 
     if (start === undefined || start === "") {
       const result = globalRanking(index, { rankBy, topN, includeSystem });

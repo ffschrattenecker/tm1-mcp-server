@@ -75,7 +75,9 @@ async function main(): Promise<void> {
   }
 
   if (registry.isSingle) {
-    void registry.get(undefined);
+    void registry.get(undefined).catch((err: unknown) => {
+      logger.warn({ err }, "Initial connection warmup failed");
+    });
   }
 
   const taskManager = new Tm1TaskManager(registry, settings, logger);

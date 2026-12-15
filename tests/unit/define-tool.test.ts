@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY, DESTRUCTIVE } from "../../src/tools/annotations.js";
-import { withAnnotations } from "../../src/tools/with-annotations.js";
+import { withAnnotations } from "../helpers/with-annotations.js";
 import { ConnectionRegistry } from "../../src/connections.js";
 import { mockLogger, shapeOf } from "../helpers/client-harness.js";
 
