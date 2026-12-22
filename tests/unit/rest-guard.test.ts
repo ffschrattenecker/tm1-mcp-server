@@ -30,14 +30,17 @@ describe("parsePath", () => {
     expect(p.query).toBe("$top=5");
   });
 
+  it.each(["api/v1/Cubes", "/api/v1/Cubes"])("drops the prefix of %s", (p) => {
+    expect(parsePath(p).send).toBe("Cubes");
+  });
+
   it.each([
+    "/api/v1//other-host/Cubes",
     "",
     "   ",
     "Cubes#frag",
     "https://other-host/api/v1/Cubes",
     "//other-host/Cubes",
-    "api/v1/Cubes",
-    "/api/v1/Cubes",
     "Cubes\\Sales",
     "Cubes/../Users",
     "Cubes/%2e%2e/Users",

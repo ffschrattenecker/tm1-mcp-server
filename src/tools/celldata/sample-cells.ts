@@ -17,6 +17,7 @@ export const registerSampleCells = defineTool({
   name: "tm1_sample_cells",
   description: [
     "Return up to maxCells populated cells from a cube without guessing coordinates — builds a NON EMPTY CROSSJOIN MDX over the cube's dimensions and HEAD-limits it.",
+    "Over the response limit, the first cells come back with responseCut; to page through all of them, run mdxUsed in tm1_execute_mdx.",
     "For sanity-checks after a clone, finding non-zero cells, or debugging empty views. maxCells=0 means unlimited (WARNING: large cubes may return millions — filter first).",
     "By default only leaf cells are sampled; set includeStrings=true for String value fields, which can also sit on consolidations.",
   ],

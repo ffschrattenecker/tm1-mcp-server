@@ -4,6 +4,7 @@ import type { TM1Client } from "../../src/tm1-client.js";
 import { defineTool } from "../../src/tools/define-tool.js";
 import { READ_ONLY } from "../../src/tools/annotations.js";
 import {
+  cutToFit,
   narrowingHint,
   trimPageToFit,
 } from "../../src/tools/with-annotations.js";
@@ -59,8 +60,23 @@ describe("response size guard", () => {
     });
   });
 
-  it("replaces an oversized result with RESPONSE_TOO_LARGE, never a truncated payload", async () => {
+  it("cuts an oversized payload at its largest array and says so", async () => {
     const res = await wire(1_000)(50);
+    expect(res.isError).toBeUndefined();
+    expect(res.content[0].text.length).toBeLessThanOrEqual(1_000);
+    const out = JSON.parse(res.content[0].text) as {
+      responseCut: { field: string; kept: number; total: number; hint: string };
+      items: string[];
+    };
+    expect(out).toEqual(res.structuredContent);
+    expect(out.responseCut).toMatchObject({ field: "items", total: 50 });
+    expect(out.responseCut.hint).toContain("smaller limit");
+    expect(out.items).toHaveLength(out.responseCut.kept);
+    expect(out.items.length).toBeGreaterThan(0);
+  });
+
+  it("replaces a result that cannot be cut with RESPONSE_TOO_LARGE", async () => {
+    const res = await wire(300)(50);
     expect(res.isError).toBe(true);
     expect(res.structuredContent).toBeUndefined();
     const err = JSON.parse(res.content[0].text) as {
@@ -70,14 +86,36 @@ describe("response size guard", () => {
       details: string;
     };
     expect(err.code).toBe("RESPONSE_TOO_LARGE");
-    expect(err.message).toContain("over the 1000-character response limit");
+    expect(err.message).toContain("over the 300-character response limit");
     expect(err.hint).toContain("smaller limit");
-    expect(JSON.parse(err.details)).toMatchObject({ limit: 1000 });
+    expect(JSON.parse(err.details)).toMatchObject({ limit: 300 });
   });
 
   it("measures structuredContent when structured mode emptied content[]", async () => {
     const res = await wire(1_000, "structured")(50);
-    expect(res.isError).toBe(true);
+    expect(res.content).toEqual([]);
+    expect(res.structuredContent).toHaveProperty("responseCut");
+  });
+});
+
+describe("cutToFit", () => {
+  it("cuts a rendered table at a line and announces it first", () => {
+    const markdown = Array.from({ length: 200 }, (_, i) => `| row ${i} |`).join(
+      "\n",
+    );
+    const cut = cutToFit(
+      {
+        content: [{ type: "text", text: markdown }],
+        structuredContent: { markdown },
+      },
+      1_000,
+      "Use a smaller limit.",
+    );
+    const text = cut!.content[0].text;
+    expect(text.length).toBeLessThanOrEqual(1_000);
+    expect(text).toMatch(/^> \*\*Cut to fit.*of 200 lines.*smaller limit/);
+    expect(text).toMatch(/\| row \d+ \|$/);
+    expect(cut!.structuredContent).toEqual({ markdown: text });
   });
 });
 

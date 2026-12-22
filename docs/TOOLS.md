@@ -16,7 +16,8 @@ Two things the raw list does not show:
 - **Long-running execution (`tm1_execute_process`, `tm1_execute_chore`)**
   supports `io.modelcontextprotocol/tasks` backed by TM1 `/_async('id')` handles
   for non-blocking status polling and cancellation over stateless HTTP when the
-  client advertises task support.
+  client advertises task support. Any other client passes `timeoutMs`: when the
+  wait ends first, the result carries a `runId` for `tm1_run_status`.
 - **Object CRUD goes through `tm1_rest_read` / `tm1_rest_write`**: any path
   relative to `/api/v1/`, narrowed with `$select`/`$filter`/`$top`. Collections
   include `}` control objects (`$filter=not startswith(Name,'}')`) and OData
@@ -35,7 +36,7 @@ variables (577-582) and datasource (562-589).
 
 <!-- TOOLS-AUTOGEN:START -->
 
-## Tools (55)
+## Tools (56)
 
 ### analysis (10)
 
@@ -86,7 +87,7 @@ variables (577-582) and datasource (562-589).
 - `tm1_search_rules` — Regex search across cube rules text; returns matching cube names, line numbers, and lines
 - `tm1_set_cube_rules` — Create or replace the rules for a TM1 cube
 
-### operations (8)
+### operations (9)
 
 - `tm1_error_logs` — Inspect TI process error logs on the TM1 server: 'diagnose' (default: find and tail matching logs + cascade siblings for processName), 'list' (browse or…
 - `tm1_get_activity` — Snapshot live TM1 server activity and lock contention (Threads on v11, Jobs on v12) plus active Sessions
@@ -95,6 +96,7 @@ variables (577-582) and datasource (562-589).
 - `tm1_inspect_security` — Inspect effective TM1 security rights for a user (or the current ActiveUser) across groups, cubes, dimensions, elements, and processes
 - `tm1_list_connections` — List the TM1 connections this server can reach (rescans the connections folder first, so new or changed ones show up without a restart): name (the `connection`…
 - `tm1_query_logs` — Query time-bounded TM1 TransactionLogEntries (cube/user/element cell changes) or MessageLogEntries (server/process log) on v11
+- `tm1_run_status` — Wait for or check a process or chore run that was still going when tm1_execute_process / tm1_execute_chore stopped waiting (status='running' with a runId)
 - `tm1_save_data` — Persist in-memory cube data to disk: SaveDataAll (all cubes) or CubeSaveData when `cube` is given
 
 ### rest (2)

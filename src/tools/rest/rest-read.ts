@@ -10,7 +10,9 @@ import { DEFAULT_MAX_RESPONSE_CHARS } from "../../config.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
-import { planRead } from "./guard.js";
+import { parsePath, planRead } from "./guard.js";
+import { describeType, metadataTypeOf, readErrorHint } from "./metadata.js";
+import type { TM1Error } from "../../types.js";
 import { dataBudget, ENVELOPE_CHARS, shapeBody } from "./shape.js";
 import { jsonResult } from "../format.js";
 
@@ -35,8 +37,9 @@ export const registerRestRead = defineTool({
   description: [
     "GET any TM1 REST path (relative to /api/v1/), plus POST Processes('P')/tm1.Compile and the function Cubes('C')/tm1.DimensionsStorageOrder().",
     "Returns data (@odata.* removed, secrets masked) or text for non-JSON bodies; over maxChars the value[] (or largest array) is cut: truncated, kept/total.",
+    "Unsure of a name? $metadata/<Type or collection> (e.g. $metadata/Edge) lists its properties, navigation and enum values.",
     "Narrow with $select/$filter/$expand/$top; $count=true adds count.",
-    "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements?$select=Name,Type&$filter=Type eq 'Consolidated'&$top=50 (…/Elements/$count);",
+    "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements?$select=Name,Type&$filter=Type eq 'Consolidated'&$top=50 (…/Elements/$count); attributes: …/Elements?$select=Name,Attributes (not $expand); …/Edges?$select=ParentName,ComponentName,Weight;",
     "…/Hierarchies('H')/Subsets; Cubes('C')/Views; Chores?$expand=Tasks; Users?$expand=Groups($select=Name); Groups; Threads; Sessions;",
     "MessageLogEntries?$orderby=TimeStamp desc&$top=50 (also TransactionLogEntries, AuditLogEntries); ErrorLogFiles('f')/Content; Configuration; ActiveConfiguration.",
   ],
@@ -60,12 +63,29 @@ export const registerRestRead = defineTool({
       ),
   },
   handler: async ({ path, maxChars }, tm1Client, extra) => {
+    const signal = extraSignal(extra);
+    const typeName = metadataTypeOf(path);
+    if (typeName !== undefined) {
+      return jsonResult(await describeType(tm1Client, typeName, signal));
+    }
     const plan = planRead(path);
-    const opts = { signal: extraSignal(extra) };
-    const body =
-      plan.method === "POST"
-        ? await tm1Client.rest.send("POST", plan.path, undefined, opts)
-        : await tm1Client.rest.get(plan.path, opts);
+    const opts = { signal };
+    let body;
+    try {
+      body =
+        plan.method === "POST"
+          ? await tm1Client.rest.send("POST", plan.path, undefined, opts)
+          : await tm1Client.rest.get(plan.path, opts);
+    } catch (err) {
+      const hint = await readErrorHint(
+        tm1Client,
+        err,
+        parsePath(plan.path),
+        signal,
+      );
+      if (hint !== undefined) (err as TM1Error).hintOverride = hint;
+      throw err;
+    }
     return jsonResult(
       shapeBody(body, dataBudget(maxChars, ENVELOPE_CHARS), {
         code: plan.maskCode === true,

@@ -43,7 +43,7 @@ import { registerSearchRules } from "./model-building/search-rules.js";
 import { registerExecuteChore } from "./scheduling/execute-chore.js";
 import { registerUpdateChore } from "./scheduling/update-chore.js";
 
-// Operations tools (8)
+// Operations tools (9)
 import { registerListConnections } from "./operations/list-connections.js";
 import { registerGetServerState } from "./operations/get-server-state.js";
 import { registerGetActivity } from "./operations/get-activity.js";
@@ -52,6 +52,7 @@ import { registerErrorLogs } from "./operations/error-logs.js";
 import { registerGetCubeStats } from "./operations/get-cube-stats.js";
 import { registerQueryLogs } from "./operations/query-logs.js";
 import { registerSaveData } from "./operations/save-data.js";
+import { registerRunStatus } from "./operations/run-status.js";
 
 // File operations tools (2)
 import { registerFilesRead } from "./fileops/files-read.js";
@@ -146,6 +147,7 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerErrorLogs,
       registerGetCubeStats,
       registerQueryLogs,
+      registerRunStatus,
       registerSaveData,
     ],
   },

@@ -71,6 +71,15 @@ export function odataErrorText(parsed: unknown): string | undefined {
   return undefined;
 }
 
+/** {@link odataErrorText} of an unparsed response body. */
+export function odataErrorBody(body: string): string | undefined {
+  try {
+    return odataErrorText(JSON.parse(body));
+  } catch {
+    return undefined;
+  }
+}
+
 export function classifyHttpError(
   status: number,
   endpoint: string,
@@ -151,11 +160,18 @@ export function lockTimeoutError(path: string, ms: number): TM1Error {
   });
 }
 
-export function lostTrack(path: string, why: string): TM1Error {
+export function lostTrack(
+  path: string,
+  why: string,
+  opts: { runId?: string; httpStatus?: number } = {},
+): TM1Error {
   return new TM1Error({
     code: TM1ErrorCode.CONNECTION_FAILED,
     message: `Lost track of the async run of ${path}: ${why}. It may still be running, or may have finished.`,
     endpoint: path,
-    hint: "The outcome is unknown. Check Threads (v11) or Jobs (v12) and MessageLogEntries (v11) with tm1_rest_read before running it again — a re-run risks a duplicate execution.",
+    ...opts,
+    hint: opts.runId
+      ? `The outcome is unknown, but the run can be picked up again: call tm1_run_status(runId='${opts.runId}'). Do not start it again before that; a re-run risks a duplicate execution.`
+      : "The outcome is unknown. Check Threads (v11) or Jobs (v12) and MessageLogEntries (v11) with tm1_rest_read before running it again — a re-run risks a duplicate execution.",
   });
 }

@@ -10,6 +10,9 @@ import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { actionResponse } from "../format.js";
 import { planWrite } from "./guard.js";
+import { classifyExecution } from "../../tm1-client/services/process-status.js";
+import { classifyChoreExecution } from "../../tm1-client/services/chore-status.js";
+import { fetchErrorLog } from "../ti-development/execute-process.js";
 import { dataBudget, ENVELOPE_CHARS, shapeBody } from "./shape.js";
 
 // A write's echo (e.g. the created entity) is context, not the point.
@@ -21,10 +24,30 @@ const OUTCOME_UNKNOWN = new Set<TM1ErrorCode>([
   TM1ErrorCode.CONNECTION_FAILED,
 ]);
 
+// An Execute action answers HTTP 200 however the run ended; the outcome is only
+// in the body.
+function executionResult(data: unknown) {
+  if (data === null || typeof data !== "object") return undefined;
+  const d = data as {
+    ProcessExecuteStatusCode?: unknown;
+    ChoreExecuteStatusCode?: unknown;
+    ErrorLogFile?: { Filename?: string } | null;
+  };
+  const log = d.ErrorLogFile?.Filename;
+  if (typeof d.ProcessExecuteStatusCode === "string") {
+    return classifyExecution(d.ProcessExecuteStatusCode, log);
+  }
+  if (typeof d.ChoreExecuteStatusCode === "string") {
+    return classifyChoreExecution(d.ChoreExecuteStatusCode, log);
+  }
+  return undefined;
+}
+
 export const registerRestWrite = defineTool({
   name: "tm1_rest_write",
   description: [
     "POST/PATCH/PUT/DELETE any TM1 REST path (relative to /api/v1/), e.g. POST Dimensions, PATCH Chores('X') {Active}, POST Cubes('C')/tm1.Unload, DELETE Cubes('C')/Views('V').",
+    "For ExecuteWithReturn actions, success and outcome reflect how the run ended.",
     "Not retried: after a timeout the outcome is unknown; check with tm1_rest_read before re-sending.",
   ],
   annotations: DESTRUCTIVE,
@@ -78,11 +101,19 @@ export const registerRestWrite = defineTool({
               secret: plan.maskSecret === true,
             },
           );
-    return actionResponse({
-      success: true,
+    const run = res.kind === "json" ? executionResult(res.json) : undefined;
+    const response = actionResponse({
+      success: run?.success ?? true,
+      ...(run ? { outcome: run.outcome } : {}),
       method,
       path: plan.path,
       ...shaped,
+      ...(run?.success === false && run.errorLogFile
+        ? { errorLog: await fetchErrorLog(tm1Client, run.errorLogFile) }
+        : {}),
     });
+    return run?.success === false
+      ? { ...response, isError: true as const }
+      : response;
   },
 });

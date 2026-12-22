@@ -89,7 +89,8 @@ export async function awaitAsync(
   budgetMs: number,
   signal?: AbortSignal,
 ): Promise<Response> {
-  const url = tx.resolveAsyncUrl(extractAsyncId(accepted, path));
+  const runId = extractAsyncId(accepted, path);
+  const url = tx.resolveAsyncUrl(runId);
   let delay = ASYNC_POLL_MIN_MS;
   let failures = 0;
   try {
@@ -103,7 +104,9 @@ export async function awaitAsync(
         if (signal?.aborted) throw e;
         if (!isTimeoutError(e) && !isNetworkError(e)) throw e;
         if (++failures >= ASYNC_MAX_POLL_FAILURES) {
-          throw lostTrack(path, e instanceof Error ? e.message : String(e));
+          throw lostTrack(path, e instanceof Error ? e.message : String(e), {
+            runId,
+          });
         }
         continue;
       }
@@ -119,7 +122,8 @@ export async function awaitAsync(
           code: TM1ErrorCode.LOCK_TIMEOUT,
           message: `${path} was still running on the TM1 server when the ${budgetMs}ms wait ran out. It was NOT cancelled.`,
           endpoint: path,
-          hint: "Only the waiting stopped, not the run. Watch it with tm1_rest_read on Threads (v11) or Jobs (v12) and do not re-run it meanwhile; pass a larger timeoutMs next time.",
+          runId,
+          hint: `Only the waiting stopped, not the run: do not start it again. Wait for its outcome with tm1_run_status(runId='${runId}').`,
         });
       }
     }
@@ -247,5 +251,7 @@ export async function pollAsyncOnce(
     return { status: "completed", response };
   }
   releaseBody(res);
-  throw lostTrack(path, `polling answered HTTP ${res.status}`);
+  throw lostTrack(path, `polling answered HTTP ${res.status}`, {
+    httpStatus: res.status,
+  });
 }

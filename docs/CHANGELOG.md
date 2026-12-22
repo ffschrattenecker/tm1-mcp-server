@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`tm1_run_status`** waits for or checks a run by its `runId`. `tm1_execute_process` and `tm1_execute_chore` return `status: "running"` with that `runId` when `timeoutMs` ends the wait, instead of a `LOCK_TIMEOUT` error, and name the lock holders when the run waits for a lock. `tm1_save_data` timeouts carry a `runId` too.
+- **`messageLog` on `tm1_execute_process`** (v11): the run's own server log lines (`LogOutput`, called processes), up to 100 lines, read for at most 5s. `includeLog: false` turns it off.
+- **`tm1_rest_read $metadata/<Type>`** lists a type's properties, navigation properties and enum values from the server's schema. A read refused over an unknown property, segment or option now says what the type has, and that `Attributes` belongs in `$select`.
+- **`tabs` and `lineRange` on `tm1_get_process`** read part of a process.
+
+### Changed
+
+- **Oversized results are cut instead of refused**: tables lose their last lines and JSON results the tail of their largest array, marked by `responseCut`; `tm1_get_process` cuts its code tabs and names the `lineRange` to continue with. `tm1_upsert_process` refuses code holding such a cut marker.
+- **Common parameter guesses are accepted** (`name`, `query`, `cube_name`, …) when they can mean only one parameter of the tool.
+- **`api/v1/` in front of a REST path** is dropped instead of rejected.
+
+### Fixed
+
+- **`tm1_rest_write` reported `success: true` for an aborted run**: for `ExecuteWithReturn` actions `success`, `outcome` and `isError` follow the run's status code, with its error log attached.
+- **`TM1_LOCAL_FILE_ROOT` refusals** say where the variable is set and that it takes several directories.
+
 ## [12.0.1] - 2026-12-15
 
 ### Fixed

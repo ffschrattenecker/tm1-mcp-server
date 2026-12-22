@@ -18,6 +18,7 @@ interface UniformErrorPayload {
   endpoint?: string | undefined;
   details?: string | undefined;
   cancelled?: boolean | undefined;
+  runId?: string | undefined;
   hint: string;
 }
 

@@ -30,6 +30,9 @@ export class TM1Error extends Error {
   // Set on a timeout of a cancellable request: whether TM1 confirmed the
   // cancel of the server-side operation.
   readonly cancelled?: boolean | undefined;
+  // The `/_async` operation of a run that may still be going: what
+  // tm1_run_status takes to pick it up again.
+  readonly runId?: string | undefined;
 
   constructor(opts: {
     code: TM1ErrorCode;
@@ -39,6 +42,7 @@ export class TM1Error extends Error {
     details?: string | undefined;
     hint?: string | undefined;
     cancelled?: boolean | undefined;
+    runId?: string | undefined;
   }) {
     super(opts.message);
     this.name = "TM1Error";
@@ -48,6 +52,7 @@ export class TM1Error extends Error {
     this.details = opts.details;
     this.hintOverride = opts.hint;
     this.cancelled = opts.cancelled;
+    this.runId = opts.runId;
   }
 
   // Actionable next-step suggestion for an LLM agent. Tool-context override
@@ -63,6 +68,7 @@ export class TM1Error extends Error {
     endpoint?: string | undefined;
     details?: string | undefined;
     cancelled?: boolean | undefined;
+    runId?: string | undefined;
     hint: string;
   } {
     return {
@@ -72,6 +78,7 @@ export class TM1Error extends Error {
       ...(this.endpoint !== undefined && { endpoint: this.endpoint }),
       ...(this.details !== undefined && { details: this.details }),
       ...(this.cancelled !== undefined && { cancelled: this.cancelled }),
+      ...(this.runId !== undefined && { runId: this.runId }),
       hint: this.hint,
     };
   }

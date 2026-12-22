@@ -10,7 +10,7 @@ import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 
-function isWaiting(a: ActivityItem): boolean {
+export function isWaiting(a: ActivityItem): boolean {
   return (
     /wait|block|queue/i.test(a.state) ||
     (a.waitSeconds ?? 0) > 0 ||
@@ -18,7 +18,7 @@ function isWaiting(a: ActivityItem): boolean {
   );
 }
 
-function isLockHolder(a: ActivityItem): boolean {
+export function isLockHolder(a: ActivityItem): boolean {
   return (a.locks?.write ?? 0) > 0 || (a.locks?.intentWrite ?? 0) > 0;
 }
 

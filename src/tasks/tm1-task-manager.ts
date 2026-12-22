@@ -129,6 +129,7 @@ interface TaskEntry {
   path: string;
   status: "working" | "completed" | "failed" | "cancelled";
   statusMessage: string;
+  includeLog: boolean;
   createdAt: string;
   lastUpdatedAt: string;
   ttlMs: number;
@@ -243,6 +244,9 @@ export class Tm1TaskManager {
           typeof args.timeoutMs === "number" ? args.timeoutMs : undefined;
         const ttlMs = timeoutMs ?? DEFAULT_TASK_TTL_MS;
 
+        const includeLog = args.includeLog !== false;
+        const startedAt = Date.now();
+
         if (toolName === "tm1_execute_process") {
           const processName = args.processName as string;
           const parameters = args.parameters as
@@ -256,6 +260,7 @@ export class Tm1TaskManager {
             const raw = await formatProcessExecutionResult(
               started.result,
               client,
+              includeLog ? { processName, startedAt } : undefined,
             );
             return this.finalizeToolResult(toolName, raw);
           }
@@ -266,6 +271,7 @@ export class Tm1TaskManager {
             asyncId: started.asyncId,
             path: started.path,
             statusMessage: `Executing TI process '${processName}'`,
+            includeLog,
             ttlMs,
             trace,
           });
@@ -290,6 +296,7 @@ export class Tm1TaskManager {
           asyncId: started.asyncId,
           path: started.path,
           statusMessage: `Executing TM1 chore '${choreName}'`,
+          includeLog,
           ttlMs,
           trace,
         });
@@ -306,6 +313,7 @@ export class Tm1TaskManager {
     asyncId: string;
     path: string;
     statusMessage: string;
+    includeLog: boolean;
     ttlMs: number;
     trace?: TraceContext | undefined;
   }): CreateTaskResult {
@@ -319,6 +327,7 @@ export class Tm1TaskManager {
       path: input.path,
       status: "working",
       statusMessage: input.statusMessage,
+      includeLog: input.includeLog,
       createdAt: nowIso,
       lastUpdatedAt: nowIso,
       ttlMs: input.ttlMs,
@@ -377,7 +386,17 @@ export class Tm1TaskManager {
             entry.lastUpdatedAt = new Date().toISOString();
             return this.snapshot(entry);
           }
-          const raw = await formatProcessExecutionResult(polled.result, client);
+          const raw = await formatProcessExecutionResult(
+            polled.result,
+            client,
+            entry.includeLog
+              ? {
+                  processName: entry.kind.targetName,
+                  startedAt: Date.parse(entry.createdAt),
+                  signal,
+                }
+              : undefined,
+          );
           entry.result = this.finalizeToolResult(entry.kind.toolName, raw);
           entry.status = "completed";
           entry.statusMessage = `Completed TI process '${entry.kind.targetName}'`;

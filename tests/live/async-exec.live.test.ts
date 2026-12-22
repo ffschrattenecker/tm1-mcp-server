@@ -51,7 +51,14 @@ describe.skipIf(!LIVE_ENABLED)("async TI execution", () => {
   beforeAll(async () => {
     h = await getHarness();
     await cleanup();
-    await createDimension(h, DIM_A, ["LONG", "CANCEL", "TIMEOUT", "TOOL"]);
+    await createDimension(h, DIM_A, [
+      "LONG",
+      "CANCEL",
+      "TIMEOUT",
+      "TOOL",
+      "RUNID",
+      "GONE",
+    ]);
     await createDimension(h, DIM_B, ["F1"]);
     await createCube(h, CUBE, [DIM_A, DIM_B]);
     // Write FIRST, then sleep: whether the write survives says whether the
@@ -63,7 +70,7 @@ describe.skipIf(!LIVE_ENABLED)("async TI execution", () => {
         { name: "pVal", type: "Numeric", defaultValue: 0 },
         { name: "pMs", type: "Numeric", defaultValue: 0 },
       ],
-      prolog: `CellPutN(pVal, '${CUBE}', pEl, 'F1');\r\nSleep(pMs);\r\n`,
+      prolog: `LogOutput('INFO', 'live run ' | pEl);\r\nCellPutN(pVal, '${CUBE}', pEl, 'F1');\r\nSleep(pMs);\r\n`,
       mode: "upsert",
     });
   });
@@ -130,5 +137,44 @@ describe.skipIf(!LIVE_ENABLED)("async TI execution", () => {
     });
     expect(r.json?.success).toBe(true);
     expect(await cell("TOOL")).toBe(7);
+    if (h.client.version === 11) {
+      expect(r.json?.messageLog?.content).toContain("live run TOOL");
+      expect(r.json?.messageLog?.content).toMatch(/finished/);
+    }
+  }, 60_000);
+
+  it("hands out a runId that tm1_run_status picks up", async () => {
+    const started = await h.ok("tm1_execute_process", {
+      processName: PROC,
+      parameters: run("RUNID", 5000),
+      timeoutMs: 1000,
+    });
+    expect(started.json).toMatchObject({ status: "running" });
+    expect(started.json.threads).toHaveLength(1);
+    const { runId } = started.json;
+
+    const early = await h.ok("tm1_run_status", { runId, waitMs: 0 });
+    expect(early.json.status).toBe("running");
+    const end = await h.ok("tm1_run_status", { runId });
+    expect(end.json.success).toBe(true);
+    expect(await cell("RUNID")).toBe(7);
+  }, 60_000);
+
+  it("cancels a run by its runId", async () => {
+    const started = await h.ok("tm1_execute_process", {
+      processName: PROC,
+      parameters: run("GONE", 20_000),
+      timeoutMs: 1000,
+    });
+    const { runId } = started.json;
+    await h.ok("tm1_rest_write", {
+      method: "DELETE",
+      path: `_async('${runId}')`,
+    });
+    const after = await h.call("tm1_run_status", { runId, waitMs: 0 });
+    expect(after.isError).toBe(true);
+    expect(after.text).toContain("was cancelled");
+    await sleep(1000);
+    expect(await cell("GONE")).not.toBe(7);
   }, 60_000);
 });

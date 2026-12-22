@@ -124,6 +124,15 @@ describe("resolveLocalPath", () => {
     );
   });
 
+  it("says where the root is configured", () => {
+    process.env.TM1_LOCAL_FILE_ROOT = ROOT;
+    expect(() => resolveLocalPath(path.resolve("/etc/passwd"))).toThrow(
+      expect.objectContaining({
+        hint: expect.stringMatching(/'env' block.*separated by ';'.*restart/),
+      }),
+    );
+  });
+
   it("is disabled over HTTP when the roots are only separators", () => {
     process.env.TM1_LOCAL_FILE_ROOT = " ; ;";
     process.env.TM1_MCP_TRANSPORT = "http";

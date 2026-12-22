@@ -5,6 +5,11 @@ import { TM1Error, TM1ErrorCode } from "../types.js";
 
 const ROOT_ENV = "TM1_LOCAL_FILE_ROOT";
 
+const ROOT_HINT =
+  `Use a path inside an allowed directory, or ask the user to extend ${ROOT_ENV}: it is set in the ` +
+  `environment of the MCP server process (the 'env' block of its entry in the MCP client config, or a user ` +
+  `environment variable; not a connection .env), takes several directories separated by ';', and needs a server restart.`;
+
 /**
  * Resolve symlinks as deeply as the filesystem allows: realpath the nearest
  * EXISTING ancestor (the target itself may not exist yet — write paths are
@@ -116,6 +121,7 @@ export function resolveLocalPath(
     throw new TM1Error({
       code: TM1ErrorCode.VALIDATION_ERROR,
       message: `${paramName} escapes the allowed ${ROOT_ENV} directory (${allowed}): ${inputPath}`,
+      hint: ROOT_HINT,
     });
   }
   // Symlink-safe second check: the lexical check above is bypassable by a
@@ -131,6 +137,7 @@ export function resolveLocalPath(
       message:
         `${paramName} escapes the allowed ${ROOT_ENV} directory (${allowed}) ` +
         `after resolving symlinks: ${inputPath}`,
+      hint: ROOT_HINT,
     });
   }
   return realResolved;

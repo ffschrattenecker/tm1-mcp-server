@@ -13,6 +13,7 @@ import type {
   ProcessCheckInput,
   ProcessCode,
   ProcessParameter,
+  ChoreResult,
   ProcessResult,
   ProcessVariable,
 } from "../../types.js";
@@ -23,6 +24,10 @@ import {
   rethrowIfSystemicOrDenied,
 } from "./fallback.js";
 import { classifyExecution } from "./process-status.js";
+import {
+  classifyChoreExecution,
+  statuslessChoreResult,
+} from "./chore-status.js";
 import { ignoredColumnsOf } from "../../lib/git-process.js";
 import { MASK, maskSecretValues } from "../../lib/mask-secrets.js";
 import { odataKey } from "./odata-page.js";
@@ -513,6 +518,59 @@ export class ProcessService {
       };
     } catch (error) {
       return { kind: "completed", result: mapExecuteError(error) };
+    }
+  }
+
+  /**
+   * One poll of a run known only by its `/_async` id: a process, an unbound
+   * process (save data) or a chore. The response body tells which; a chore run
+   * without a status has none.
+   */
+  async pollRun(
+    runId: string,
+    opts?: RequestOptions,
+  ): Promise<
+    | { state: "working" | "cancelled" | "unknown" }
+    | { state: "process"; result: ProcessResult }
+    | { state: "chore"; result: ChoreResult }
+  > {
+    try {
+      const polled = await this.http.pollAsyncOnce<
+        (RawExecuteResponse & { ChoreExecuteStatusCode?: string }) | undefined
+      >(runId, `/api/v1/_async('${runId}')`, "POST", opts);
+      if (polled.status === "working") return { state: "working" };
+      const body = polled.result;
+      const errorLog = body?.ErrorLogFile?.Filename;
+      if (body?.ProcessExecuteStatusCode !== undefined) {
+        return {
+          state: "process",
+          result: classifyExecution(body.ProcessExecuteStatusCode, errorLog),
+        };
+      }
+      return {
+        state: "chore",
+        result:
+          body?.ChoreExecuteStatusCode === undefined
+            ? statuslessChoreResult()
+            : classifyChoreExecution(body.ChoreExecuteStatusCode, errorLog),
+      };
+    } catch (error) {
+      // The outcome of a run cancelled a moment ago; later polls answer 410.
+      if (
+        error instanceof TM1Error &&
+        /^TM1UserException: Cancel/.test(error.message)
+      ) {
+        return { state: "cancelled" };
+      }
+      // The poll itself was refused, as opposed to the run ending in an error.
+      if (
+        error instanceof TM1Error &&
+        error.code === TM1ErrorCode.CONNECTION_FAILED
+      ) {
+        if (error.httpStatus === 410) return { state: "cancelled" };
+        if (error.httpStatus === 404) return { state: "unknown" };
+      }
+      throw error;
     }
   }
 

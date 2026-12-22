@@ -13,6 +13,7 @@ import {
   classifyHttpError,
   isNetworkError,
   lockTimeoutError,
+  odataErrorBody,
   odataErrorText,
 } from "./http-errors.js";
 import {
@@ -301,7 +302,11 @@ export class TM1HttpClient {
       } catch {
         /* ignore */
       }
-      throw classifyHttpError(response.status, path, body || undefined);
+      throw classifyHttpError(
+        response.status,
+        path,
+        odataErrorBody(body) ?? (body || undefined),
+      );
     }
     this.emitMutation(method, path);
     try {

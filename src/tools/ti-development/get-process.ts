@@ -14,6 +14,10 @@ import { TI_TABS, type TiTab } from "../../schemas/processes.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { jsonResult } from "../format.js";
+import { TM1Error, TM1ErrorCode } from "../../types.js";
+import { responseLimit } from "../rest/shape.js";
+import { sliceLines, splitLines } from "../../lib/rules-text.js";
+import { cutCode } from "../../lib/code-cut.js";
 
 const HEAVY_MIN_LINES = 20;
 const HEAVY_RATIO = 0.4;
@@ -79,6 +83,18 @@ export const registerGetProcess = defineTool({
       .optional()
       .default(true)
       .describe("Single process: include the four code tabs (default true)."),
+    tabs: z
+      .array(z.enum(TI_TABS))
+      .min(1)
+      .optional()
+      .describe("Single process: only these code tabs (default all four)."),
+    lineRange: z
+      .array(z.number().int().positive())
+      .length(2)
+      .optional()
+      .describe(
+        "Single process: [from, to], 1-based inclusive slice of the one tab named in tabs (counted after stripComments).",
+      ),
     includeParameters: z
       .boolean()
       .optional()
@@ -168,6 +184,8 @@ export const registerGetProcess = defineTool({
     {
       processName,
       includeCode = true,
+      tabs: onlyTabs,
+      lineRange,
       includeParameters = true,
       includeVariables = true,
       includeDataSource = true,
@@ -188,6 +206,16 @@ export const registerGetProcess = defineTool({
     const maskSecrets = resolveMaskSecrets(maskSecretsRequested);
 
     if (processName !== undefined) {
+      const [from, to] = lineRange ?? [];
+      if (from !== undefined && to !== undefined) {
+        if (onlyTabs?.length !== 1 || from > to) {
+          throw new TM1Error({
+            code: TM1ErrorCode.VALIDATION_ERROR,
+            message:
+              "lineRange needs exactly one tab in tabs and from ≤ to, e.g. tabs=['prolog'], lineRange=[200, 400].",
+          });
+        }
+      }
       const payload: Record<string, unknown> = { name: processName };
       let hint: string | undefined;
 
@@ -258,7 +286,16 @@ export const registerGetProcess = defineTool({
         if (maskSecrets) {
           for (const tab of TI_TABS) tabs[tab] = maskCode(tabs[tab]);
         }
-        Object.assign(payload, tabs);
+        // Last, so the lines count as the full read returned them; without
+        // stripComments they are the source lines tm1_search_code reports.
+        if (from !== undefined && to !== undefined) {
+          const tab = onlyTabs![0]!;
+          payload.lineCount = splitLines(tabs[tab]).length;
+          const slice = sliceLines(tabs[tab], from, to);
+          tabs[tab] = slice.text;
+          payload.lineRange = [slice.from, slice.to];
+        }
+        for (const tab of onlyTabs ?? TI_TABS) payload[tab] = tabs[tab];
       }
 
       if (parameters !== undefined) payload.parameters = parameters;
@@ -287,7 +324,7 @@ export const registerGetProcess = defineTool({
         payload.hasSecurityAccess = deployMeta.hasSecurityAccess;
       if (hint) payload.hint = hint;
 
-      return jsonResult(payload);
+      return jsonResult(cutCode(payload, responseLimit()));
     }
 
     if (groupByPrefix) {

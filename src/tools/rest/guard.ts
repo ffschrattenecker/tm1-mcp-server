@@ -152,6 +152,7 @@ export function parsePath(raw: string): ParsedPath {
     throw invalid("Path contains '#'.", "Encode a '#' inside a name as %23.");
   }
   if (send.startsWith("/")) send = send.slice(1);
+  send = send.replace(/^api\/v1\//i, "");
 
   const qAt = send.indexOf("?");
   const rawPath = qAt === -1 ? send : send.slice(0, qAt);
@@ -174,7 +175,7 @@ export function parsePath(raw: string): ParsedPath {
   }
   if (/^api\//i.test(path)) {
     throw invalid(
-      "path must be relative to /api/v1/; drop the leading api/v1/.",
+      "path must be relative to /api/v1/.",
       "Pass e.g. Cubes?$select=Name, not /api/v1/Cubes.",
     );
   }

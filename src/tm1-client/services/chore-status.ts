@@ -34,7 +34,7 @@
 //   SingleCommit   — everything the chore had written up to that point is gone.
 //   MultipleCommit — only the rolling-back step's own writes are gone.
 // Later steps run and commit under both. Measured in both modes.
-import { CHORE_STATUS_UNKNOWN } from "../../types.js";
+import { CHORE_STATUS_UNAVAILABLE, CHORE_STATUS_UNKNOWN } from "../../types.js";
 import type { ChoreResult } from "../../types.js";
 
 /**
@@ -70,6 +70,16 @@ const DECLARED_BUT_UNOBSERVED: ReadonlySet<string> = new Set([
   "Aborted",
   "RollbackCalled",
 ]);
+
+/** A chore that ran on a server which reports no chore status. */
+export function statuslessChoreResult(): ChoreResult {
+  return {
+    success: false,
+    outcome: "indeterminate",
+    choreErrorStatus: CHORE_STATUS_UNAVAILABLE,
+    statusUnavailable: true,
+  };
+}
 
 /**
  * Turn TM1's `ChoreExecuteStatusCode` into a `ChoreResult`.

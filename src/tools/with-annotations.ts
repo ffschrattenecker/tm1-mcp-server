@@ -14,6 +14,7 @@ import { extraHttpHeaders, extraMeta } from "./context.js";
 import { specFor, type ResolvedSpec } from "./define-tool.js";
 import { TM1Error, TM1ErrorCode } from "../types.js";
 import { STRUCTURED_PAYLOAD } from "./format.js";
+import { resolveParamAliases } from "./param-aliases.js";
 import {
   formatTm1ErrorResult,
   normalizeErrorResult,
@@ -119,6 +120,83 @@ export function trimPageToFit(
   return lo > 0 ? build(lo) : undefined;
 }
 
+/**
+ * Cut an oversized result that is not a page: a rendered table loses its last
+ * lines, a JSON payload the tail of its largest top-level array. Either way
+ * the result says what is missing, so a cut never reads as the whole answer.
+ */
+export function cutToFit(
+  result: McpToolResult,
+  maxChars: number,
+  hint: string,
+): McpToolResult | undefined {
+  const payload = result.structuredContent;
+  if (
+    payload === null ||
+    typeof payload !== "object" ||
+    Array.isArray(payload)
+  ) {
+    return undefined;
+  }
+  const obj = payload as Record<string, unknown>;
+  const withText = (result.content ?? []).some((c) => c.type === "text");
+
+  let total: number;
+  let build: (n: number) => McpToolResult;
+  if (typeof obj.markdown === "string") {
+    const lines = obj.markdown.split("\n");
+    total = lines.length;
+    build = (n) => {
+      const markdown = `> **Cut to fit the response limit**: the first ${n} of ${total} lines are shown. ${hint}\n\n${lines.slice(0, n).join("\n")}`;
+      return {
+        ...result,
+        content: withText ? [{ type: "text" as const, text: markdown }] : [],
+        structuredContent: { markdown },
+      };
+    };
+  } else {
+    let field: string | undefined;
+    let largest = 0;
+    for (const [key, value] of Object.entries(obj)) {
+      if (!Array.isArray(value)) continue;
+      const chars = JSON.stringify(value).length;
+      if (chars > largest) {
+        field = key;
+        largest = chars;
+      }
+    }
+    if (field === undefined) return undefined;
+    const key = field;
+    const items = obj[key] as unknown[];
+    total = items.length;
+    build = (n) => {
+      const cut = {
+        // First, so it is read before the data it qualifies.
+        responseCut: { field: key, kept: n, total, hint },
+        ...obj,
+        ...(obj.truncated === false ? { truncated: true } : {}),
+        [key]: items.slice(0, n),
+      };
+      return {
+        ...result,
+        content: withText
+          ? [{ type: "text" as const, text: JSON.stringify(cut) }]
+          : [],
+        structuredContent: cut,
+      };
+    };
+  }
+
+  let lo = 0;
+  let hi = total - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (responseChars(build(mid)) <= maxChars) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? build(lo) : undefined;
+}
+
 // How to narrow a call, derived from the tool's own input keys.
 export function narrowingHint(inputKeys: ReadonlySet<string>): string {
   const ways: string[] = [];
@@ -214,11 +292,13 @@ function guardResponseSize(
 ): McpToolResult {
   const size = responseChars(result);
   if (size <= maxResponseChars) return result;
-  const trimmed = trimPageToFit(result, maxResponseChars);
+  const trimmed =
+    trimPageToFit(result, maxResponseChars) ??
+    cutToFit(result, maxResponseChars, hint);
   if (trimmed) {
     logger.info(
       { tool: toolName, size, maxResponseChars },
-      "page trimmed to fit the response limit",
+      "result cut to fit the response limit",
     );
     return trimmed;
   }
@@ -253,7 +333,11 @@ export async function validateStrictInput(
 ): Promise<
   { ok: true; value: Record<string, unknown> } | { ok: false; message: string }
 > {
-  const validation = await strictInput["~standard"].validate(rawArgs);
+  const args =
+    strictInput instanceof z.ZodObject
+      ? resolveParamAliases(rawArgs, new Set(Object.keys(strictInput.shape)))
+      : rawArgs;
+  const validation = await strictInput["~standard"].validate(args);
   if ("issues" in validation && validation.issues) {
     return {
       ok: false,

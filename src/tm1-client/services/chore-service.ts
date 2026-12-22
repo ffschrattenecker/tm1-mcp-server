@@ -2,11 +2,7 @@
 // listing, scheduling toggle, immediate execution, create/update/delete.
 //
 // See docs/ARCHITECTURE.md for the layering.
-import {
-  CHORE_STATUS_UNAVAILABLE,
-  TM1Error,
-  TM1ErrorCode,
-} from "../../types.js";
+import { TM1Error, TM1ErrorCode } from "../../types.js";
 import type {
   Chore,
   ChoreFrequency,
@@ -14,18 +10,12 @@ import type {
   ChoreStep,
 } from "../../types.js";
 import type { RequestOptions, TM1HttpClient } from "../http.js";
-import { classifyChoreExecution } from "./chore-status.js";
+import {
+  classifyChoreExecution,
+  statuslessChoreResult,
+} from "./chore-status.js";
 import { rethrowIfSystemic } from "./fallback.js";
 import { odataKey } from "./odata-page.js";
-
-function statuslessChoreResult(): ChoreResult {
-  return {
-    success: false,
-    outcome: "indeterminate",
-    choreErrorStatus: CHORE_STATUS_UNAVAILABLE,
-    statusUnavailable: true,
-  };
-}
 
 function frequencyDuration(f: ChoreFrequency): string {
   return `P${f.days}DT${String(f.hours).padStart(2, "0")}H${String(f.minutes).padStart(2, "0")}M${String(f.seconds).padStart(2, "0")}S`;

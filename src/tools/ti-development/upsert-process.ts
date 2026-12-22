@@ -8,6 +8,7 @@ import {
 } from "../../schemas/processes.js";
 import { IDEMPOTENT_DESTRUCTIVE } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
+import { CUT_MARK } from "../../lib/code-cut.js";
 import {
   deployModeError,
   runChecks,
@@ -114,6 +115,14 @@ export const registerUpsertProcess = defineTool({
     tm1Client,
   ) => {
     const trail: string[] = [];
+    if ([prolog, metadata, data, epilog].some((c) => c?.includes(CUT_MARK))) {
+      throw new TM1Error({
+        code: TM1ErrorCode.VALIDATION_ERROR,
+        message:
+          "The code holds a marker for lines tm1_get_process left out; writing it would delete them.",
+        hint: "Read the missing lines with tm1_get_process(tabs, lineRange) and pass the full tab.",
+      });
+    }
     if (copyFrom !== undefined) {
       const conflicting = Object.entries({
         dryRun: dryRun || undefined,
