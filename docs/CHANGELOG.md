@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.0.2] - 2026-12-22
+
 ### Added
 
 - **`tm1_run_status`** waits for or checks a run by its `runId`. `tm1_execute_process` and `tm1_execute_chore` return `status: "running"` with that `runId` when `timeoutMs` ends the wait, instead of a `LOCK_TIMEOUT` error, and name the lock holders when the run waits for a lock. `tm1_save_data` timeouts carry a `runId` too.
