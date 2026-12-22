@@ -21,9 +21,8 @@ Two things the raw list does not show:
 - **Object CRUD goes through `tm1_rest_read` / `tm1_rest_write`**: any path
   relative to `/api/v1/`, narrowed with `$select`/`$filter`/`$top`. Collections
   include `}` control objects (`$filter=not startswith(Name,'}')`) and OData
-  string comparison is case-sensitive (`tolower()`). The write tool refuses what
-  a dedicated tool owns — process bodies, rules, cell writes, files, `$batch`,
-  Execute actions — and names the tool to use.
+  string comparison is case-sensitive (`tolower()`). Prefer a dedicated tool where
+  one exists: the write tool sends what it is given, without preflight or read-back.
 - **With several connections, every tool takes `connection`**, and the comparison
   tools (`tm1_compare_environments`, `tm1_diff_cube_rules`, `tm1_diff_hierarchy`,
   `tm1_diff_processes`) also take an optional `connectionB` to compare against.
