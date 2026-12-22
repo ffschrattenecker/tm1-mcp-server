@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.1.0] - 2026-12-22
+
 ### Added
 
 - **`tm1_get_elements`** reads elements with type, level, parents, children (with weights) and attributes: a list of names, or all that match a type, a level or a parent. Names that do not exist come back in `notFound`; an unknown attribute is refused.
