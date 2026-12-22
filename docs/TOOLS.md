@@ -36,7 +36,7 @@ variables (577-582) and datasource (562-589).
 
 <!-- TOOLS-AUTOGEN:START -->
 
-## Tools (56)
+## Tools (58)
 
 ### analysis (10)
 
@@ -51,8 +51,9 @@ variables (577-582) and datasource (562-589).
 - `tm1_diff_hierarchy` — Diff a hierarchy across connections (connectionB) or against dimensionB: elements, edges, weights, reparented children, attributes
 - `tm1_trace_data_flow` — Trace data flow into and out of a cube in one call
 
-### celldata (8)
+### celldata (9)
 
+- `tm1_cell_snapshot` — Find out what a process, rule change or write did to the data: op='save' runs an MDX and keeps its cells, op='compare' runs the same MDX again and lists the…
 - `tm1_check_writable_coords` — Pre-flight check before CellPutN/CellPutS
 - `tm1_execute_mdx` — Execute an MDX query against the TM1 server and return structured cell data with axes
 - `tm1_execute_mdx_set` — Evaluate an MDX set expression against TM1 (ExecuteMDXSetExpression) and return paginated tuples with member metadata
@@ -73,8 +74,9 @@ variables (577-582) and datasource (562-589).
 - `tm1_files_read` — Read the TM1 server's file storage
 - `tm1_files_write` — Change the TM1 server's file storage
 
-### metadata (2)
+### metadata (3)
 
+- `tm1_get_elements` — Read elements of a hierarchy with type, level, parents, children and attribute values: the ones in `names`, or all that match `type`, `level` and `parent` (its…
 - `tm1_resolve_default_members` — Resolve N hierarchies' effective default members in parallel from one tool call; pass items:[{dimensionName}] with a single entry for a one-off lookup
 - `tm1_search_elements` — Find elements by a business term instead of guessing names: case-insensitive substring match on names and Alias values
 

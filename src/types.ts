@@ -268,6 +268,19 @@ export interface SandboxInfo {
   isQueued: boolean | null;
 }
 
+export interface ElementDetails {
+  name: string;
+  type: string;
+  level: number;
+  parents?: string[];
+  children?: string[];
+  /** Weights other than 1, by child. */
+  weights?: Record<string, number>;
+  /** Set when `children` was cut. */
+  moreChildren?: true;
+  attributes?: Record<string, unknown>;
+}
+
 export interface SandboxDifference {
   coordinates: string[];
   base: number | string | null;

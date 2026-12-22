@@ -7,7 +7,7 @@
 //
 // See docs/ARCHITECTURE.md for the layering.
 import { TM1Error, TM1ErrorCode } from "../../types.js";
-import type { CellValue, ElementCreate } from "../../types.js";
+import type { CellValue, ElementCreate, ElementDetails } from "../../types.js";
 import type { TM1HttpClient } from "../http.js";
 import type {
   BatchRequest,
@@ -95,6 +95,80 @@ function throwFirstFailure(
     }
   }
   if (firstError) throw firstError;
+}
+
+export interface ElementDetailOptions {
+  parents: boolean;
+  attributes: boolean;
+  /** Only these attributes, spelt as stored. Default: all with a value. */
+  attributeNames?: readonly string[];
+  /** Children listed per element; 0 = none. */
+  maxChildren: number;
+}
+
+interface RawElementDetails {
+  Name: string;
+  Type: number | string;
+  Level: number;
+  Attributes?: Record<string, unknown>;
+  Parents?: Array<{ Name: string }>;
+  Edges?: Array<{ ComponentName: string; Weight: number }>;
+}
+
+const ELEMENT_TYPE_CODES = { Numeric: 1, String: 2, Consolidated: 3 } as const;
+
+function detailQuery(want: ElementDetailOptions): string {
+  const expand = [
+    ...(want.parents ? ["Parents($select=Name)"] : []),
+    // One more than asked for, to tell a cut list from a complete one.
+    ...(want.maxChildren > 0
+      ? [`Edges($select=ComponentName,Weight;$top=${want.maxChildren + 1})`]
+      : []),
+  ];
+  return (
+    `$select=Name,Type,Level${want.attributes ? ",Attributes" : ""}` +
+    (expand.length > 0 ? `&$expand=${expand.join(",")}` : "")
+  );
+}
+
+function toElementDetails(
+  raw: RawElementDetails,
+  want: ElementDetailOptions,
+): ElementDetails {
+  const edges = want.maxChildren > 0 ? (raw.Edges ?? []) : [];
+  const shown = edges.slice(0, want.maxChildren);
+  const weighted = shown.filter((e) => e.Weight !== 1);
+  return {
+    name: raw.Name,
+    type: normalizeElementType(raw.Type),
+    level: raw.Level,
+    ...(want.parents
+      ? { parents: (raw.Parents ?? []).map((p) => p.Name) }
+      : {}),
+    ...(shown.length > 0
+      ? { children: shown.map((e) => e.ComponentName) }
+      : {}),
+    ...(weighted.length > 0
+      ? {
+          weights: Object.fromEntries(
+            weighted.map((e) => [e.ComponentName, e.Weight]),
+          ),
+        }
+      : {}),
+    ...(edges.length > shown.length ? { moreChildren: true as const } : {}),
+    ...(want.attributes
+      ? {
+          attributes: Object.fromEntries(
+            Object.entries(raw.Attributes ?? {}).filter(([name, value]) =>
+              want.attributeNames
+                ? want.attributeNames.includes(name)
+                : // TM1 fills Caption with the name when it has no value.
+                  !(name === "Caption" && value === raw.Name),
+            ),
+          ),
+        }
+      : {}),
+  };
 }
 
 export class ElementService {
@@ -316,6 +390,74 @@ export class ElementService {
       for (const e of page.value) hits.push(e.Name);
     }
     return hits;
+  }
+
+  /** Details of the named elements that exist, in no particular order. */
+  async getDetailsByName(
+    dimensionName: string,
+    hierarchyName: string,
+    names: readonly string[],
+    want: ElementDetailOptions,
+  ): Promise<ElementDetails[]> {
+    const keys = [...new Set(names.map(tm1NameKey))];
+    const out: ElementDetails[] = [];
+    for (let i = 0; i < keys.length; i += CONSOLIDATED_PROBE_CHUNK) {
+      const filter = keys
+        .slice(i, i + CONSOLIDATED_PROBE_CHUNK)
+        .map(
+          (k) => `replace(tolower(Name),' ','') eq '${escapeOdataLiteral(k)}'`,
+        )
+        .join(" or ");
+      const page = await this.http.request<{ value: RawElementDetails[] }>(
+        "GET",
+        `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')/Elements?${detailQuery(want)}&$filter=${encodeURIComponent(filter)}`,
+      );
+      out.push(...page.value.map((e) => toElementDetails(e, want)));
+    }
+    return out;
+  }
+
+  /**
+   * One page of elements with their details, in hierarchy order, or in the
+   * order of the consolidation when `parent` is given.
+   */
+  async listDetails(
+    dimensionName: string,
+    hierarchyName: string,
+    where: {
+      type?: "Numeric" | "String" | "Consolidated";
+      level?: number;
+      parent?: string;
+      top: number;
+      skip: number;
+    },
+    want: ElementDetailOptions,
+  ): Promise<{ total: number; elements: ElementDetails[] }> {
+    const hierarchy = `/api/v1/Dimensions('${odataKey(dimensionName)}')/Hierarchies('${odataKey(hierarchyName)}')`;
+    const source =
+      where.parent === undefined
+        ? `${hierarchy}/Elements`
+        : `${hierarchy}/Elements('${odataKey(where.parent)}')/Components`;
+    const clauses = [
+      ...(where.type ? [`Type eq ${ELEMENT_TYPE_CODES[where.type]}`] : []),
+      ...(where.level !== undefined ? [`Level eq ${where.level}`] : []),
+    ];
+    const page = await this.http.request<{
+      "@odata.count"?: number;
+      value: RawElementDetails[];
+    }>(
+      "GET",
+      `${source}?${detailQuery(want)}` +
+        (clauses.length > 0
+          ? `&$filter=${encodeURIComponent(clauses.join(" and "))}`
+          : "") +
+        (where.parent === undefined ? "&$orderby=Index" : "") +
+        `&$top=${where.top}&$skip=${where.skip}&$count=true`,
+    );
+    return {
+      total: page["@odata.count"] ?? where.skip + page.value.length,
+      elements: page.value.map((e) => toElementDetails(e, want)),
+    };
   }
 
   private async readTypes(

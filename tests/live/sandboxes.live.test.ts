@@ -122,7 +122,7 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
     it("creates the managed sandbox and lists it", async (ctx) => {
       if (!sandboxing) ctx.skip();
       const created = await h.ok("tm1_manage_sandbox", {
-        action: "create",
+        op: "create",
         sandboxName: MANAGED,
       });
       expect(created.json.success).toBe(true);
@@ -165,7 +165,7 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
     it("discard empties the sandbox and keeps it", async (ctx) => {
       if (!sandboxing) ctx.skip();
       await h.ok("tm1_manage_sandbox", {
-        action: "discard",
+        op: "discard",
         sandboxName: MANAGED,
       });
       const r = await h.ok("tm1_compare_sandbox", {
@@ -209,15 +209,15 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       const results = [
         await sb.call("tm1_write_cells", writeCell(99, FOREIGN)),
         await sb.call("tm1_manage_sandbox", {
-          action: "create",
+          op: "create",
           sandboxName: FOREIGN,
         }),
         await sb.call("tm1_manage_sandbox", {
-          action: "discard",
+          op: "discard",
           sandboxName: FOREIGN,
         }),
         await sb.call("tm1_manage_sandbox", {
-          action: "delete",
+          op: "delete",
           sandboxName: FOREIGN,
         }),
       ];
@@ -251,7 +251,7 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
     it("creates, writes, reads and deletes a managed sandbox", async (ctx) => {
       if (!sandboxing) ctx.skip();
       await sb.ok("tm1_manage_sandbox", {
-        action: "create",
+        op: "create",
         sandboxName: MANAGED,
       });
       const row = (await listSandboxes(sb)).find((s) => s.name === MANAGED);
@@ -263,7 +263,7 @@ describe.skipIf(!LIVE_ENABLED)("live: sandboxes", () => {
       expect(await cellAt(h)).toBe(30);
 
       await sb.ok("tm1_manage_sandbox", {
-        action: "delete",
+        op: "delete",
         sandboxName: MANAGED,
       });
       expect((await listSandboxes(sb)).some((s) => s.name === MANAGED)).toBe(

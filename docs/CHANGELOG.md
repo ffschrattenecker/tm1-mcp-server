@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`tm1_get_elements`** reads elements with type, level, parents, children (with weights) and attributes: a list of names, or all that match a type, a level or a parent. Names that do not exist come back in `notFound`; an unknown attribute is refused.
+- **`tm1_cell_snapshot`** shows what a process, rule change or write did to the data: `op: "save"` keeps the cells of an MDX, `op: "compare"` reruns it and lists the cells that changed. Snapshots live in server memory and end with it.
+
 ### Changed
 
 - **MDX errors name the dimension**: when `tm1_execute_mdx` or `tm1_execute_mdx_set` fails on a missing member, the hint says which dimension lacks it and lists similar names or its top elements. A dimension the cube does not have is answered with the cube's dimensions, and `ABS()` with the form TM1 accepts.

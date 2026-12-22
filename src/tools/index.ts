@@ -2,11 +2,13 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { ClientSource, ToolRegistrar } from "./define-tool.js";
 import type { ToolsetName } from "./toolsets.js";
 
-// Metadata tools (2)
+// Metadata tools (3)
+import { registerGetElements } from "./metadata/get-elements.js";
 import { registerResolveDefaultMembers } from "./metadata/resolve-default-members.js";
 import { registerSearchElements } from "./metadata/search-elements.js";
 
-// Cell data tools (8)
+// Cell data tools (9)
+import { registerCellSnapshot } from "./celldata/cell-snapshot.js";
 import { registerExecuteMdx } from "./celldata/execute-mdx.js";
 import { registerExecuteMdxSet } from "./celldata/execute-mdx-set.js";
 import { registerGetView } from "./celldata/get-view.js";
@@ -86,7 +88,11 @@ const TOOLSET_GROUPS: ReadonlyArray<{
 }> = [
   {
     toolset: "metadata",
-    registrars: [registerResolveDefaultMembers, registerSearchElements],
+    registrars: [
+      registerGetElements,
+      registerSearchElements,
+      registerResolveDefaultMembers,
+    ],
   },
   {
     toolset: "celldata",
@@ -95,6 +101,7 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerExecuteMdxSet,
       registerGetView,
       registerSampleCells,
+      registerCellSnapshot,
       registerWriteCells,
       registerTraceFeeders,
       registerTraceCellCalculation,

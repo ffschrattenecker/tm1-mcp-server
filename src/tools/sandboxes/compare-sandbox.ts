@@ -1,72 +1,11 @@
 import { z } from "zod";
-import type { CellValue, MdxAxis, MdxResult } from "../../types.js";
 import type { SandboxDifference } from "../../types.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { cleanSandboxName, sandboxingOff } from "../../lib/sandbox-policy.js";
-import { SANDBOX_DIMENSION, tm1NameEquals } from "../../lib/tm1-name.js";
-
-type Cell = { coordinates: string[]; value: CellValue };
-
-// Decode every cell's coordinate from its ordinal (axis 0 varies fastest) and
-// key it by that coordinate. Keying by coordinate rather than by ordinal keeps
-// the comparison right when NON EMPTY gives the two sides different axes.
-// The Sandboxes member is left out of the key: TM1 returns the slicer axis,
-// which names Base on one side and the sandbox on the other, so keeping it
-// would split every cell into two "differences" (measured on 11.8).
-export function cellsByCoordinate(result: MdxResult): Map<string, Cell> {
-  const axes: MdxAxis[] = result.axes;
-  const radices = axes.map((a) => a.tuples.length);
-  const out = new Map<string, Cell>();
-  result.cells.forEach((cell, i) => {
-    let ord = i;
-    const coordinates = radices.flatMap((n, k) => {
-      const idx = ord % n;
-      ord = Math.floor(ord / n);
-      return axes[k]!.tuples[idx]!.members.flatMap((m) =>
-        tm1NameEquals(m.hierarchyName, SANDBOX_DIMENSION)
-          ? []
-          : [`${m.hierarchyName}:${m.name}`],
-      );
-    });
-    out.set(JSON.stringify(coordinates), { coordinates, value: cell.value });
-  });
-  return out;
-}
-
-const isEmpty = (v: CellValue | undefined): boolean =>
-  v === null || v === undefined || v === 0 || v === "";
-
-export function diffCells(
-  base: Map<string, Cell>,
-  sandbox: Map<string, Cell>,
-): SandboxDifference[] {
-  const keys = new Set([...sandbox.keys(), ...base.keys()]);
-  const diffs: SandboxDifference[] = [];
-  for (const key of keys) {
-    const b = base.get(key);
-    const s = sandbox.get(key);
-    const bv = b?.value ?? null;
-    const sv = s?.value ?? null;
-    if (isEmpty(bv) && isEmpty(sv)) continue;
-    if (bv === sv) continue;
-    diffs.push({
-      coordinates: (s ?? b)!.coordinates,
-      base: bv,
-      sandbox: sv,
-      ...(typeof bv === "number" || typeof sv === "number"
-        ? {
-            change:
-              (typeof sv === "number" ? sv : 0) -
-              (typeof bv === "number" ? bv : 0),
-          }
-        : {}),
-    });
-  }
-  return diffs;
-}
+import { cellsByCoordinate, diffCells } from "../../lib/cell-diff.js";
 
 export const registerCompareSandbox = defineTool({
   name: "tm1_compare_sandbox",
@@ -132,7 +71,13 @@ export const registerCompareSandbox = defineTool({
     }
     const baseCells = cellsByCoordinate(base);
     const sandboxCells = cellsByCoordinate(inSandbox);
-    const diffs = diffCells(baseCells, sandboxCells);
+    const diffs = diffCells(baseCells, sandboxCells).map(
+      ({ before, after, ...rest }): SandboxDifference => ({
+        ...rest,
+        base: before,
+        sandbox: after,
+      }),
+    );
     const payload = {
       sandbox,
       cellsCompared: new Set([...baseCells.keys(), ...sandboxCells.keys()])

@@ -45,7 +45,7 @@ export const registerRestRead = defineTool({
     "Returns data (@odata.* removed, secrets masked) or text for non-JSON bodies; over maxChars the value[] (or largest array) is cut: truncated, kept/total.",
     "Unsure of a name? $metadata/<Type or collection> (e.g. $metadata/Edge) lists its properties, navigation and enum values.",
     "Narrow with $select/$filter/$expand/$top; $count=true adds count.",
-    "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements?$select=Name,Type&$filter=Type eq tm1.ElementType'Consolidated'&$top=50 (…/Elements/$count); attributes: …/Elements?$select=Name,Attributes (not $expand); …/Edges?$select=ParentName,ComponentName,Weight;",
+    "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements/$count (the elements themselves: tm1_get_elements); …/Edges?$select=ParentName,ComponentName,Weight;",
     "…/Hierarchies('H')/Subsets; Cubes('C')/Views; Chores?$expand=Tasks; Users?$expand=Groups($select=Name); Groups; Threads; Sessions;",
     "MessageLogEntries?$orderby=TimeStamp desc&$top=50 (also TransactionLogEntries, AuditLogEntries); ErrorLogFiles('f')/Content; Configuration; ActiveConfiguration.",
   ],

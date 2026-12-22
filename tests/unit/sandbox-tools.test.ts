@@ -15,12 +15,9 @@ import { z } from "zod";
 import { ConnectionRegistry } from "../../src/connections.js";
 import { registerListSandboxes } from "../../src/tools/sandboxes/list-sandboxes.js";
 import { registerManageSandbox } from "../../src/tools/sandboxes/manage-sandbox.js";
-import {
-  registerCompareSandbox,
-  cellsByCoordinate,
-  diffCells,
-} from "../../src/tools/sandboxes/compare-sandbox.js";
+import { registerCompareSandbox } from "../../src/tools/sandboxes/compare-sandbox.js";
 import { registerPublishSandbox } from "../../src/tools/sandboxes/publish-sandbox.js";
+import { cellsByCoordinate, diffCells } from "../../src/lib/cell-diff.js";
 import { captureTool } from "../helpers/client-harness.js";
 import { TM1Error, TM1ErrorCode, type MdxResult } from "../../src/types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
@@ -317,7 +314,7 @@ describe("compare matches cells by coordinate", () => {
     const base = cellsByCoordinate(cellset(["Berlin", "Paris"], [10, 20]));
     const sand = cellsByCoordinate(cellset(["Berlin", "Paris"], [15, 20]));
     expect(diffCells(base, sand)).toEqual([
-      { coordinates: ["Region:Berlin"], base: 10, sandbox: 15, change: 5 },
+      { coordinates: ["Region:Berlin"], before: 10, after: 15, change: 5 },
     ]);
   });
 
@@ -328,7 +325,7 @@ describe("compare matches cells by coordinate", () => {
     const base = cellsByCoordinate(cellset(["Berlin"], [10]));
     const sand = cellsByCoordinate(cellset(["Paris", "Berlin"], [7, 10]));
     expect(diffCells(base, sand)).toEqual([
-      { coordinates: ["Region:Paris"], base: null, sandbox: 7, change: 7 },
+      { coordinates: ["Region:Paris"], before: null, after: 7, change: 7 },
     ]);
   });
 
@@ -348,7 +345,7 @@ describe("compare matches cells by coordinate", () => {
     const changed = cellsByCoordinate(withSlicer("mcp-1", 25));
     expect(diffCells(base, same)).toEqual([]);
     expect(diffCells(base, changed)).toEqual([
-      { coordinates: ["Region:Berlin"], base: 10, sandbox: 25, change: 15 },
+      { coordinates: ["Region:Berlin"], before: 10, after: 25, change: 15 },
     ]);
   });
 
