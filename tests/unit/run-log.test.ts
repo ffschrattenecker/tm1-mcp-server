@@ -3,6 +3,8 @@ import {
   fetchRunLog,
   selectRunEntries,
 } from "../../src/tools/ti-development/run-log.js";
+import { ServerService } from "../../src/tm1-client/services/server-service.js";
+import type { TM1HttpClient } from "../../src/tm1-client/http.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import type { MessageLogEntry } from "../../src/types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
@@ -70,6 +72,33 @@ describe("selectRunEntries", () => {
 describe("fetchRunLog", () => {
   const client = (queryMessageLog: unknown, version = 11) =>
     ({ version, server: { queryMessageLog } }) as unknown as TM1Client;
+
+  it("keeps lines written in the millisecond the run started", async () => {
+    const wire = (ID: number, ms: number, Message: string) => ({
+      ID,
+      ThreadID: 1,
+      TimeStamp: new Date(T0 + ms).toISOString(),
+      Message,
+    });
+    // As TM1 answers $orderby=TimeStamp desc: equal times stay oldest first.
+    const server = new ServerService({
+      version: 11,
+      request: async () => ({
+        value: [
+          wire(3, 1500, end(0).message),
+          wire(1, 0, start(0).message),
+          wire(2, 0, "from LogOutput"),
+        ],
+      }),
+    } as unknown as TM1HttpClient);
+    const log = await fetchRunLog(
+      { version: 11, server } as unknown as TM1Client,
+      "P",
+      T0,
+    );
+    expect(log).toMatchObject({ totalLines: 3 });
+    expect((log as { content: string }).content).toContain("from LogOutput");
+  });
 
   it("waits for the last lines, which TM1 logs after it answered", async () => {
     let calls = 0;

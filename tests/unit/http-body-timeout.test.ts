@@ -38,8 +38,7 @@ describe("deadline covers the response body", () => {
   let baseUrl: string;
 
   beforeEach(async () => {
-    hits = 0;
-    handler = () => undefined;
+    handler = (_req, res) => res.end();
     server = createServer((req, res) => {
       hits++;
       res.on("error", () => undefined);
@@ -50,6 +49,10 @@ describe("deadline covers the response body", () => {
     );
     const { port } = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;
+    // The first request also loads fetch, which on a busy machine takes longer
+    // than the budget and would end the call before it reaches the server.
+    await (await fetch(baseUrl)).text();
+    hits = 0;
 
     // 150 ms of silence is the budget; every stall below is longer.
     const config = makeTestConfig({ baseUrl, requestTimeoutMs: 150 });
@@ -73,9 +76,11 @@ describe("deadline covers the response body", () => {
   });
 
   it("honours a caller cancel that arrives during the body", async () => {
-    handler = stallAfterHeaders();
     const ctl = new AbortController();
-    setTimeout(() => ctl.abort(), 50);
+    handler = (req, res) => {
+      stallAfterHeaders()(req, res);
+      setTimeout(() => ctl.abort(), 50);
+    };
     await expect(
       within(
         client.request("GET", "/api/v1/Cubes", undefined, {

@@ -88,6 +88,23 @@ const LOG_LEVELS = {
   DEBUG: "Debug",
 } as const;
 
+/**
+ * TM1 sorts log entries by time only and leaves entries of the same instant
+ * oldest first, even in a newest-first page. Their IDs give the real order.
+ */
+function inLogOrder<T extends { id?: number; timeStamp: string }>(
+  entries: T[],
+  order: "asc" | "desc",
+): T[] {
+  const sign = order === "desc" ? -1 : 1;
+  return entries.sort(
+    (a, b) =>
+      sign *
+      (Date.parse(a.timeStamp) - Date.parse(b.timeStamp) ||
+        (a.id ?? 0) - (b.id ?? 0)),
+  );
+}
+
 export class ServerService {
   constructor(private readonly http: TM1HttpClient) {}
 
@@ -542,7 +559,10 @@ export class ServerService {
       newValue: e.NewValue ?? null,
     }));
 
-    return { total: response["@odata.count"], entries };
+    return {
+      total: response["@odata.count"],
+      entries: inLogOrder(entries, opts.order),
+    };
   }
 
   /**
@@ -603,6 +623,9 @@ export class ServerService {
       ...(e.SessionID !== undefined ? { sessionId: e.SessionID } : {}),
     }));
 
-    return { total: response["@odata.count"], entries };
+    return {
+      total: response["@odata.count"],
+      entries: inLogOrder(entries, opts.order),
+    };
   }
 }
