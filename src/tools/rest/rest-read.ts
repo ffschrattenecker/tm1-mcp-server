@@ -11,7 +11,13 @@ import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { parsePath, planRead } from "./guard.js";
-import { describeType, metadataTypeOf, readErrorHint } from "./metadata.js";
+import {
+  describeType,
+  loadSchema,
+  metadataTypeOf,
+  readErrorHint,
+} from "./metadata.js";
+import { mayCompareEnum, typeEnumLiterals } from "./enum-filter.js";
 import type { TM1Error } from "../../types.js";
 import { dataBudget, ENVELOPE_CHARS, shapeBody } from "./shape.js";
 import { jsonResult } from "../format.js";
@@ -39,7 +45,7 @@ export const registerRestRead = defineTool({
     "Returns data (@odata.* removed, secrets masked) or text for non-JSON bodies; over maxChars the value[] (or largest array) is cut: truncated, kept/total.",
     "Unsure of a name? $metadata/<Type or collection> (e.g. $metadata/Edge) lists its properties, navigation and enum values.",
     "Narrow with $select/$filter/$expand/$top; $count=true adds count.",
-    "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements?$select=Name,Type&$filter=Type eq 'Consolidated'&$top=50 (…/Elements/$count); attributes: …/Elements?$select=Name,Attributes (not $expand); …/Edges?$select=ParentName,ComponentName,Weight;",
+    "Paths: Cubes('C')?$expand=Dimensions($select=Name); Dimensions('D')/Hierarchies('H')/Elements?$select=Name,Type&$filter=Type eq tm1.ElementType'Consolidated'&$top=50 (…/Elements/$count); attributes: …/Elements?$select=Name,Attributes (not $expand); …/Edges?$select=ParentName,ComponentName,Weight;",
     "…/Hierarchies('H')/Subsets; Cubes('C')/Views; Chores?$expand=Tasks; Users?$expand=Groups($select=Name); Groups; Threads; Sessions;",
     "MessageLogEntries?$orderby=TimeStamp desc&$top=50 (also TransactionLogEntries, AuditLogEntries); ErrorLogFiles('f')/Content; Configuration; ActiveConfiguration.",
   ],
@@ -70,6 +76,12 @@ export const registerRestRead = defineTool({
     }
     const plan = planRead(path);
     const opts = { signal };
+    const parsed = parsePath(plan.path);
+    if (mayCompareEnum(parsed.query)) {
+      // Without a readable schema the filter goes out as it was given.
+      const schema = await loadSchema(tm1Client, signal).catch(() => undefined);
+      if (schema) plan.path = typeEnumLiterals(schema, parsed);
+    }
     let body;
     try {
       body =
@@ -77,12 +89,7 @@ export const registerRestRead = defineTool({
           ? await tm1Client.rest.send("POST", plan.path, undefined, opts)
           : await tm1Client.rest.get(plan.path, opts);
     } catch (err) {
-      const hint = await readErrorHint(
-        tm1Client,
-        err,
-        parsePath(plan.path),
-        signal,
-      );
+      const hint = await readErrorHint(tm1Client, err, parsed, signal);
       if (hint !== undefined) (err as TM1Error).hintOverride = hint;
       throw err;
     }

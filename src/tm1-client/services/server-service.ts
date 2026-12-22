@@ -78,6 +78,16 @@ export function parseIsoDurationSeconds(
 export type CountableCollection =
   "Cubes" | "Dimensions" | "Processes" | "Chores" | "Users";
 
+// TM1's names of the message log levels. Compared with a plain string, Level
+// matches nothing and TM1 reports no error, so the literal carries its type.
+const LOG_LEVELS = {
+  FATAL: "Fatal",
+  ERROR: "Error",
+  WARN: "Warning",
+  INFO: "Info",
+  DEBUG: "Debug",
+} as const;
+
 export class ServerService {
   constructor(private readonly http: TM1HttpClient) {}
 
@@ -499,9 +509,13 @@ export class ServerService {
     }
 
     const skipPart = opts.skip > 0 ? `&$skip=${opts.skip}` : "";
+    // The log is stored oldest first. Without $orderby and $count TM1 stops at
+    // $top; with either it reads the whole log (3.4M entries: 8s against 0.8s).
+    const orderPart =
+      opts.order === "desc" ? "&$orderby=TimeStamp desc&$count=true" : "";
     const path =
       `/api/v1/TransactionLogEntries?$filter=${encodeURIComponent(clauses.join(" and "))}` +
-      `&$orderby=TimeStamp ${opts.order}&$top=${opts.top}${skipPart}&$count=true`;
+      `${orderPart}&$top=${opts.top}${skipPart}`;
 
     const response = await this.http.request<{
       "@odata.count"?: number;
@@ -539,7 +553,7 @@ export class ServerService {
   async queryMessageLog(opts: {
     since: string;
     until?: string;
-    level?: string;
+    level?: keyof typeof LOG_LEVELS;
     logger?: string;
     search?: string;
     top: number;
@@ -552,7 +566,7 @@ export class ServerService {
     const clauses: string[] = [`TimeStamp ge ${opts.since}`];
     if (opts.until) clauses.push(`TimeStamp le ${opts.until}`);
     if (opts.level) {
-      clauses.push(`Level eq '${escapeOdataLiteral(opts.level)}'`);
+      clauses.push(`Level eq tm1.LogLevel'${LOG_LEVELS[opts.level]}'`);
     }
     if (opts.logger) {
       clauses.push(`contains(Logger,'${escapeOdataLiteral(opts.logger)}')`);

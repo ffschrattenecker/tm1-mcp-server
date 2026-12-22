@@ -6,7 +6,7 @@ import { captureTool } from "../helpers/client-harness.js";
 
 // Cut from an 11.8 $metadata document.
 const XML = `<Schema Namespace="ibm.tm1.api.v1" Alias="tm1">
-<EnumType Name="ElementType"><Member Name="Numeric" Value="1"/><Member Name="String" Value="2"/></EnumType>
+<EnumType Name="ElementType"><Member Name="Numeric" Value="1"/><Member Name="String" Value="2"/><Member Name="Consolidated" Value="3"/></EnumType>
 <ComplexType Name="Attributes" OpenType="true"/>
 <EntityType Name="Entry"><Property Name="ID" Type="Edm.String"/></EntityType>
 <EntityType Name="Folder" BaseType="tm1.Entry"><Property Name="Size" Type="Edm.Int64"/></EntityType>
@@ -22,6 +22,7 @@ const XML = `<Schema Namespace="ibm.tm1.api.v1" Alias="tm1">
 
 function wire(fail?: { status: number; message: string }) {
   let metadataReads = 0;
+  const sent: string[] = [];
   const client = {
     version: 11,
     rest: {
@@ -30,10 +31,12 @@ function wire(fail?: { status: number; message: string }) {
           metadataReads++;
           return { kind: "text", text: XML };
         }
+        sent.push(path);
+        if (!fail) return { kind: "json", json: { value: [] } };
         throw new TM1Error({
           code: TM1ErrorCode.TM1_ERROR,
-          message: fail!.message,
-          httpStatus: fail!.status,
+          message: fail.message,
+          httpStatus: fail.status,
         });
       },
     },
@@ -48,6 +51,7 @@ function wire(fail?: { status: number; message: string }) {
         (e: TM1Error) => e.hint,
       ),
     reads: () => metadataReads,
+    sent,
   };
 }
 
@@ -58,7 +62,7 @@ describe("$metadata/<Type>", () => {
       type: "Element",
       properties: { Type: "ElementType", Attributes: "Attributes" },
       navigation: { Parents: "Element[]" },
-      enums: { ElementType: ["Numeric", "String"] },
+      enums: { ElementType: ["Numeric", "String", "Consolidated"] },
     });
     expect(await w.read("$metadata/Dimensions")).toMatchObject({
       type: "Dimension",
@@ -130,6 +134,60 @@ describe("a refused read says what the schema has", () => {
       message: "'X' can not be found in collection of type 'Cube'.",
     });
     expect(await w.hintFor("Cubes('X')")).not.toContain("has properties");
+    expect(w.reads()).toBe(0);
+  });
+});
+
+describe("a string compared with an enum property", () => {
+  const E = "Dimensions('D')/Hierarchies('D')/Elements";
+  const T = "tm1.ElementType'Consolidated'";
+  it.each([
+    [`${E}?$filter=Type eq 'Consolidated'`, `${E}?$filter=Type eq ${T}`],
+    [`${E}?$filter=Type ne 'consolidated'`, `${E}?$filter=Type ne ${T}`],
+    [
+      `${E}/$count?$filter=not (Name eq 'it''s (x' or Type eq 'Consolidated')`,
+      `${E}/$count?$filter=not (Name eq 'it''s (x' or Type eq ${T})`,
+    ],
+    [
+      `${E}?$filter=Name%20eq%20'%C3%A4%26'%20and%20Type%20eq%20%27Consolidated%27`,
+      `${E}?$filter=Name%20eq%20'%C3%A4%26'%20and%20Type%20eq%20${T}`,
+    ],
+    [
+      `${E}?$filter=Parents/any(p: p/Type eq 'Consolidated')`,
+      `${E}?$filter=Parents/any(p: p/Type eq ${T})`,
+    ],
+    [
+      `Dimensions('D')/Hierarchies?$expand=Elements($select=Name;$filter=Type eq 'Consolidated')`,
+      `Dimensions('D')/Hierarchies?$expand=Elements($select=Name;$filter=Type eq ${T})`,
+    ],
+  ])("gets its type: %s", async (path, expected) => {
+    const w = wire();
+    await w.read(path);
+    expect(w.sent).toEqual([expected]);
+  });
+
+  it.each([
+    `${E}?$filter=Type eq ${T}`,
+    `${E}?$filter=Attributes/Type eq 'Consolidated'`,
+    `${E}?$filter=Name eq 'Type eq '`,
+    `Unknown?$filter=Type eq 'Consolidated'`,
+  ])("leaves the rest alone: %s", async (path) => {
+    const w = wire();
+    await w.read(path);
+    expect(w.sent).toEqual([path]);
+  });
+
+  it("refuses a value the enum lacks, which TM1 would answer with nothing", async () => {
+    const w = wire();
+    expect(await w.hintFor(`${E}?$filter=Type eq 'Leaf'`)).toBe(
+      "ElementType values: Numeric, String, Consolidated.",
+    );
+    expect(w.sent).toEqual([]);
+  });
+
+  it("does not download the schema for a name filter", async () => {
+    const w = wire();
+    await w.read(`${E}?$filter=Name eq 'A'`);
     expect(w.reads()).toBe(0);
   });
 });

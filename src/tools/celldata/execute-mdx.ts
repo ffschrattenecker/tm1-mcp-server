@@ -4,6 +4,7 @@ import { CellMetadataPropertySchema } from "../../schemas/cells.js";
 import { PAGINATION_SCHEMA, UNBOUNDED_MAX_ITEMS } from "../pagination.js";
 import { FORMAT_SCHEMA, mdEscape, payloadResponse } from "../format.js";
 import { withToolHint } from "../error-format.js";
+import { withMdxHint } from "./mdx-error-hint.js";
 import { clipAxesToWindow } from "../../tm1-client/services/cellset-transform.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
@@ -160,16 +161,21 @@ export const registerExecuteMdx = defineTool({
     const top = all ? UNBOUNDED_MAX_ITEMS : limit;
     const skip = all ? 0 : offset;
     const result = await withToolHint(
-      tm1Client.cells.executeMdx(
+      withMdxHint(
+        tm1Client.cells.executeMdx(
+          mdx,
+          top,
+          skip,
+          {
+            signal: extraSignal(extra),
+            ...(timeoutMs ? { timeoutMs } : {}),
+          },
+          cleanSandboxName(sandbox),
+          cellProperties,
+        ),
+        tm1Client,
         mdx,
-        top,
-        skip,
-        {
-          signal: extraSignal(extra),
-          ...(timeoutMs ? { timeoutMs } : {}),
-        },
-        cleanSandboxName(sandbox),
-        cellProperties,
+        extraSignal(extra),
       ),
       "MDX execution failed. Common causes: missing brackets around member names ([Dim].[Hier].[Member]), unbalanced FROM/SELECT, unknown cube. Inspect details; cross-check member names with tm1_rest_read (Cubes('C')/Dimensions, Dimensions('D')/Hierarchies('D')/Elements).",
     );

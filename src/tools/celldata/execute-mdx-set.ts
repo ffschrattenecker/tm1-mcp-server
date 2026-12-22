@@ -8,6 +8,7 @@ import {
   type Column,
 } from "../format.js";
 import { withToolHint } from "../error-format.js";
+import { withMdxHint } from "./mdx-error-hint.js";
 import { READ_ONLY } from "../annotations.js";
 import { defineTool } from "../define-tool.js";
 import { extraSignal } from "../context.js";
@@ -64,16 +65,21 @@ export const registerExecuteMdxSet = defineTool({
     const skip = all ? 0 : offset;
 
     const result = await withToolHint(
-      tm1Client.cells.executeMdxSet(mdx, {
-        top,
-        skip,
-        includeElementInfo,
-        includeAttributes,
-        request: {
-          signal: extraSignal(extra),
-          ...(timeoutMs ? { timeoutMs } : {}),
-        },
-      }),
+      withMdxHint(
+        tm1Client.cells.executeMdxSet(mdx, {
+          top,
+          skip,
+          includeElementInfo,
+          includeAttributes,
+          request: {
+            signal: extraSignal(extra),
+            ...(timeoutMs ? { timeoutMs } : {}),
+          },
+        }),
+        tm1Client,
+        mdx,
+        extraSignal(extra),
+      ),
       "MDX set expression failed. Verify dimension/hierarchy/member brackets ([Dim].[Hier].[Member]) and set braces ({...}).",
     );
 

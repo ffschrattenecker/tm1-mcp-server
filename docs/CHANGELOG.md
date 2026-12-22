@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **MDX errors name the dimension**: when `tm1_execute_mdx` or `tm1_execute_mdx_set` fails on a missing member, the hint says which dimension lacks it and lists similar names or its top elements. A dimension the cube does not have is answered with the cube's dimensions, and `ABS()` with the form TM1 accepts.
+- **Transaction log oldest first** (`tm1_query_logs` with `order: "asc"`) no longer sorts and counts the whole log: a page of a 3.4M-entry log took 0.8s instead of 8s. `total` is `null` there. A newest-first timeout now points to it.
+
+### Fixed
+
+- **`tm1_rest_read` filters on enum properties matched nothing**: TM1 answers `Type eq 'Consolidated'` with an empty list and no error. The literal now gets its type (`tm1.ElementType'Consolidated'`), and a value the enum lacks is refused with the valid ones. The tool description recommended the broken form.
+- **`level` on `tm1_query_logs`** never matched an entry, for the same reason.
+
 ## [12.0.2] - 2026-12-22
 
 ### Added

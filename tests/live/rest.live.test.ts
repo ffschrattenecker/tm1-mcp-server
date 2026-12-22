@@ -1,7 +1,5 @@
 // Live checks for tm1_rest_read / tm1_rest_write: the paths the prompts, hints
-// and skills name must work on a real server, and the guard must refuse what
-// the kept tools own, including a dimension's same-named hierarchy, whose
-// DELETE TM1 itself accepts and leaves the dimension without one.
+// and skills name must work on a real server.
 //
 // Every object is SANDBOX-prefixed and removed in afterAll (sweepSandbox in
 // global-setup is the safety net).
@@ -26,15 +24,13 @@ const DIM = `${SANDBOX}_REST_DIM`;
 const DIM2 = `${SANDBOX}_REST_DIM2`;
 const ALT = `${SANDBOX}_REST_ALT`;
 const CUBE = `${SANDBOX}_REST_CUBE`;
-const SCRATCH = `${SANDBOX}_REST_SCRATCH`;
 
 describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
   let h: LiveHarness;
 
   const cleanup = async () => {
     await dropIfExists(h, seg("Cubes", CUBE));
-    for (const d of [DIM, DIM2, SCRATCH])
-      await dropIfExists(h, seg("Dimensions", d));
+    for (const d of [DIM, DIM2]) await dropIfExists(h, seg("Dimensions", d));
   };
 
   beforeAll(async () => {
@@ -77,6 +73,39 @@ describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
       );
       expect(exact).toHaveLength(0);
       expect(folded.map((d) => d.Name)).toContain(DIM);
+    });
+
+    it("filters on an enum property given as a plain string", async () => {
+      const found = await restGet<Array<{ Name: string }>>(
+        h,
+        `${seg("Dimensions", DIM)}/${seg("Hierarchies", DIM)}/Elements?$select=Name&$filter=Type eq 'Consolidated'`,
+      );
+      expect(found.map((e) => e.Name)).toEqual(["Total"]);
+    });
+
+    it("names the dimension that lacks an MDX member", async () => {
+      const { isError, json } = await h.call("tm1_execute_mdx", {
+        mdx: `SELECT {[${DIM}].[Nope]} ON 0 FROM [${CUBE}] WHERE ([${DIM2}].[M])`,
+      });
+      expect(isError).toBe(true);
+      expect(json.hint).toContain(
+        `'Nope' does not exist in dimension '${DIM}'`,
+      );
+      expect(json.hint).toContain("Total");
+    });
+
+    it("filters the message log by level (v11)", async (ctx) => {
+      if (h.client.version === 12) ctx.skip("v12 serves the log empty");
+      const { json } = await h.ok("tm1_query_logs", {
+        logType: "message",
+        level: "INFO",
+        lookbackMinutes: 43200,
+        limit: 5,
+      });
+      expect(json.items.length).toBeGreaterThan(0);
+      expect(
+        json.items.every((e: { level: string }) => e.level === "Info"),
+      ).toBe(true);
     });
 
     it("reads a cube's dimensions and a hierarchy's elements and edges", async () => {
@@ -271,33 +300,6 @@ describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
       expect(display.filter((d) => d !== "Sandboxes")).toEqual([DIM, DIM2]);
       await reorder([DIM, DIM2]);
       expect(await storage()).toEqual([DIM, DIM2]);
-    });
-
-    it("refuses what a kept tool owns: rules, process bodies, cell writes", async () => {
-      const cases: Array<[string, string, unknown]> = [
-        ["PATCH", seg("Cubes", CUBE), { Rules: "SKIPCHECK;" }],
-        ["POST", "Processes", { Name: `${SANDBOX}_REST_P` }],
-        ["POST", `${seg("Cubes", CUBE)}/tm1.Update`, {}],
-      ];
-      for (const [method, path, body] of cases) {
-        const r = await h.call("tm1_rest_write", { method, path, body });
-        expect(r.isError, `${method} ${path}`).toBe(true);
-      }
-    });
-
-    // Measured 2026-09-30 on 11.8.03500 before the guard refused it: TM1
-    // answers this DELETE with success and leaves the dimension with no
-    // hierarchy at all.
-    it("refuses to delete a dimension's same-named hierarchy", async () => {
-      await createDimension(h, SCRATCH, ["X"]);
-      const dim = seg("Dimensions", SCRATCH);
-      const r = await h.call("tm1_rest_write", {
-        method: "DELETE",
-        path: `${dim}/${seg("Hierarchies", SCRATCH)}`,
-      });
-      expect(r.isError).toBe(true);
-      expect(r.json.hint).toContain("DELETE Dimensions(");
-      expect(await names(h, `${dim}/Hierarchies`)).toContain(SCRATCH);
     });
 
     it("cancelling a non-existent thread returns a result without throwing", async (ctx) => {

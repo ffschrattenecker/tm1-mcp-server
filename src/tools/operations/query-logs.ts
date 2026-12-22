@@ -130,7 +130,9 @@ export const registerQueryLogs = defineTool({
       .enum(["desc", "asc"])
       .optional()
       .default("desc")
-      .describe("Sort order by TimeStamp (default 'desc', newest first)."),
+      .describe(
+        "Sort by TimeStamp (default 'desc', newest first). On a large transaction log 'asc' is much faster, but returns no total.",
+      ),
     limit: z
       .number()
       .int()
@@ -308,6 +310,14 @@ export const registerQueryLogs = defineTool({
           },
         };
         return payloadResponse(payload, format, renderLogsMarkdown);
+      }
+      if (
+        logType === "transaction" &&
+        order === "desc" &&
+        err instanceof TM1Error &&
+        err.code === TM1ErrorCode.LOCK_TIMEOUT
+      ) {
+        err.hintOverride = `${err.hint} Newest first makes TM1 read the whole transaction log, whatever the window: use order='asc' with \`since\` just before the change, or raise timeoutMs.`;
       }
       throw err;
     }

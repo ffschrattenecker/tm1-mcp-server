@@ -7,7 +7,7 @@ import type { ParsedPath } from "./guard.js";
 
 const FETCH_TIMEOUT_MS = 10_000;
 
-interface TypeInfo {
+export interface TypeInfo {
   name: string;
   base?: string;
   /** Property name → type name; `[]` marks a collection. */
@@ -19,6 +19,8 @@ export interface Schema {
   /** Lowercased type name → entity or complex type. */
   types: Map<string, TypeInfo>;
   enums: Map<string, string[]>;
+  /** Prefix for its type names, e.g. `tm1` in `tm1.ElementType`. */
+  alias: string;
   /** Lowercased root collection or singleton → its name and type. */
   roots: Map<string, { name: string; type: string }>;
 }
@@ -33,12 +35,14 @@ function typeName(raw: string): string {
   return inner === undefined ? last : `${last}[]`;
 }
 
-const bare = (type: string): string => type.replace(/\[\]$/, "").toLowerCase();
+export const bare = (type: string): string =>
+  type.replace(/\[\]$/, "").toLowerCase();
 
 export function parseMetadata(xml: string): Schema {
   const schema: Schema = {
     types: new Map(),
     enums: new Map(),
+    alias: attr(/<Schema\s[^>]*>/.exec(xml)?.[0] ?? "", "Alias") ?? "tm1",
     roots: new Map(),
   };
   for (const m of xml.matchAll(
@@ -83,7 +87,10 @@ export function parseMetadata(xml: string): Schema {
 }
 
 /** A type by its own name or that of its collection, inherited members included. */
-function resolveType(schema: Schema, name: string): TypeInfo | undefined {
+export function resolveType(
+  schema: Schema,
+  name: string,
+): TypeInfo | undefined {
   const key = name.toLowerCase();
   const own =
     schema.types.get(key) ??
@@ -105,7 +112,10 @@ function resolveType(schema: Schema, name: string): TypeInfo | undefined {
 
 const SCHEMAS = new WeakMap<TM1Client, Promise<Schema>>();
 
-function loadSchema(client: TM1Client, signal?: AbortSignal): Promise<Schema> {
+export function loadSchema(
+  client: TM1Client,
+  signal?: AbortSignal,
+): Promise<Schema> {
   const cached = SCHEMAS.get(client);
   if (cached) return cached;
   const loading = client.rest
@@ -164,7 +174,10 @@ const rootNames = (schema: Schema): string =>
   [...schema.roots.values()].map((r) => r.name).join(", ");
 
 /** The type a path addresses, following navigation properties from the root. */
-function typeAtPath(schema: Schema, parsed: ParsedPath): TypeInfo | undefined {
+export function typeAtPath(
+  schema: Schema,
+  parsed: ParsedPath,
+): TypeInfo | undefined {
   const [first, ...rest] = parsed.segments;
   let type = first && resolveType(schema, first.name);
   for (const segment of rest) {
