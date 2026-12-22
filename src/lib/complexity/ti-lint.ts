@@ -5,7 +5,7 @@
  */
 import type { TiStatement } from "../callgraph/types.js";
 import type { Finding } from "./antipatterns.js";
-import { walkStatements, type TiTab } from "./process-metrics.js";
+import { walkStatements, type TiTab } from "./ti-tabs.js";
 import { SECRET_NAME_RE } from "../mask-secrets.js";
 import { commentColumn, isCommentLine, quotedLiteral } from "../ti-lex.js";
 

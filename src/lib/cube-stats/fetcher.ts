@@ -68,8 +68,11 @@ export interface CubeStatsItem {
  *   person, or the same person with control-object read rights, would get
  *   the statistics. Telling them "your server does not have this" would be
  *   a lie.
+ * - `not_collected` — the cube exists but holds nothing for this cube: the
+ *   performance monitor is off or has not recorded it yet. Without this, an
+ *   empty answer reads like a cube without any overfeeding.
  */
-export type StatsUnavailableReason = "absent" | "denied";
+export type StatsUnavailableReason = "absent" | "denied" | "not_collected";
 
 /**
  * Thrown by `fetchCubeStats` when `}StatsByCube` cannot be read for a reason
@@ -165,6 +168,15 @@ function absentError(version?: 11 | 12): CubeStatsUnavailableError {
   );
 }
 
+function notCollectedError(): CubeStatsUnavailableError {
+  return new CubeStatsUnavailableError(
+    "not_collected",
+    `${STATS_CUBE} holds no statistics for this cube: the performance monitor is off, or ` +
+      `has not recorded it yet. An administrator can turn it on with ` +
+      `PerformanceMonitorOn=T in tm1s.cfg; figures appear about a minute later.`,
+  );
+}
+
 /**
  * Map a `}StatsByCube` MDX failure onto an unavailability verdict, or `null`
  * when the failure is about something else (a nonexistent target cube, a
@@ -177,10 +189,11 @@ function absentError(version?: 11 | 12): CubeStatsUnavailableError {
  *     already turns into `PERMISSION_DENIED`. Checked first, because "you may
  *     not read it" must never be reported as "this server does not have it".
  *  2. Existence, asked of the server: `GET /api/v1/Cubes('}StatsByCube')`.
- *     404 → the cube is genuinely not there → `absent`. 200 → the cube is
- *     there and the MDX failed for some other reason entirely → `null`, and
- *     the original error propagates. One cheap request, only on the failure
- *     path, answering the actual question instead of inferring it.
+ *     404 → the cube is genuinely not there → `absent`. 200 → the statistics
+ *     cube is there; if the target cube exists too, it was never recorded →
+ *     `not_collected`, otherwise `null` and the original error propagates.
+ *     Cheap requests, only on the failure path, answering the actual question
+ *     instead of inferring it.
  *
  * The probe's own failure never masks the real error: if the probe cannot
  * answer, the original error wins.
@@ -189,16 +202,17 @@ function absentError(version?: 11 | 12): CubeStatsUnavailableError {
  */
 async function classifyCubeStatsFailure(
   tm1Client: TM1Client,
+  cubeName: string,
   err: unknown,
 ): Promise<CubeStatsUnavailableError | null> {
   if (isDenial(err)) return deniedError();
 
   const cached = statsCubeVerdict.get(tm1Client);
-  if (cached) return cached === "present" ? null : cached;
+  if (cached && cached !== "present") return cached;
 
-  let present: boolean;
+  let present = cached === "present";
   try {
-    present = await tm1Client.cubes.exists(STATS_CUBE);
+    present ||= await tm1Client.cubes.exists(STATS_CUBE);
   } catch (probeErr) {
     // Probing is itself a control-object read, so it can be refused where the
     // MDX was refused for a different reason. Any other probe failure means
@@ -208,7 +222,12 @@ async function classifyCubeStatsFailure(
 
   if (present) {
     statsCubeVerdict.set(tm1Client, "present");
-    return null;
+    // }PerfCubes gets a cube's member only once the monitor has recorded it.
+    const unrecorded =
+      err instanceof TM1Error &&
+      err.httpStatus === 400 &&
+      (await tm1Client.cubes.exists(cubeName).catch(() => false));
+    return unrecorded ? notCollectedError() : null;
   }
   const verdict = absentError(tm1Client.version);
   statsCubeVerdict.set(tm1Client, verdict);
@@ -235,7 +254,11 @@ export async function fetchCubeStats(
   try {
     result = await tm1Client.cells.executeMdx(mdx);
   } catch (err) {
-    const unavailable = await classifyCubeStatsFailure(tm1Client, err);
+    const unavailable = await classifyCubeStatsFailure(
+      tm1Client,
+      cubeName,
+      err,
+    );
     if (!unavailable) throw err;
     throw unavailable;
   }
@@ -247,6 +270,8 @@ export async function fetchCubeStats(
     const cell = result.cells[i];
     raw[memberName] = typeof cell?.value === "number" ? cell.value : null;
   }
+
+  if (Object.values(raw).every((v) => v === null)) throw notCollectedError();
 
   const item: CubeStatsItem = { cubeName, raw };
   for (const [src, target] of Object.entries(KNOWN_METRICS)) {

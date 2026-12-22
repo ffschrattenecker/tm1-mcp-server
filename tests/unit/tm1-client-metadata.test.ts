@@ -374,47 +374,6 @@ describe("TM1Client – Metadata Methods", () => {
     });
   });
 
-  describe("subsets.listAllNames()", () => {
-    it("returns public and private subset names keyed by dim|hier", async () => {
-      fetchSpy.mockResolvedValueOnce(
-        mockResponse({
-          value: [
-            {
-              Name: "Region",
-              Hierarchies: [
-                {
-                  Name: "Region",
-                  Subsets: [{ Name: "AllRegions" }],
-                  PrivateSubsets: [{ Name: "MyRegions" }],
-                },
-              ],
-            },
-          ],
-        }),
-      );
-      const map = await client.subsets.listAllNames();
-      expect(map.get("Region|Region")).toEqual(["AllRegions", "MyRegions"]);
-    });
-  });
-
-  describe("views.listAllNames()", () => {
-    it("returns public and private view names keyed by cube", async () => {
-      fetchSpy.mockResolvedValueOnce(
-        mockResponse({
-          value: [
-            {
-              Name: "Sales",
-              Views: [{ Name: "Default" }],
-              PrivateViews: [{ Name: "Scratch" }],
-            },
-          ],
-        }),
-      );
-      const map = await client.views.listAllNames();
-      expect(map.get("Sales")).toEqual(["Default", "Scratch"]);
-    });
-  });
-
   describe("hierarchies.getConsolidatedNames()", () => {
     it("queries Type eq 3 and returns element names", async () => {
       fetchSpy.mockResolvedValueOnce(

@@ -203,43 +203,6 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
     expect(__testing.cachedKeys()).toHaveLength(0);
   });
 
-  // ---- audit_complexity: consistency scope fans out ------------------------
-  it("audit_complexity consistency scope beats a serial walk of the same reads", async () => {
-    const procs = (
-      await restGet<Array<{ Name: string }>>(
-        h,
-        "Processes?$select=Name&$filter=not startswith(Name,'}')&$top=500",
-      )
-    ).map((p) => p.Name);
-    if (procs.length < 8) {
-      console.log(
-        `[audit_complexity] only ${procs.length} processes — timing not telling`,
-      );
-      return;
-    }
-
-    // Measure one round-trip to get this server's per-call latency.
-    const t0 = Date.now();
-    await h.client.processes.getVariables(procs[0]);
-    const singleMs = Math.max(1, Date.now() - t0);
-
-    const t1 = Date.now();
-    const res = await h.ok("tm1_audit_complexity", {
-      scope: ["consistency"],
-    });
-    const fanOutMs = Date.now() - t1;
-
-    const serialEstimateMs = singleMs * procs.length;
-    console.log(
-      `[audit_complexity] ${procs.length} processes: single=${singleMs}ms, ` +
-        `serial estimate=${serialEstimateMs}ms, actual=${fanOutMs}ms`,
-    );
-    expect(res.isError).toBe(false);
-    // 8 in flight; allow generous slack for server-side contention and the
-    // scope's own aggregation work, but a serial walk cannot land here.
-    expect(fanOutMs).toBeLessThan(serialEstimateMs);
-  });
-
   // ── get_cube_stats: real cube ───────────────────────────────────────────
   // Version-dependent by construction: v11 11.8 carries all seven }Stats*
   // control cubes, v12 12.5.9 carries none (measured — it has only security
@@ -262,7 +225,13 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
       expect(r.json.statsUnavailable.message).not.toMatch(/collection of type/);
       expect(r.json.items[0].error).toBe(r.json.statsUnavailable.message);
     } else {
-      expect(r.json.statsUnavailable).toBeUndefined();
+      const off = r.json.statsUnavailable;
+      if (off) {
+        // Performance monitor off: said so, instead of a row of nulls.
+        expect(off.reason).toBe("not_collected");
+        expect(r.json.items[0].error).toBe(off.message);
+        return;
+      }
       expect(r.json.items[0].error).toBeUndefined();
       // }StatsByCube answered: the raw measure map is populated.
       expect(Object.keys(r.json.items[0].raw ?? {}).length).toBeGreaterThan(0);
@@ -286,7 +255,10 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
       expect(r.json.scanned.cubes).toBeGreaterThan(0);
       expect(r.json.status).toBe("pass"); // severityThreshold: none
     } else {
-      expect(r.json.runtimeUnavailable).toBeUndefined();
+      if (r.json.runtimeUnavailable) {
+        expect(r.json.runtimeUnavailable.reason).toBe("not_collected");
+        return;
+      }
       expect(r.json.scanned.runtimeAvailable).toBeGreaterThan(0);
     }
   });

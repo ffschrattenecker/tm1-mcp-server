@@ -23,7 +23,7 @@ export const registerGetCubeStats = defineTool({
     "Read }StatsByCube metrics for one or more cubes (memory, populated cells, fed cells, feeder efficiency).",
     "Well-known metrics are mapped to typed fields; the full element-name → value map is also returned under `raw` so server-side renames don't break the tool.",
     "Per-cube errors are reported as items[].error without failing the whole call.",
-    "}Stats* cubes are absent on v12, and on v11 unless statistics collection is on. Then, or when the account may not read them, return `statsUnavailable` {reason: absent|denied} instead of a raw error.",
+    "v12 has no }Stats* cubes, and on v11 they stay empty while the performance monitor is off. Then, or when the account may not read them, returns `statsUnavailable` {reason: absent|not_collected|denied}.",
   ],
   annotations: READ_ONLY,
   input: {

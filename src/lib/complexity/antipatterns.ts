@@ -1,10 +1,7 @@
 /**
  * TI anti-pattern lint engine.
  *
- * Walks the parsed AST of each process tab and emits a flat list of findings —
- * a different shape from the metrics ranking in {@link ./process-metrics}, kept
- * separate on purpose (rule violations, not a score). The same engine is meant
- * to be reusable later from a single-process pre-commit lint entry point.
+ * Walks the parsed AST of each process tab and emits a flat list of findings.
  */
 import type { TiStatement } from "../callgraph/types.js";
 import {
@@ -12,7 +9,7 @@ import {
   walkStatements,
   type ProcessCodeInput,
   type TiTab,
-} from "./process-metrics.js";
+} from "./ti-tabs.js";
 import { quotedLiteral, TI_VAR } from "../ti-lex.js";
 import { semanticFindings, trailingComments } from "./ti-lint.js";
 import { maskCodeLine } from "../mask-secrets.js";
@@ -27,11 +24,6 @@ export interface Finding {
   severity: Severity;
   snippet: string;
   hint: string;
-}
-
-export interface LintOptions {
-  /** Element-arg count at/above which CellGetN/S is flagged as perf-risky. */
-  cellGetDimThreshold?: number | undefined;
 }
 
 const TABS: ReadonlyArray<TiTab> = ["prolog", "metadata", "data", "epilog"];
@@ -70,7 +62,7 @@ function isClearProc(name: string): boolean {
 /** Process-invocation calls; in a loop they recurse/serialize. Lowercased. */
 const PROCESS_CALLS = new Set<string>(["executeprocess", "runprocess"]);
 
-const DEFAULT_CELLGET_DIM_THRESHOLD = 12;
+const CELLGET_DIM_THRESHOLD = 12;
 
 // ---- dead-assignment helpers ----
 
@@ -192,7 +184,6 @@ function sourceLine(lineOrigin: number[], line: number): number {
 interface WalkCtx {
   process: string;
   tab: TiTab;
-  cellGetDimThreshold: number;
   /** True when the process name marks it a clear/init/reset proc (demotes destructive). */
   clearProc: boolean;
   lineOrigin: number[];
@@ -208,7 +199,7 @@ function walk(stmts: TiStatement[], ctx: WalkCtx): void {
         // params[0] is the cube; remaining args are one element ref per
         // dimension, so dimCount = params.length - 1.
         const dimCount = Math.max(cg.params.length - 1, 0);
-        if (dimCount >= ctx.cellGetDimThreshold) {
+        if (dimCount >= CELLGET_DIM_THRESHOLD) {
           const inLoop = loopDepth > 0;
           ctx.findings.push({
             process: ctx.process,
@@ -272,14 +263,6 @@ function walk(stmts: TiStatement[], ctx: WalkCtx): void {
   }
 }
 
-export function lintProcess(
-  process: string,
-  code: ProcessCodeInput,
-  opts?: LintOptions,
-): Finding[] {
-  return lintReport(process, code, opts).findings;
-}
-
 export interface LintReport {
   findings: Finding[];
   /** Non-empty tabs the parser rejected: only the raw-text rules saw them. */
@@ -289,10 +272,7 @@ export interface LintReport {
 export function lintReport(
   process: string,
   code: ProcessCodeInput,
-  opts?: LintOptions,
 ): LintReport {
-  const cellGetDimThreshold =
-    opts?.cellGetDimThreshold ?? DEFAULT_CELLGET_DIM_THRESHOLD;
   const clearProc = isClearProc(process);
   const findings: Finding[] = [];
 
@@ -313,7 +293,6 @@ export function lintReport(
     walk(ast, {
       process,
       tab,
-      cellGetDimThreshold,
       clearProc,
       lineOrigin,
       findings,

@@ -72,8 +72,6 @@ import { registerDiffCubeRules } from "./analysis/diff-cube-rules.js";
 import { registerDiffHierarchy } from "./analysis/diff-hierarchy.js";
 import { registerCompareEnvironments } from "./analysis/compare-environments.js";
 import { registerCheckV12Readiness } from "./analysis/check-v12-readiness.js";
-import { registerAuditNaming } from "./analysis/audit-naming.js";
-import { registerAuditComplexity } from "./analysis/audit-complexity.js";
 import { registerAuditFeeders } from "./analysis/audit-feeders.js";
 
 // Sandbox tools (4)
@@ -176,8 +174,6 @@ const TOOLSET_GROUPS: ReadonlyArray<{
       registerDiffHierarchy,
       registerCompareEnvironments,
       registerCheckV12Readiness,
-      registerAuditNaming,
-      registerAuditComplexity,
       registerAuditFeeders,
     ],
   },

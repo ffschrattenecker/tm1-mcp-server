@@ -61,7 +61,7 @@ Helpers and infrastructure:
 Suites:
 
 - `read-broad.live.test.ts` — broad read-only sweep over a real model
-- `analysis.live.test.ts` — callgraph, object usage, feeder and cell-trace evidence, audit_complexity fan-out
+- `analysis.live.test.ts` — callgraph, object usage, feeder and cell-trace evidence
 - `compare.live.test.ts` — hierarchy structure paging, read against the live model
 - `dimension.live.test.ts` — dimensions, hierarchies, elements, attributes, element batches, element search
 - `element-refs.live.test.ts` — element-literal reference check: the TM1 behaviour it guards against

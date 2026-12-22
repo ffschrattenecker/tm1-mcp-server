@@ -189,7 +189,7 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
     expect(r.json.items.length).toBeGreaterThan(0);
   });
 
-  it("get_cube_stats returns metrics on v11, a clean 'absent' on v12", async () => {
+  it("get_cube_stats returns metrics or 'not_collected' on v11, 'absent' on v12", async () => {
     // v12 (Planning Analytics Engine 12.5.9) ships no }Stats* control cubes,
     // so there are no metrics to return there — only an honest verdict.
     const r = await h.ok("tm1_get_cube_stats", { cubeName: C1 });
@@ -199,21 +199,15 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
       expect(r.json.statsUnavailable?.reason).toBe("absent");
       expect(r.json.items[0].error).toBe(r.json.statsUnavailable.message);
     } else {
-      // The server-wide verdict must stay clear on v11: }StatsByCube exists
-      // here, so "unavailable" would be a false claim about the whole server.
-      expect(r.json.statsUnavailable).toBeUndefined();
-      // The cube itself may still be unknown to }StatsByCube. TM1 lists a cube
-      // there only after a performance-monitor cycle has sampled it, and this
-      // cube was created seconds ago — measured live: the MDX answers "member
-      // not found" for it while the same call returns metrics for cubes that
-      // have been on the server a while. Both outcomes are correct behaviour;
-      // what must hold is that a per-cube miss is reported per cube, and names
-      // the cube rather than being swallowed or generalized.
-      const { error } = r.json.items[0];
-      if (error !== undefined) {
-        expect(error).toContain(C1);
+      // This cube is seconds old, and TM1 records a cube only after a
+      // performance-monitor cycle (never, while the monitor is off). So
+      // either there are figures, or the tool says none were collected.
+      const { error, memoryTotal } = r.json.items[0];
+      if (error === undefined) {
+        expect(memoryTotal).toEqual(expect.any(Number));
       } else {
-        expect(r.json.items[0]).toMatchObject({ cubeName: C1 });
+        expect(r.json.statsUnavailable?.reason).toBe("not_collected");
+        expect(error).toBe(r.json.statsUnavailable.message);
       }
     }
   });

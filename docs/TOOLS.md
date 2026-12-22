@@ -36,15 +36,13 @@ variables (577-582) and datasource (562-589).
 
 <!-- TOOLS-AUTOGEN:START -->
 
-## Tools (58)
+## Tools (56)
 
-### analysis (10)
+### analysis (8)
 
 - `tm1_analyze_callgraph` — Build TI ExecuteProcess/RunProcess call graph starting from a process (`start`), global fan-out/fan-in ranking (when `start` and `choreName` are omitted), or…
 - `tm1_analyze_object_usage` — Find every reference to a cube or dimension across all TI processes (CellGet/Put, ViewExtract, ZeroOut, …) and cube rules (DB(), [dim].[el])
-- `tm1_audit_complexity` — Bulk-scan TI processes and cube rules for complexity metrics (LOC, branches, max nesting, score)
 - `tm1_audit_feeders` — Static rule + optional cube-stats audit for overfeeding across cubes (not per-cell)
-- `tm1_audit_naming` — Bulk-scan TM1 objects against IBM PA 2.0/3.1 naming conventions; reports hard violations only
 - `tm1_check_v12_readiness` — Static gap-analysis against the TM1 / Planning Analytics v12 (Cloud Native) deprecation list
 - `tm1_compare_environments` — Drift overview of connection vs connectionB (e.g. PROD vs DEV): per object type, objects on one side only and objects that differ, with the differing aspects
 - `tm1_diff_cube_rules` — Diff a cube's rules across connections (connectionB) or against cubeB as unified hunks, including dimension lists and SKIPCHECK/FEEDERS presence

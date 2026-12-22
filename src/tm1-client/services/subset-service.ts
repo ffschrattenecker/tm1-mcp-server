@@ -37,36 +37,4 @@ export class SubsetService {
       alias: response.Alias || undefined,
     };
   }
-
-  /**
-   * List all public + private subset names across all dimensions and hierarchies
-   * in a single OData round-trip.
-   *
-   * Returns a Map keyed by `"${dim}|${hier}"`.
-   */
-  async listAllNames(): Promise<Map<string, string[]>> {
-    const path =
-      "/api/v1/Dimensions?$select=Name&$expand=Hierarchies($select=Name;$expand=Subsets($select=Name),PrivateSubsets($select=Name))";
-    const response = await this.http.request<{
-      value?: Array<{
-        Name: string;
-        Hierarchies?: Array<{
-          Name: string;
-          Subsets?: Array<{ Name: string }>;
-          PrivateSubsets?: Array<{ Name: string }>;
-        }>;
-      }>;
-    }>("GET", path);
-    const out = new Map<string, string[]>();
-    for (const d of response.value ?? []) {
-      for (const h of d.Hierarchies ?? []) {
-        const names = [
-          ...(h.Subsets ?? []).map((s) => s.Name),
-          ...(h.PrivateSubsets ?? []).map((s) => s.Name),
-        ];
-        out.set(`${d.Name}|${h.Name}`, names);
-      }
-    }
-    return out;
-  }
 }

@@ -60,9 +60,9 @@ interface RuntimeStats {
 
 /**
  * Runtime evidence could not be gathered at all, for a reason that holds for
- * the whole server (no `}Stats*` control cubes — TM1 v12) or the whole
- * account (control-cube reads refused). Reported once instead of repeating
- * the identical failure under every cube.
+ * the whole server (no `}Stats*` control cubes — TM1 v12, or the performance
+ * monitor is off) or the whole account (control-cube reads refused). Reported
+ * once instead of repeating the identical failure under every cube.
  */
 interface RuntimeUnavailable {
   reason: StatsUnavailableReason;
@@ -74,7 +74,7 @@ export const registerAuditFeeders = defineTool({
   name: "tm1_audit_feeders",
   description: [
     "Static rule + optional cube-stats audit for overfeeding across cubes (not per-cell).",
-    "Scans rules with heuristics S1–S5 (wildcards, consolidated targets, over-broad/orphan feeders, DB() without SKIPCHECK); mode='runtime'|'both' adds }StatsByCube fed/populated and memory ratios where available.",
+    "Scans rules with heuristics S1–S5 (wildcards, consolidated targets, over-broad/orphan feeders, DB() without SKIPCHECK); mode='runtime'|'both' adds }StatsByCube fed/populated and memory ratios; status is 'unknown' when no statistics were collected.",
   ],
   keywords: [
     "overfeeding",
@@ -474,13 +474,23 @@ export const registerAuditFeeders = defineTool({
     const truncated = findings.length > topN;
     const trimmed = findings.slice(0, topN);
 
-    let status: "pass" | "fail";
+    let status: "pass" | "fail" | "unknown";
     if (severityThreshold === "none") {
       status = "pass";
     } else if (severityThreshold === "evidence") {
       status = bySeverity.evidence > 0 ? "fail" : "pass";
     } else {
       status = findings.length > 0 ? "fail" : "pass";
+    }
+    // Finding nothing in statistics nobody collected is not a pass.
+    if (
+      status === "pass" &&
+      severityThreshold !== "none" &&
+      wantsRuntime &&
+      scannedCubeNames.length > 0 &&
+      runtimeAvailableCount === 0
+    ) {
+      status = "unknown";
     }
 
     return jsonResult({

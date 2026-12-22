@@ -696,6 +696,45 @@ describe("tm1_audit_feeders when }StatsByCube is unavailable", () => {
     expect(out.scanned.runtimeAvailable).toBe(0);
   });
 
+  it.each([
+    [
+      "every measure is empty",
+      {
+        cubeStats: Object.fromEntries(
+          RULES.map((r) => [
+            r.cubeName,
+            { "Total Memory Used": null as unknown as number },
+          ]),
+        ),
+      },
+    ],
+    [
+      "the cube has no member in the statistics cube",
+      {
+        statsFailure: new TM1Error({
+          code: TM1ErrorCode.TM1_ERROR,
+          message: '"Wide" : member not found (rte 81)',
+          httpStatus: 400,
+        }),
+      },
+    ],
+  ])("does not pass when %s", async (_label, stats) => {
+    const out = await audit(
+      makeAuditFeedersClientStub({
+        productVersion: "11.8",
+        rules: RULES,
+        ...stats,
+      }),
+      { mode: "runtime" },
+    );
+    expect(out.status).toBe("unknown");
+    expect(out.runtimeUnavailable).toMatchObject({
+      reason: "not_collected",
+      cubes: 2,
+    });
+    expect(out.runtimeStats).toEqual({});
+  });
+
   it("a security denial reads as a denial, not as a missing feature", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({

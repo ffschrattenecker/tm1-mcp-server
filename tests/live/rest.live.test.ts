@@ -1,5 +1,5 @@
-// Live checks for tm1_rest_read / tm1_rest_write: the paths the prompts, hints
-// and skills name must work on a real server.
+// Live checks for tm1_rest_read / tm1_rest_write: the paths the tool descriptions
+// and hints name must work on a real server.
 //
 // Every object is SANDBOX-prefixed and removed in afterAll (sweepSandbox in
 // global-setup is the safety net).

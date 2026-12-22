@@ -8,7 +8,7 @@
 
 Connect Claude Code or any MCP client straight to IBM Planning Analytics / TM1.
 
-**58 tools across 11 categories** ([full reference](docs/TOOLS.md)) on MCP v2: cubes, dimensions, MDX, cell I/O, TI, chores, security, logs, call-graph tracing, data-flow analysis, pre-write validation, and model audits. Tested on **TM1 11.8 (PA 2.0)** and **TM1 12.5 (PA Engine)**, with PA SaaS support.
+**56 tools across 11 categories** ([full reference](docs/TOOLS.md)) on MCP v2: cubes, dimensions, MDX, cell I/O, TI, chores, security, logs, call-graph tracing, data-flow analysis, pre-write validation, and model audits. Tested on **TM1 11.8 (PA 2.0)** and **TM1 12.5 (PA Engine)**, with PA SaaS support.
 
 ---
 
@@ -48,7 +48,7 @@ Restart your client and ask it something real — *"list my cubes"*, *"which TI 
 
 ### In practice
 
-Pull all TI processes or cube rules in one call, regex-search across the model, trace `ExecuteProcess` call trees, and see what reads, writes, or zeros out a cube. Compile TI and rules without saving, catch writes to consolidated cells before they happen, and run audits for naming, complexity, feeders, or v12 readiness.
+Pull all TI processes or cube rules in one call, regex-search across the model, trace `ExecuteProcess` call trees, and see what reads, writes, or zeros out a cube. Compile TI and rules without saving, catch writes to consolidated cells before they happen, and audit feeders or v12 readiness.
 
 Export, import, and diff `.pro` files or split `{name}.json` + `{name}.ti` pairs for Git. Long-running TI processes and chores run as resumable MCP tasks over TM1 `/_async` when your client supports it. To keep your context window light, narrow the tool list with `TM1_TOOLSETS` (`core`, `dev`, `audit`, …) or turn on `TM1_TOOL_DISCOVERY=search` for on-demand tool lookup.
 

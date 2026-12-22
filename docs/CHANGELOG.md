@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`tm1_get_elements`** reads elements with type, level, parents, children (with weights) and attributes: a list of names, or all that match a type, a level or a parent. Names that do not exist come back in `notFound`; an unknown attribute is refused.
 - **`tm1_cell_snapshot`** shows what a process, rule change or write did to the data: `op: "save"` keeps the cells of an MDX, `op: "compare"` reruns it and lists the cells that changed. Snapshots live in server memory and end with it.
 
+### Removed
+
+- **`tm1_audit_naming`**: it flagged ordinary element names such as `A/B`; TM1 itself refuses reserved characters in object names.
+- **`tm1_audit_complexity`**: `tm1_check_process_code` lints TI code, and `tm1_get_cube_rules` with `summary: true` gives the rule metrics.
+
 ### Changed
 
 - **MDX errors name the dimension**: when `tm1_execute_mdx` or `tm1_execute_mdx_set` fails on a missing member, the hint says which dimension lacks it and lists similar names or its top elements. A dimension the cube does not have is answered with the cube's dimensions, and `ABS()` with the form TM1 accepts.
@@ -21,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`tm1_rest_read` filters on enum properties matched nothing**: TM1 answers `Type eq 'Consolidated'` with an empty list and no error. The literal now gets its type (`tm1.ElementType'Consolidated'`), and a value the enum lacks is refused with the valid ones. The tool description recommended the broken form.
 - **`level` on `tm1_query_logs`** never matched an entry, for the same reason.
+- **Statistics that were never collected read as a clean result**: with the performance monitor off, `tm1_audit_feeders` passed its runtime check and `tm1_get_cube_stats` returned nulls. Both now report `not_collected`, and the audit answers `status: "unknown"`.
+- **`messageLog` lost `LogOutput` lines** written in the same millisecond the run started. Newest-first `tm1_query_logs` listed entries of the same instant oldest first; both now follow the entry ID.
 
 ## [12.0.2] - 2026-12-22
 
