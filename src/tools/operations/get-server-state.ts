@@ -139,8 +139,6 @@ export const registerGetServerState = defineTool({
       ...(securityWarnings.length > 0 && { securityWarnings }),
     };
 
-    return payloadResponse(state, format, (s) =>
-      renderKV(s as unknown as Record<string, unknown>, "Server state"),
-    );
+    return payloadResponse(state, format, (s) => renderKV(s, "Server state"));
   },
 });
