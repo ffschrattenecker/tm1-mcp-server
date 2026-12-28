@@ -5,23 +5,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
-import type pino from "pino";
 import { withAnnotations } from "../helpers/with-annotations.js";
+import { mockLogger } from "../helpers/client-harness.js";
 import { registerAllTools } from "../../src/tools/index.js";
 import { ConnectionRegistry } from "../../src/connections.js";
 import type { TM1Client } from "../../src/tm1-client.js";
-
-const logger = {
-  info: vi.fn(),
-  error: vi.fn(),
-  warn: vi.fn(),
-  debug: vi.fn(),
-  fatal: vi.fn(),
-  trace: vi.fn(),
-  child: vi.fn().mockReturnThis(),
-  level: "silent",
-  flush: vi.fn(),
-} as unknown as pino.Logger;
 
 const SANDBOX_TOOLS = [
   "tm1_compare_sandbox",
@@ -49,7 +37,7 @@ async function connect(fake: ReturnType<typeof fakeClient>) {
   const registry = ConnectionRegistry.of([
     { name: "default", client: tm1Client },
   ]);
-  registerAllTools(withAnnotations(server, logger, "readwrite"), registry);
+  registerAllTools(withAnnotations(server, mockLogger, "readwrite"), registry);
   const client = new Client({ name: "c", version: "0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);

@@ -5,40 +5,14 @@
 // consolidated coordinate silently costs every writable cell that travelled
 // with it. The guard turns that into one validation error naming the offender.
 import { describe, it, expect, vi } from "vitest";
-import { z, type ZodRawShape } from "zod";
 import { registerWriteCells } from "../../src/tools/celldata/write-cells.js";
+import { captureParsedTool } from "../helpers/client-harness.js";
 import { tm1NameKey } from "../../src/lib/tm1-name.js";
 import { ElementService } from "../../src/tm1-client/services/element-service.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<unknown>;
-
-function makeFakeServer() {
-  let captured: ToolHandler | null = null;
-  let parser: z.ZodObject<ZodRawShape> | null = null;
-  const server = {
-    registerTool: (
-      _name: string,
-      cfg: { inputSchema: ZodRawShape },
-      handler: ToolHandler,
-    ) => {
-      parser = z.object(cfg.inputSchema);
-      captured = handler;
-    },
-  };
-  return {
-    server: server as unknown as Parameters<typeof registerWriteCells>[0],
-    getHandler: (): ToolHandler => {
-      if (!captured || !parser) throw new Error("handler not registered");
-      const p = parser;
-      const h = captured;
-      // Parse through the registered schema rather than passing the object
-      // straight in, so the handler sees exactly what the SDK would hand it.
-      return (args) => h(p.parse(args));
-    },
-  };
-}
 
 const ELEMENTS_RE =
   /\/api\/v1\/Dimensions\('([^']+)'\)\/Hierarchies\('([^']+)'\)\/Elements\?(.*)$/;
@@ -94,9 +68,7 @@ function makeClient(
 }
 
 function handlerFor(client: TM1Client): ToolHandler {
-  const fake = makeFakeServer();
-  registerWriteCells(fake.server, client);
-  return fake.getHandler();
+  return captureParsedTool(registerWriteCells, client);
 }
 
 const CELL = (elements: string[]) => ({ elements, value: 42 });

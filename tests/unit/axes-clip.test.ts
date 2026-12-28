@@ -9,7 +9,6 @@
 // (highest-index) partially-referenced axis and axes above it — never a
 // fully-cycled fast axis whose stride the higher axes decode through.
 import { describe, it, expect } from "vitest";
-import { z, type ZodRawShape } from "zod";
 import type { MdxAxis } from "../../src/types.js";
 import { clipAxesToWindow } from "../../src/tm1-client/services/cellset-transform.js";
 import { CellService } from "../../src/tm1-client/services/cell-service.js";
@@ -17,6 +16,7 @@ import { ViewService } from "../../src/tm1-client/services/view-service.js";
 import { registerExecuteMdx } from "../../src/tools/celldata/execute-mdx.js";
 import { registerGetView } from "../../src/tools/celldata/get-view.js";
 import type { TM1Client } from "../../src/tm1-client.js";
+import { captureParsedTool } from "../helpers/client-harness.js";
 
 // ── Fixture: 2 cols (C1,C2) × 5 rows (R1..R5) = 10 cells, axis0-fastest. ──────
 const ax = (names: string[], hier: string): MdxAxis => ({
@@ -64,31 +64,10 @@ function mockHttp() {
   } as unknown as ConstructorParameters<typeof CellService>[0];
 }
 
-type ToolHandler = (a: Record<string, unknown>) => Promise<{
+type ToolResult = {
   content: Array<{ type: string; text: string }>;
   structuredContent?: Record<string, unknown>;
-}>;
-function fakeServer() {
-  let handler: ToolHandler | null = null;
-  let parser: z.ZodObject<ZodRawShape> | null = null;
-  const server = {
-    registerTool: (
-      _n: string,
-      cfg: { inputSchema: ZodRawShape },
-      h: ToolHandler,
-    ) => {
-      parser = z.object(cfg.inputSchema);
-      handler = h;
-    },
-  };
-  return {
-    server: server as never,
-    run: (a: Record<string, unknown>) => {
-      if (!handler || !parser) throw new Error("not registered");
-      return handler(parser.parse(a));
-    },
-  };
-}
+};
 
 function mdxClient(): TM1Client {
   return {
@@ -178,8 +157,7 @@ describe("clipAxesToWindow", () => {
 // ── tm1_execute_mdx tool: envelope-level clipping + render integrity ──────────
 describe("tm1_execute_mdx axes clipping", () => {
   it("caps axes to the page and flags axes_clipped; total stays full", async () => {
-    const { server, run } = fakeServer();
-    registerExecuteMdx(server, mdxClient());
+    const run = captureParsedTool<ToolResult>(registerExecuteMdx, mdxClient());
     const res = await run({ mdx: "SELECT ...", limit: 4 });
     const env = JSON.parse(res.content[0].text);
 
@@ -195,8 +173,7 @@ describe("tm1_execute_mdx axes clipping", () => {
   });
 
   it("small view (limit 0) is unchanged — full axes, no flag", async () => {
-    const { server, run } = fakeServer();
-    registerExecuteMdx(server, mdxClient());
+    const run = captureParsedTool<ToolResult>(registerExecuteMdx, mdxClient());
     const res = await run({ mdx: "SELECT ...", limit: 0 });
     const env = JSON.parse(res.content[0].text);
 
@@ -205,8 +182,7 @@ describe("tm1_execute_mdx axes clipping", () => {
   });
 
   it("clipped first page renders a correct grid (integrity)", async () => {
-    const { server, run } = fakeServer();
-    registerExecuteMdx(server, mdxClient());
+    const run = captureParsedTool<ToolResult>(registerExecuteMdx, mdxClient());
     const res = await run({ mdx: "SELECT ...", limit: 4, format: "markdown" });
     const md = res.content[0].text;
     expect(md).toContain("| R1 | 10 | 11 |");
@@ -215,8 +191,7 @@ describe("tm1_execute_mdx axes clipping", () => {
   });
 
   it("clipped offset>0 page flat-decodes to the right tuples (integrity)", async () => {
-    const { server, run } = fakeServer();
-    registerExecuteMdx(server, mdxClient());
+    const run = captureParsedTool<ToolResult>(registerExecuteMdx, mdxClient());
     const res = await run({
       mdx: "SELECT ...",
       limit: 4,
@@ -236,8 +211,7 @@ describe("tm1_execute_mdx axes clipping", () => {
 // ── tm1_get_view tool: same clipping over a named view ───────────────────────
 describe("tm1_get_view axes clipping", () => {
   it("caps axes to the page and flags axes_clipped; total stays full", async () => {
-    const { server, run } = fakeServer();
-    registerGetView(server, viewClient());
+    const run = captureParsedTool<ToolResult>(registerGetView, viewClient());
     const res = await run({ cubeName: "C", viewName: "V", limit: 4 });
     const env = JSON.parse(res.content[0].text);
 
@@ -247,8 +221,7 @@ describe("tm1_get_view axes clipping", () => {
   });
 
   it("limit 0 keeps full axes and omits the flag", async () => {
-    const { server, run } = fakeServer();
-    registerGetView(server, viewClient());
+    const run = captureParsedTool<ToolResult>(registerGetView, viewClient());
     const res = await run({ cubeName: "C", viewName: "V", limit: 0 });
     const env = JSON.parse(res.content[0].text);
 
@@ -258,8 +231,10 @@ describe("tm1_get_view axes clipping", () => {
 
   it("pushes $top/$skip server-side and reports has_more / next_offset", async () => {
     const paths: string[] = [];
-    const { server, run } = fakeServer();
-    registerGetView(server, recordingViewClient(paths));
+    const run = captureParsedTool<ToolResult>(
+      registerGetView,
+      recordingViewClient(paths),
+    );
     const env = JSON.parse(
       (await run({ cubeName: "C", viewName: "V", limit: 4 })).content[0].text,
     );
@@ -272,8 +247,10 @@ describe("tm1_get_view axes clipping", () => {
 
   it("last page at a non-zero offset: has_more false, next_offset null", async () => {
     const paths: string[] = [];
-    const { server, run } = fakeServer();
-    registerGetView(server, recordingViewClient(paths));
+    const run = captureParsedTool<ToolResult>(
+      registerGetView,
+      recordingViewClient(paths),
+    );
     const env = JSON.parse(
       (await run({ cubeName: "C", viewName: "V", limit: 4, offset: 8 }))
         .content[0].text,
@@ -287,8 +264,7 @@ describe("tm1_get_view axes clipping", () => {
   });
 
   it("format='markdown' renders a pivot grid for the full result", async () => {
-    const { server, run } = fakeServer();
-    registerGetView(server, viewClient());
+    const run = captureParsedTool<ToolResult>(registerGetView, viewClient());
     const res = await run({
       cubeName: "C",
       viewName: "V",
@@ -340,8 +316,7 @@ describe("limit 0 honours the 5000-cell cap", () => {
 
   it("limit 0 pushes down a 5000-row slab", async () => {
     const paths: string[] = [];
-    const { server, run } = fakeServer();
-    registerExecuteMdx(server, {
+    const run = captureParsedTool<ToolResult>(registerExecuteMdx, {
       cells: new CellService(bigHttp(paths)),
     } as unknown as TM1Client);
     const env = JSON.parse(

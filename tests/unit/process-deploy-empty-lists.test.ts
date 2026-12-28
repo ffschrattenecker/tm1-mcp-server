@@ -18,17 +18,6 @@ import { serializeToPro } from "../../src/lib/pro-format.js";
 import { parseProcessFromGit } from "../../src/lib/git-process.js";
 import { writeInstall } from "../../src/tools/ti-development/preflight.js";
 
-// These are overwrites: the fork asks for confirm and backs the installed
-// version up first. Neither is what this file tests.
-const savedBackupDir = process.env.TM1_PROCESS_BACKUP_DIR;
-beforeEach(() => {
-  process.env.TM1_PROCESS_BACKUP_DIR = "off";
-});
-afterEach(() => {
-  if (savedBackupDir === undefined) delete process.env.TM1_PROCESS_BACKUP_DIR;
-  else process.env.TM1_PROCESS_BACKUP_DIR = savedBackupDir;
-});
-
 const IGNORED = "IgnoredInputVarName=vsOld\fVarType=32\fColType=1165\f";
 const NORMAL = "VarType=32\fColType=827\f";
 

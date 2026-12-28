@@ -607,9 +607,3 @@ export interface ProcessCheckInput {
   variables?: ProcessVariable[];
   dataSource?: DataSource;
 }
-
-export interface CubeView {
-  name: string;
-  mdx?: string | undefined;
-  private: boolean;
-}

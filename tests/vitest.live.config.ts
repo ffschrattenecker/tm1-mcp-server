@@ -10,7 +10,6 @@ import { defineConfig } from "vitest/config";
 // config is also safe to run blind in CI — it just reports skipped.
 export default defineConfig({
   test: {
-    globals: true,
     environment: "node",
     include: ["tests/live/**/*.live.test.ts"],
     globalSetup: ["tests/live/global-setup.ts"],

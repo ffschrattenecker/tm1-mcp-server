@@ -46,14 +46,6 @@ export const IDEMPOTENT_WRITE: ToolAnnotations = {
   openWorldHint: true,
 };
 
-// POST-style creates / non-idempotent writes: create_*, copy_*, toggle_*, write_cells.
-export const WRITE: ToolAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true,
-};
-
 // Idempotent, but overwrites something that re-running the call cannot bring
 // back: set_cube_rules replaces the whole rule file, write_cells replaces the
 // prior cell values, bulk_upsert_elements' component lists replace a

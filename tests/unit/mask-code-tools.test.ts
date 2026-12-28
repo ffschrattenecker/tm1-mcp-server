@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { z, type ZodRawShape } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { TM1Client } from "../../src/tm1-client.js";
 import type { DataSource } from "../../src/types.js";
@@ -10,14 +9,12 @@ import { registerGetProcess } from "../../src/tools/ti-development/get-process.j
 import { registerExportProcess } from "../../src/tools/ti-development/export-process.js";
 import { registerDiffProcesses } from "../../src/tools/ti-development/diff-processes.js";
 import { serializeToPro } from "../../src/lib/pro-format.js";
+import { captureParsedTool } from "../helpers/client-harness.js";
 
 // Finding #1: five code-reading tools returned/wrote TI code verbatim, leaking
 // inline ODBC credentials. Each now masks the code payload by default.
 
-type Handler = (
-  args: Record<string, unknown>,
-  extra: Record<string, unknown>,
-) => Promise<{ content: Array<{ type: string; text: string }> }>;
+type ToolResult = { content: Array<{ type: string; text: string }> };
 
 // S8 (2026-08-05): `maskSecrets:false` is a MODEL-controlled opt-out of a
 // security control, so it now requires operator consent out-of-band. The cases
@@ -31,39 +28,15 @@ afterEach(() => {
   delete process.env.TM1_ALLOW_UNMASKED_SECRETS;
 });
 
-// Capture the raw zod shape + handler a register* fn passes to server.tool, then
-// run inputs through z.object(shape).parse to apply schema defaults (maskSecrets
-// defaults to true) exactly as the live SDK would before the handler runs.
-function capture(
-  register: (server: McpServer, client: TM1Client) => void,
-  client: TM1Client,
-): { schema: ZodRawShape; handler: Handler } {
-  let schema: ZodRawShape | undefined;
-  let handler: Handler | undefined;
-  const server = {
-    registerTool: (
-      _name: string,
-      cfg: { inputSchema: ZodRawShape },
-      h: Handler,
-    ) => {
-      schema = cfg.inputSchema;
-      handler = h;
-    },
-  } as unknown as McpServer;
-  register(server, client);
-  if (!schema || !handler) throw new Error("tool was not registered");
-  return { schema, handler };
-}
-
+// Run one register* tool through its registered schema, so zod defaults
+// (maskSecrets defaults to true) apply exactly as the live SDK applies them.
 async function run(
   register: (server: McpServer, client: TM1Client) => void,
   client: TM1Client,
   input: Record<string, unknown>,
 ): Promise<string> {
-  const { schema, handler } = capture(register, client);
-  const args = z.object(schema).parse(input);
-  const res = await handler(args, {});
-  return res.content[0].text;
+  const call = captureParsedTool<ToolResult, TM1Client>(register, client);
+  return (await call(input)).content[0].text;
 }
 
 const NONE_DS: DataSource = { type: "None" };

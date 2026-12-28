@@ -13,11 +13,12 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { z, type ZodRawShape } from "zod";
+import { z } from "zod";
 import { registerFilesRead } from "../../src/tools/fileops/files-read.js";
 import { registerFilesWrite } from "../../src/tools/fileops/files-write.js";
 import type { ToolRegistrar } from "../../src/tools/define-tool.js";
 import type { TM1Client } from "../../src/tm1-client.js";
+import { captureTool } from "../helpers/client-harness.js";
 
 interface ToolResult {
   isError?: boolean;
@@ -41,29 +42,12 @@ function fakeFiles(bytes: Buffer = BINARY) {
 }
 
 function setup(register: ToolRegistrar, files = fakeFiles()) {
-  let captured: ToolHandler | null = null;
-  let parser: z.ZodObject<ZodRawShape> | null = null;
-  const server = {
-    registerTool: (
-      _name: string,
-      cfg: { inputSchema: ZodRawShape },
-      handler: ToolHandler,
-    ) => {
-      parser = z.object(cfg.inputSchema);
-      captured = handler;
-    },
-  };
-  register(
-    server as unknown as Parameters<typeof register>[0],
-    { files } as unknown as TM1Client,
-  );
-  // Read back through explicit types: TS narrows the closure variables to
-  // `never` because it cannot see that register* called `tool` synchronously.
-  const h = captured as ToolHandler | null;
-  const p = parser as z.ZodObject<ZodRawShape> | null;
-  if (!h || !p) throw new Error("handler not registered");
-  const call: ToolHandler = (args) => h(p.parse(args));
-  return { call, files, parser: p };
+  const { schema, cb } = captureTool(register, {
+    files,
+  } as unknown as TM1Client);
+  const parser = z.object(schema);
+  const call: ToolHandler = (args) => cb(parser.parse(args), {});
+  return { call, files, parser };
 }
 
 const json = (res: ToolResult) =>
