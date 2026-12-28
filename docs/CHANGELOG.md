@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.2.3] - 2026-12-28
+
 ### Security
 
-- **The TM1 session cookie and login header could reach the log and the tool output** when a server or gateway answered with a JSON error that repeats the request headers. They are now masked in JSON too, and gateway cookies such as `paSession` in every form.
+- **The TM1 session cookie and login header could reach the log and the tool output** when a server or gateway answered with a JSON error that repeats the request headers. They are now masked in JSON too, also when nested, and so are gateway cookies such as `paSession` and a password in a repeated login body.
+- **`tm1_get_process` and `tm1_search_code` showed passwords in URLs, login headers and tokens** inside TI code. They are masked by default, as in exports.
+- **A search pattern could freeze the server.** Rows of optional or overlapping parts such as `a{0,5}` ten times, `(a|a)(a|a)…` or `(\w+)(\w+)(\w+)` are now refused.
+- **Two connections to one server shared the call graph for 60 seconds**, so a restricted user could get what an administrator had read. It is now kept per login.
+- **Sandbox mode** also refuses control cubes whose name starts with an invisible character.
+- **Answers from a hostile server**: an operation ID can no longer point a DELETE at another object, a file listing that never ends is stopped, and masking no longer takes seconds on very long words.
+- **HTTP transport**: a refused request closes its connection instead of holding it for up to two minutes.
 
 ## [12.2.2] - 2026-12-28
 
