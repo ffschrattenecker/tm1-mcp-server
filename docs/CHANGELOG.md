@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Restricted modes say so**: in `readonly` and `sandbox` mode the server instructions now tell the model that write tools are hidden and what enables them, so it no longer reports them as missing.
+- **Connection names** are stated once in the server instructions instead of in every tool's `connection` description, and the `timeoutMs` texts share one wording. `tools/list` shrinks by about 2.8% with three connections, more with more.
+- **Less memory**: logs go straight to stderr and `TM1_LOG_FILE` without a worker thread, about 15 MB less per server process on Windows.
+
+### Fixed
+
+- **`tm1_trace_data_flow` and `tm1_analyze_callgraph` missed references spelled with different spaces**: `Total Year` and `totalyear` are one name to TM1 and now match. `unresolvedInProcesses` lists process names as TM1 spells them instead of lowercased.
+- **Log lines written just before exit** could be lost. A `TM1_LOG_FILE` that cannot be opened now logs a warning instead of ending the server.
+- **The "server unreachable" hint** named `TM1_HOST` and `TM1_PORT`, which do not exist.
+- **`server.json`** lacked the v12 and SaaS variables.
 
 ## [12.1.0] - 2026-12-22
 
