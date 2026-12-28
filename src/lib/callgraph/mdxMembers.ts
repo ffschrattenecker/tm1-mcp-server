@@ -4,6 +4,8 @@
 // dimension) so callers can report them as unresolved rather than imply
 // "no elements".
 
+import { tm1NameEquals, tm1NameKey } from "../tm1-name.js";
+
 interface MdxMemberRef {
   dimension: string;
   element: string;
@@ -65,7 +67,7 @@ export function extractMdxMemberRefs(mdx: string): MdxExtractResult {
     // segs.length >= 2 is guaranteed by the check above, so both indices exist.
     const dimension = segs[0]!;
     const element = segs[segs.length - 1]!;
-    const key = `${dimension.toLowerCase()} ${element.toLowerCase()}`;
+    const key = `${tm1NameKey(dimension)} ${tm1NameKey(element)}`;
     if (!seen.has(key)) {
       seen.add(key);
       members.push({ dimension, element });
@@ -112,11 +114,11 @@ export function membersFromAxis(
 ): string[] {
   const axis0 = res.axes?.[0];
   if (!axis0) return [];
-  const wantHier = dimension.toLowerCase();
   const names: string[] = [];
   for (const t of axis0.tuples) {
     for (const mem of t.members) {
-      if (mem.hierarchyName?.toLowerCase() === wantHier) names.push(mem.name);
+      if (mem.hierarchyName && tm1NameEquals(mem.hierarchyName, dimension))
+        names.push(mem.name);
     }
   }
   return names;

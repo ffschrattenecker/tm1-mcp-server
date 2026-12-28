@@ -7,7 +7,11 @@
 //   downstream — processes that READ it, and which cubes they WRITE to.
 //   upstream   — processes that WRITE it, and where they SOURCE their data.
 
-import { splitDimensionHierarchy, tm1NameEquals } from "../tm1-name.js";
+import {
+  splitDimensionHierarchy,
+  tm1NameEquals,
+  tm1NameKey,
+} from "../tm1-name.js";
 import { elementKey, type ReferenceIndex } from "./referenceIndex.js";
 import { classifyAccess } from "./callGraph.js";
 import type { SubsetUsage } from "./subsetUsage.js";
@@ -91,19 +95,17 @@ export interface DataFlowResult {
 
 interface ProcessIO {
   orig: string;
-  reads: Set<string>; // lowercased cube names
-  writes: Set<string>; // lowercased cube names
+  reads: Set<string>; // tm1NameKey cube names
+  writes: Set<string>; // tm1NameKey cube names
   readsViaCode: boolean;
   readsViaDatasource: boolean;
   dsType: string;
   dsSetInCode: boolean;
-  /** Lowercased source cube from a TM1CubeView datasource, if any. */
+  /** tm1NameKey source cube from a TM1CubeView datasource, if any. */
   dsSourceCube?: string;
   /** Label for a non-cube datasource. */
   externalSource?: string;
 }
-
-const lc = (s: string): string => s.toLowerCase();
 
 /** Build per-process cube read/write sets from the index + datasource list. */
 function buildProcessIO(
@@ -113,7 +115,7 @@ function buildProcessIO(
 ): Map<string, ProcessIO> {
   const io = new Map<string, ProcessIO>();
   const get = (name: string): ProcessIO => {
-    const key = lc(name);
+    const key = tm1NameKey(name);
     let e = io.get(key);
     if (!e) {
       e = {
@@ -136,7 +138,7 @@ function buildProcessIO(
     e.dsType = ds.type;
     if (ds.setInCode) e.dsSetInCode = true;
     if (ds.type === "TM1CubeView" && ds.sourceName) {
-      const cubeLc = lc(ds.sourceName);
+      const cubeLc = tm1NameKey(ds.sourceName);
       e.reads.add(cubeLc);
       e.readsViaDatasource = true;
       e.dsSourceCube = cubeLc;
@@ -158,7 +160,7 @@ function buildProcessIO(
     const access = classifyAccess(r.funcName, "process");
     if (access === "other") continue;
     const e = get(r.sourceName);
-    const cubeLc = lc(r.targetName);
+    const cubeLc = tm1NameKey(r.targetName);
     if (!cubeOrig.has(cubeLc)) cubeOrig.set(cubeLc, r.targetName);
     if (access === "read") {
       e.reads.add(cubeLc);
@@ -176,7 +178,7 @@ function elementsForProcess(
   index: ReferenceIndex,
   processOrig: string,
 ): string[] {
-  const refs = index.bySourceProcess.get(processOrig.toLowerCase()) ?? [];
+  const refs = index.bySourceProcess.get(tm1NameKey(processOrig)) ?? [];
   const names = new Set<string>();
   for (const r of refs) {
     if (r.targetKind === "element") names.add(r.targetName);
@@ -187,7 +189,7 @@ function elementsForProcess(
 /**
  * Classify how a process accesses a traced element, joining in-code subset usage
  * (view-assign / zero-out / loop, from subsetUsageByProcess) with the process's own
- * datasource (dsList). `subsetsForElement` are the lowercased subset handles the
+ * datasource (dsList). `subsetsForElement` are the tm1NameKey subset handles the
  * element was inserted into, within this one process. 'indeterminate' means the
  * subset was built but no downstream use could be classified — NOT proof of no use
  * (stored view/subset MDX outside this process is Bucket B, not resolved here).
@@ -203,7 +205,8 @@ function classifyElementAccess(
     const u = usageForProcess?.get(subLc);
     if (
       ds?.type === "TM1DimensionSubset" &&
-      ds.subset?.toLowerCase() === subLc &&
+      ds.subset !== undefined &&
+      tm1NameKey(ds.subset) === subLc &&
       ds.sourceName !== undefined &&
       tm1NameEquals(
         splitDimensionHierarchy(ds.sourceName).dimension,
@@ -218,8 +221,10 @@ function classifyElementAccess(
           ds?.type === "TM1CubeView" &&
           v.view &&
           v.cube &&
-          ds.view?.toLowerCase() === v.view.toLowerCase() &&
-          ds.sourceName?.toLowerCase() === v.cube.toLowerCase()
+          ds.view !== undefined &&
+          ds.sourceName !== undefined &&
+          tm1NameEquals(ds.view, v.view) &&
+          tm1NameEquals(ds.sourceName, v.cube)
         )
           kinds.add("source");
       }
@@ -249,7 +254,7 @@ export function traceDataFlow(
 ): DataFlowResult {
   const cubeOrig = new Map<string, string>();
   const io = buildProcessIO(index, dsList, cubeOrig);
-  const targetLc = lc(cubeName);
+  const targetLc = tm1NameKey(cubeName);
   const canonical = cubeOrig.get(targetLc) ?? cubeName;
   const cubeLabel = (l: string): string => cubeOrig.get(l) ?? l;
 
@@ -313,31 +318,40 @@ export function traceDataFlow(
       opts.elementAccess ?? ["source", "write", "zero-out"],
     );
 
-    // funcNames + subsets per process
+    // funcNames + subsets per process. Keys are tm1NameKey; procName keeps the TM1
+    // spelling of the first sighting for display.
+    const procName = new Map<string, string>();
+    const nameOf = (name: string): string => {
+      const k = tm1NameKey(name);
+      if (!procName.has(k)) procName.set(k, name);
+      return k;
+    };
     const perProc = new Map<
       string,
       { funcNames: Set<string>; subsets: Set<string> }
     >();
     for (const r of index.byElement.get(key) ?? []) {
-      const e = perProc.get(r.sourceName) ?? {
+      const pk = nameOf(r.sourceName);
+      const e = perProc.get(pk) ?? {
         funcNames: new Set<string>(),
         subsets: new Set<string>(),
       };
       if (r.funcName) e.funcNames.add(r.funcName);
-      if (r.subset) e.subsets.add(r.subset.toLowerCase());
-      perProc.set(r.sourceName, e);
+      if (r.subset) e.subsets.add(tm1NameKey(r.subset));
+      perProc.set(pk, e);
     }
 
     // Bucket B: stored view/subset datasource membership → via tags per process (a datasource IS a read).
     const dsVia = new Map<string, Set<MembershipVia>>();
     for (const hit of opts.datasourceMembership?.byElement.get(key) ?? []) {
-      const set = dsVia.get(hit.process) ?? new Set<MembershipVia>();
+      const pk = nameOf(hit.process);
+      const set = dsVia.get(pk) ?? new Set<MembershipVia>();
       set.add(hit.via);
-      dsVia.set(hit.process, set);
+      dsVia.set(pk, set);
     }
 
     const dsByProc = new Map<string, DataSourceEntry>();
-    for (const d of dsList) dsByProc.set(d.name.toLowerCase(), d);
+    for (const d of dsList) dsByProc.set(tm1NameKey(d.name), d);
 
     const allProcs = new Set<string>([...perProc.keys(), ...dsVia.keys()]);
     let suppressedIndeterminate = 0;
@@ -347,22 +361,21 @@ export function traceDataFlow(
       access: AccessKind[];
       via?: MembershipVia[];
     }> = [];
-    for (const process of allProcs) {
-      const e = perProc.get(process);
-      const usage = index.subsetUsageByProcess.get(process.toLowerCase());
+    for (const pk of allProcs) {
+      const process = procName.get(pk) ?? pk;
+      const e = perProc.get(pk);
+      const usage = index.subsetUsageByProcess.get(pk);
       const accessSet = new Set<AccessKind>(
         e
           ? classifyElementAccess(
               usage,
               [...e.subsets],
-              dsByProc.get(process.toLowerCase()),
+              dsByProc.get(pk),
               dimension,
             )
           : [],
       );
-      const via = [...(dsVia.get(process) ?? [])].sort((a, b) =>
-        a.localeCompare(b),
-      );
+      const via = [...(dsVia.get(pk) ?? [])].sort((a, b) => a.localeCompare(b));
       if (via.length) accessSet.add("source"); // stored view/subset datasource = read
       if (accessSet.size === 0) accessSet.add("indeterminate");
       const access = [...accessSet].sort((a, b) => a.localeCompare(b));
@@ -383,25 +396,25 @@ export function traceDataFlow(
     processes.sort((a, b) => a.process.localeCompare(b.process));
 
     const unresolvedInProcesses = [
-      ...index.unresolvedElementRefsBySourceProcess.entries(),
-    ]
-      .filter(([, list]) =>
-        list.some(
-          (u) => (u.dimension ?? "").toLowerCase() === dimension.toLowerCase(),
+      ...new Set(
+        [...index.unresolvedElementRefsBySourceProcess.values()].flatMap(
+          (list) =>
+            list
+              .filter((u) => tm1NameEquals(u.dimension ?? "", dimension))
+              .map((u) => u.process),
         ),
-      )
-      .map(([proc]) => proc)
-      .sort((a, b) => a.localeCompare(b));
+      ),
+    ].sort((a, b) => a.localeCompare(b));
 
     // Scope to the traced dimension: a process is only noise-flagged if it has a computed
     // selector on THIS dimension, or an unscoped ("*") one (whole-MDX-VIEW datasource, not
     // tied to a single axis). Excludes processes whose computed selectors are on other axes
     // (e.g. a computed [Time] selector must not surface while tracing a [Region] element).
-    const dimLc = dimension.toLowerCase();
+    const dimKey = tm1NameKey(dimension);
     const computedInProcesses = [
       ...(opts.datasourceMembership?.computedByProcess.entries() ?? []),
     ]
-      .filter(([, byDim]) => byDim.has(dimLc) || byDim.has("*"))
+      .filter(([, byDim]) => byDim.has(dimKey) || byDim.has("*"))
       .map(([proc]) => proc)
       .sort((a, b) => a.localeCompare(b));
 

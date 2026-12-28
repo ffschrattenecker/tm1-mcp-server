@@ -4,10 +4,13 @@ import { buildReferenceIndex } from "../../src/lib/callgraph/referenceIndex.js";
 import { serializeNode } from "../../src/lib/callgraph/serialize.js";
 import {
   buildCallGraph,
+  buildChoreGraph,
+  buildCubeOrDimUsages,
   nodeLimitHit,
   type CallGraphNode,
 } from "../../src/lib/callgraph/callGraph.js";
 import type { ReferenceIndex } from "../../src/lib/callgraph/referenceIndex.js";
+import { globalRanking } from "../../src/tools/analysis/analyze-callgraph.js";
 
 describe("splitDimensionHierarchy", () => {
   it("splits on first colon and defaults hierarchy to dimension when absent", () => {
@@ -137,5 +140,101 @@ describe("call graph node budget", () => {
       maxDepth: 2,
     });
     expect(nodeLimitHit(graph)).toBe(false);
+  });
+});
+
+describe("callgraph name identity (case- and space-insensitive)", () => {
+  it("follows ExecuteProcess edges when the start process is named without spaces", async () => {
+    const idx = await buildReferenceIndex({
+      fetchProcesses: async () => [
+        {
+          name: "Nightly Load",
+          prolog: "",
+          metadata: "",
+          data: "ExecuteProcess('Stage Load');",
+          epilog: "",
+          parameters: [],
+        },
+        {
+          name: "StageLoad",
+          prolog: "",
+          metadata: "",
+          data: "",
+          epilog: "",
+          parameters: [],
+        },
+      ],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [],
+    });
+    const tree = buildCallGraph(idx, "nightlyload", {
+      direction: "downstream",
+    });
+    expect(tree.children.map((c) => c.process)).toEqual(["Stage Load"]);
+  });
+
+  it("resolves a chore named without spaces to its tasks", async () => {
+    const idx = await buildReferenceIndex({
+      fetchProcesses: async () => [],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [
+        {
+          name: "Nightly Run",
+          tasks: [{ step: 0, processName: "Load", params: [] }],
+        },
+      ],
+    });
+    expect(buildChoreGraph(idx, "nightlyrun")?.tasks).toHaveLength(1);
+  });
+
+  it("excludes a cube's own self-reference when the cube name differs only by spacing", async () => {
+    const idx = await buildReferenceIndex({
+      fetchProcesses: async () => [],
+      fetchCubesWithRules: async () => [
+        {
+          cubeName: "SalesCube",
+          rulesText: "['Amount'] = DB('Sales Cube', !Region, 'Jan');",
+        },
+      ],
+      fetchChores: async () => [],
+    });
+    expect(buildCubeOrDimUsages(idx, "cube", "Sales Cube")).toEqual([]);
+  });
+
+  it("ranks a process once when its calls are written with different spacing", async () => {
+    const idx = await buildReferenceIndex({
+      fetchProcesses: async () => [
+        {
+          name: "Stage Load",
+          prolog: "",
+          metadata: "",
+          data: "ExecuteProcess('StageLoad');",
+          epilog: "",
+          parameters: [],
+        },
+        {
+          name: "StageLoad",
+          prolog: "",
+          metadata: "",
+          data: "ExecuteProcess('Other');",
+          epilog: "",
+          parameters: [],
+        },
+      ],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [],
+    });
+    const result = globalRanking(idx, {
+      rankBy: "outgoing",
+      topN: 10,
+      includeSystem: true,
+    });
+    // One row for "Stage Load" / "StageLoad" (outgoing 2, incoming 1) plus "Other".
+    expect(result.ranking).toHaveLength(2);
+    expect(result.ranking[0]).toMatchObject({
+      process: "Stage Load",
+      outgoingCalls: 2,
+      incomingCalls: 1,
+    });
   });
 });

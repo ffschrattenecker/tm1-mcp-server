@@ -1,6 +1,6 @@
 import { TM1Error, type ViewDefinition, type Subset } from "../../types.js";
 import { mapSettledWithConcurrency } from "../concurrency.js";
-import { splitDimensionHierarchy } from "../tm1-name.js";
+import { splitDimensionHierarchy, tm1NameKey } from "../tm1-name.js";
 import type { DataSourceEntry } from "./dataFlow.js";
 import { elementKey } from "./referenceIndex.js";
 import { extractMdxMemberRefs } from "./mdxMembers.js";
@@ -18,7 +18,7 @@ export interface DatasourceMembership {
   /** elementKey(dim, element) → processes that reach it through a datasource object. */
   byElement: Map<string, Array<{ process: string; via: MembershipVia }>>;
   /**
-   * process → dimension (lowercased) → computed MDX selectors encountered
+   * process → dimension (tm1NameKey) → computed MDX selectors encountered
    * (Bucket C boundary; element identity not literal). The dimension key is
    * "*" when a selector cannot be tied to one axis/subset dimension (a
    * whole-MDX-VIEW datasource) — callers should treat "*" as unscoped/matches-any.
@@ -53,7 +53,7 @@ export async function buildDatasourceMembership(
   >();
   const computedByProcess = new Map<string, Map<string, Set<string>>>();
   const fetchErrors: DatasourceMembership["fetchErrors"] = [];
-  // C1: per-run cache keyed by (cube, lowercased expression) — avoids re-evaluating a shared axis
+  // C1: per-run cache keyed by (cube as tm1NameKey, lowercased MDX expression) — avoids re-evaluating a shared axis
   // (cosmetically-different-cased identical sets share the cache; members still added with real casing).
   const evalCache = new Map<string, string[]>();
 
@@ -75,13 +75,12 @@ export async function buildDatasourceMembership(
     };
   };
   const getView = once(
-    (cube: string, view: string) =>
-      `${cube.toLowerCase()}\0${view.toLowerCase()}`,
+    (cube: string, view: string) => `${tm1NameKey(cube)}\0${tm1NameKey(view)}`,
     (cube, view) => deps.getViewDefinition(cube, view),
   );
   const getSubset = once(
     (dim: string, hier: string, sub: string) =>
-      `${dim.toLowerCase()}\0${hier.toLowerCase()}\0${sub.toLowerCase()}`,
+      `${tm1NameKey(dim)}\0${tm1NameKey(hier)}\0${tm1NameKey(sub)}`,
     (dim, hier, sub) => deps.getSubset(dim, hier, sub),
   );
 
@@ -91,7 +90,7 @@ export async function buildDatasourceMembership(
   const seenPrefetch = new Set<string>();
   for (const ds of dsList) {
     if (ds.type === "TM1CubeView" && ds.sourceName && ds.view) {
-      const k = `v:${ds.sourceName.toLowerCase()}\0${ds.view.toLowerCase()}`;
+      const k = `v:${tm1NameKey(ds.sourceName)}\0${tm1NameKey(ds.view)}`;
       if (!seenPrefetch.has(k)) {
         seenPrefetch.add(k);
         const { sourceName, view } = ds;
@@ -99,7 +98,7 @@ export async function buildDatasourceMembership(
       }
     } else if (ds.type === "TM1DimensionSubset" && ds.subset && ds.sourceName) {
       const { dimension, hierarchy } = splitDimensionHierarchy(ds.sourceName);
-      const k = `s:${dimension.toLowerCase()}\0${hierarchy.toLowerCase()}\0${ds.subset.toLowerCase()}`;
+      const k = `s:${tm1NameKey(dimension)}\0${tm1NameKey(hierarchy)}\0${tm1NameKey(ds.subset)}`;
       if (!seenPrefetch.has(k)) {
         seenPrefetch.add(k);
         const { subset } = ds;
@@ -124,12 +123,12 @@ export async function buildDatasourceMembership(
   /** dim: owning dimension of the computed selector, or "*" when it cannot be tied to one axis (whole-MDX-VIEW). */
   const addComputed = (process: string, dim: string, names: string[]) => {
     if (names.length === 0) return;
-    const dimLc = dim.toLowerCase();
+    const dimKey = tm1NameKey(dim);
     const byDim =
       computedByProcess.get(process) ?? new Map<string, Set<string>>();
-    const set = byDim.get(dimLc) ?? new Set<string>();
+    const set = byDim.get(dimKey) ?? new Set<string>();
     for (const n of names) set.add(n);
-    byDim.set(dimLc, set);
+    byDim.set(dimKey, set);
     computedByProcess.set(process, byDim);
   };
   const addMdx = (
@@ -196,7 +195,7 @@ export async function buildDatasourceMembership(
                 deps.evaluateSetExpression &&
                 ax.dimensionName
               ) {
-                const cacheKey = `${ds.sourceName.toLowerCase()} ${ax.expression.toLowerCase()}`;
+                const cacheKey = `${tm1NameKey(ds.sourceName)} ${ax.expression.toLowerCase()}`;
                 let names = evalCache.get(cacheKey);
                 if (names === undefined) {
                   try {

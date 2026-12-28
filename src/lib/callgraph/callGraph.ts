@@ -6,7 +6,7 @@ import type {
   UnresolvedCall,
   ChoreTaskRef,
 } from "./referenceIndex.js";
-import { isControlName } from "../tm1-name.js";
+import { isControlName, tm1NameEquals, tm1NameKey } from "../tm1-name.js";
 import { lookupReferences } from "./referenceIndex.js";
 
 /**
@@ -93,13 +93,14 @@ export interface BuildCallGraphOptions {
   rootParams?: ReadonlyArray<{ name: string; value: string }> | undefined;
 }
 
+/** TI variable and parameter names only. TM1 object names use tm1NameKey. */
 function lc(s: string): string {
   return s.toLowerCase();
 }
 
 /** Build outgoing call edges for a given process (what it calls). */
 function outgoingCalls(index: ReferenceIndex, process: string): CallEdge[] {
-  const refs = index.bySourceProcess.get(lc(process)) ?? [];
+  const refs = index.bySourceProcess.get(tm1NameKey(process)) ?? [];
   const edges: CallEdge[] = [];
   for (const r of refs) {
     if (r.targetKind !== "process") {
@@ -115,7 +116,7 @@ function outgoingCalls(index: ReferenceIndex, process: string): CallEdge[] {
 
 /** Build incoming call edges (callers of this process). */
 function incomingCalls(index: ReferenceIndex, process: string): CallEdge[] {
-  const refs = index.byProcess.get(lc(process)) ?? [];
+  const refs = index.byProcess.get(tm1NameKey(process)) ?? [];
   const edges: CallEdge[] = [];
   for (const r of refs) {
     if (r.sourceKind !== "process") {
@@ -181,8 +182,8 @@ function buildInitialEnv(
   index: ReferenceIndex,
 ): Map<string, EffectiveValue> {
   const env = new Map<string, EffectiveValue>();
-  const params = index.processParams.get(lc(procName)) ?? [];
-  const defaults = index.processDefaults.get(lc(procName));
+  const params = index.processParams.get(tm1NameKey(procName)) ?? [];
+  const defaults = index.processDefaults.get(tm1NameKey(procName));
   for (const p of params) {
     const def = defaults?.get(p);
     env.set(
@@ -229,7 +230,7 @@ function unresolvedFor(
   if (direction !== "downstream") {
     return undefined;
   }
-  const u = index.unresolvedCallsBySourceProcess.get(lc(process));
+  const u = index.unresolvedCallsBySourceProcess.get(tm1NameKey(process));
   return u && u.length > 0 ? u : undefined;
 }
 
@@ -311,19 +312,19 @@ export function buildCallGraph(
         incomingEdge: edge,
         env: childEnv,
         children: [],
-        cycle: ancestors.has(lc(nextProc)),
+        cycle: ancestors.has(tm1NameKey(nextProc)),
         unresolvedCalls: unresolvedFor(index, nextProc, opts.direction),
       };
       node.children.push(childNode);
       if (!childNode.cycle) {
         const nextAncestors = new Set(ancestors);
-        nextAncestors.add(lc(nextProc));
+        nextAncestors.add(tm1NameKey(nextProc));
         visit(childNode, nextAncestors, depth + 1);
       }
     }
   };
 
-  const initialAncestors = new Set<string>([lc(start)]);
+  const initialAncestors = new Set<string>([tm1NameKey(start)]);
   visit(root, initialAncestors, 0);
   return root;
 }
@@ -415,13 +416,12 @@ export function buildCubeOrDimUsages(
   const accessMode = opts.accessMode ?? "all";
   const refs = lookupReferences(index, kind, name);
   const result: UsageRef[] = [];
-  const nameLc = name.toLowerCase();
   for (const r of refs) {
     // Skip self-refs: a cube's own rules referencing itself via DB()/`[...]`
     if (
       kind === "cube" &&
       r.sourceKind === "rule" &&
-      r.sourceName.toLowerCase() === nameLc
+      tm1NameEquals(r.sourceName, name)
     ) {
       continue;
     }
@@ -477,7 +477,7 @@ export function buildChoreGraph(
   choreName: string,
   opts: BuildChoreGraphOptions = {},
 ): ChoreGraph | null {
-  const tasks = index.choreTasks.get(choreName.toLowerCase());
+  const tasks = index.choreTasks.get(tm1NameKey(choreName));
   if (!tasks) {
     return null;
   }

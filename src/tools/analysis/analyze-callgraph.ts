@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isControlName } from "../../lib/tm1-name.js";
+import { isControlName, tm1NameKey } from "../../lib/tm1-name.js";
 import {
   buildIndexFromTM1,
   invalidateCallgraphCache,
@@ -173,7 +173,7 @@ export function globalRanking(
   const acc = new Map<string, RankAcc>();
 
   const ensure = (name: string): RankAcc => {
-    const key = name.toLowerCase();
+    const key = tm1NameKey(name);
     let e = acc.get(key);
     if (!e) {
       e = {
@@ -198,14 +198,14 @@ export function globalRanking(
     const s = ensure(src);
     const t = ensure(tgt);
     s.outgoingCalls++;
-    s.callees.add(tgt.toLowerCase());
+    s.callees.add(tm1NameKey(tgt));
     t.incomingCalls++;
-    t.callers.add(src.toLowerCase());
+    t.callers.add(tm1NameKey(src));
   }
 
   let totalProcessesIndexed = 0;
-  for (const lc of index.processParams.keys()) {
-    if (!includeSystem && isControlName(lc)) continue;
+  for (const key of index.processParams.keys()) {
+    if (!includeSystem && isControlName(key)) continue;
     totalProcessesIndexed++;
   }
 
@@ -387,11 +387,11 @@ export const registerAnalyzeCallgraph = defineTool({
       return jsonResult({ mode: "globalRanking", ...result });
     }
 
-    const lc = start.toLowerCase();
+    const key = tm1NameKey(start);
     if (
-      !index.processParams.has(lc) &&
-      !index.bySourceProcess.has(lc) &&
-      !index.byProcess.has(lc)
+      !index.processParams.has(key) &&
+      !index.bySourceProcess.has(key) &&
+      !index.byProcess.has(key)
     ) {
       return jsonResult({
         warning: `Process "${start}" not found in index.`,

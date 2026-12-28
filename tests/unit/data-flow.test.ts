@@ -237,8 +237,8 @@ describe("traceDataFlow — element filter", () => {
     const flow = traceDataFlow(index, [], "AnyCube", "both", {
       element: { dimension: "Kunde", name: "Whatever" },
     });
-    // unresolvedElementRefsBySourceProcess is keyed lowercased (existing referenceIndex behavior).
-    expect(flow.element?.unresolvedInProcesses).toContain("dynamicelemproc");
+    // Reported under the process's own TM1 name, not the lookup key.
+    expect(flow.element?.unresolvedInProcesses).toEqual(["DynamicElemProc"]);
   });
 
   it("excludes a process's unresolved element arg from unresolvedInProcesses when it's on a different dimension", async () => {
@@ -746,5 +746,147 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
         datasourceSetInCode: true,
       },
     ]);
+  });
+});
+
+describe("traceDataFlow — TM1 name identity (case- and space-insensitive)", () => {
+  it("elementKey treats 'Total Year' and 'totalyear' as the same element", () => {
+    expect(elementKey("Time Dim", "Total Year")).toBe(
+      elementKey("TimeDim", "totalyear"),
+    );
+  });
+
+  it("matches an element ref written with different spacing and casing", async () => {
+    const index = await buildReferenceIndex({
+      fetchProcesses: async () => [
+        {
+          name: "Builder",
+          prolog: "SubsetElementInsert('Time Dim','sTmp','Total Year',1);",
+          metadata: "",
+          data: "",
+          epilog: "",
+          parameters: [],
+        },
+      ],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [],
+    });
+    const flow = traceDataFlow(index, [], "AnyCube", "both", {
+      element: { dimension: "TIMEDIM", name: "TOTALYEAR" },
+      elementAccess: ["indeterminate"],
+    });
+    expect(flow.element?.processes.map((p) => p.process)).toEqual(["Builder"]);
+  });
+
+  it("matches a TM1CubeView datasource whose cube and view differ only by spacing", async () => {
+    const index = await buildReferenceIndex({
+      fetchProcesses: async () => [
+        {
+          name: "Feeder",
+          prolog:
+            "SubsetElementInsert('Currency','sTmp','USD',1);\nViewSubsetAssign('Sales Data','my view','Currency','sTmp');",
+          metadata: "",
+          data: "",
+          epilog: "",
+          parameters: [],
+        },
+      ],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [],
+    });
+    const ds: DataSourceEntry[] = [
+      {
+        name: "Feeder",
+        type: "TM1CubeView",
+        sourceName: "SalesData",
+        view: "MyView",
+      },
+    ];
+    const flow = traceDataFlow(index, ds, "Sales Data", "both", {
+      element: { dimension: "Currency", name: "USD" },
+    });
+    expect(flow.element?.processes).toEqual([
+      {
+        process: "Feeder",
+        funcNames: ["SubsetElementInsert"],
+        access: ["source"],
+      },
+    ]);
+  });
+
+  it("matches a TM1DimensionSubset datasource whose subset differs only by spacing", async () => {
+    const index = await buildReferenceIndex({
+      fetchProcesses: async () => [
+        {
+          name: "Pick",
+          prolog: "SubsetElementInsert('Currency','Sub Set','USD',1);",
+          metadata: "",
+          data: "",
+          epilog: "",
+          parameters: [],
+        },
+      ],
+      fetchCubesWithRules: async () => [],
+      fetchChores: async () => [],
+    });
+    const ds: DataSourceEntry[] = [
+      {
+        name: "Pick",
+        type: "TM1DimensionSubset",
+        sourceName: "Currency",
+        subset: "SubSet",
+      },
+    ];
+    const flow = traceDataFlow(index, ds, "AnyCube", "both", {
+      element: { dimension: "Currency", name: "USD" },
+    });
+    expect(flow.element?.processes).toEqual([
+      {
+        process: "Pick",
+        funcNames: ["SubsetElementInsert"],
+        access: ["source"],
+      },
+    ]);
+  });
+
+  it("dedups view fetches whose cube and view names differ only by spacing", async () => {
+    let viewCalls = 0;
+    const ds: DataSourceEntry[] = [
+      {
+        name: "P1",
+        type: "TM1CubeView",
+        sourceName: "Sales Data",
+        view: "My View",
+      },
+      {
+        name: "P2",
+        type: "TM1CubeView",
+        sourceName: "SalesData",
+        view: "myview",
+      },
+    ];
+    await buildDatasourceMembership(
+      {
+        getViewDefinition: async (_cube, view) => {
+          viewCalls++;
+          return {
+            cubeName: "Sales Data",
+            viewName: view,
+            private: false,
+            type: "Native",
+            native: { titles: [], columns: [], rows: [] },
+          };
+        },
+        getSubset: async (dim, hier, sub) => ({
+          name: sub,
+          dimensionName: dim,
+          hierarchyName: hier,
+          private: false,
+          elements: [],
+        }),
+      },
+      ds,
+    );
+    expect(viewCalls).toBe(1);
   });
 });

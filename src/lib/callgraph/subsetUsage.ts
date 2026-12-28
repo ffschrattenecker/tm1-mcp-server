@@ -16,6 +16,7 @@ import {
   splitTopLevel,
 } from "../ti-lex.js";
 import { classifyAccess } from "./callGraph.js";
+import { tm1NameEquals, tm1NameKey } from "../tm1-name.js";
 
 interface ViewUsage {
   view?: string | undefined;
@@ -52,7 +53,7 @@ export function extractSubsetUsage(
   const { text: normalized, lines } = normalizeTiSource(text);
   const baseEnv = env ?? buildProcessEnv(normalized, []);
   const usage = new Map<string, SubsetUsage>();
-  const viewToSubsets = new Map<string, string[]>(); // lc "cube view" -> subset lc keys
+  const viewToSubsets = new Map<string, string[]>(); // tm1NameKey "cube view" -> subset tm1NameKey keys
   let synth = 0;
 
   const getBucket = (
@@ -101,11 +102,14 @@ export function extractSubsetUsage(
         const cube = resolveArg(args[0], baseEnv);
         const view = resolveArg(args[1], baseEnv);
         const sub = resolveArg(args[3], baseEnv);
-        const subLc = sub.value?.toLowerCase() ?? `__unresolved_${synth++}`;
+        const subLc =
+          sub.value !== undefined
+            ? tm1NameKey(sub.value)
+            : `__unresolved_${synth++}`;
         const u = getBucket(subLc, sub.value, sub.resolved && view.resolved);
         u.views.push({ view: view.value, cube: cube.value, zeroOut: false });
         if (view.resolved && cube.value !== undefined) {
-          const vk = `${cube.value.toLowerCase()} ${view.value!.toLowerCase()}`;
+          const vk = `${tm1NameKey(cube.value)} ${tm1NameKey(view.value!)}`;
           const arr = viewToSubsets.get(vk) ?? [];
           arr.push(subLc);
           viewToSubsets.set(vk, arr);
@@ -114,14 +118,16 @@ export function extractSubsetUsage(
         const cube = resolveArg(args[0], baseEnv);
         const view = resolveArg(args[1], baseEnv);
         if (cube.resolved && view.resolved) {
-          const vk = `${cube.value!.toLowerCase()} ${view.value!.toLowerCase()}`;
+          const vk = `${tm1NameKey(cube.value!)} ${tm1NameKey(view.value!)}`;
           for (const subLc of viewToSubsets.get(vk) ?? []) {
             const u = usage.get(subLc);
             if (u)
               for (const v of u.views) {
                 if (
-                  v.cube?.toLowerCase() === cube.value!.toLowerCase() &&
-                  v.view?.toLowerCase() === view.value!.toLowerCase()
+                  v.cube !== undefined &&
+                  v.view !== undefined &&
+                  tm1NameEquals(v.cube, cube.value!) &&
+                  tm1NameEquals(v.view, view.value!)
                 )
                   v.zeroOut = true;
               }
@@ -130,8 +136,9 @@ export function extractSubsetUsage(
       } else if (fn === "subsetgetelementname" || fn === "subsetgetsize") {
         const sub = resolveArg(args[0], baseEnv);
         if (sub.resolved && sub.value !== undefined) {
-          const lc = sub.value.toLowerCase();
-          if (!iteratedSubsets.has(lc)) iteratedSubsets.set(lc, sub.value);
+          const subKey = tm1NameKey(sub.value);
+          if (!iteratedSubsets.has(subKey))
+            iteratedSubsets.set(subKey, sub.value);
         }
       } else {
         const access = classifyAccess(fn, "process");

@@ -5,7 +5,11 @@ import {
   normalizeTiSource,
   stripLineComment,
 } from "../ti-lex.js";
-import { splitDimensionHierarchy, tm1NameEquals } from "../tm1-name.js";
+import {
+  splitDimensionHierarchy,
+  tm1NameEquals,
+  tm1NameKey,
+} from "../tm1-name.js";
 import type { DataSourceEntry } from "./dataFlow.js";
 import { buildProcessEnv, resolveExpression } from "./variableEnv.js";
 
@@ -162,7 +166,7 @@ export function applyCodeDatasources(
   const unresolved: UnresolvedDatasource[] = [];
 
   const entries = stored.map((entry): DataSourceEntry => {
-    const code = byProcess.get(entry.name.toLowerCase());
+    const code = byProcess.get(tm1NameKey(entry.name));
     if (!code) return entry;
 
     const effectiveType =

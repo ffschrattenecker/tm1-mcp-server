@@ -8,6 +8,7 @@ import {
   type VarBinding,
 } from "./variableEnv.js";
 import { rethrowIfSystemic } from "../../tm1-client/services/fallback.js";
+import { tm1NameKey } from "../tm1-name.js";
 import { extractSubsetUsage, type SubsetUsage } from "./subsetUsage.js";
 import {
   extractCodeDatasource,
@@ -138,6 +139,8 @@ export interface UnresolvedCall {
 
 /** A subset-membership element arg (SubsetElementInsert/Add/Delete) whose element name could not be resolved to a literal. */
 interface UnresolvedElementRef {
+  /** Owning process under its TM1 name (the map key is tm1NameKey). */
+  process: string;
   section: RefSection;
   line: number;
   funcName: string; // SubsetElementInsert | SubsetElementAdd | SubsetElementDelete
@@ -152,31 +155,34 @@ export interface ReferenceIndex {
   byCube: Map<string, TmReference[]>;
   byDim: Map<string, TmReference[]>;
   byProcess: Map<string, TmReference[]>;
-  /** Process name (lowercased) → refs originating FROM that process (for call-graph downstream traversal). */
+  /** Process name (tm1NameKey) → refs originating FROM that process (for call-graph downstream traversal). */
   bySourceProcess: Map<string, TmReference[]>;
-  /** Process name (lowercased) → unresolved ExecuteProcess/RunProcess call sites (dynamic/param target). */
+  /** Process name (tm1NameKey) → unresolved ExecuteProcess/RunProcess call sites (dynamic/param target). */
   unresolvedCallsBySourceProcess: Map<string, UnresolvedCall[]>;
   /** elementKey(dim, element) → element references (subset-membership calls). */
   byElement: Map<string, TmReference[]>;
-  /** Process name (lowercased) → element args that could not be resolved to a literal. */
+  /** Process name (tm1NameKey) → element args that could not be resolved to a literal. */
   unresolvedElementRefsBySourceProcess: Map<string, UnresolvedElementRef[]>;
-  /** Process (lc) → subset (lc) → how that subset is used in the process (view assign / zero-out / loop). */
+  /** Process (tm1NameKey) → subset (tm1NameKey) → how that subset is used in the process (view assign / zero-out / loop). */
   subsetUsageByProcess: Map<string, Map<string, SubsetUsage>>;
-  /** Process name (lowercased) → declared param names (original casing). */
+  /** Process name (tm1NameKey) → declared param names (original casing). */
   processParams: Map<string, string[]>;
-  /** Process name (lowercased) → param-name → default value (string form), for root-env seeding. */
+  /** Process name (tm1NameKey) → param-name → default value (string form), for root-env seeding. */
   processDefaults: Map<string, Map<string, string>>;
-  /** Process name (lowercased) → Prolog-assigned datasource overrides. */
+  /** Process name (tm1NameKey) → Prolog-assigned datasource overrides. */
   codeDatasourceByProcess: Map<string, CodeDatasource>;
-  /** Chore name (lowercased) → ordered task list. */
+  /** Chore name (tm1NameKey) → ordered task list. */
   choreTasks: Map<string, ChoreTaskRef[]>;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Composite key for the byElement index: dimension + element, both lowercased. */
+/**
+ * Composite key for the byElement index: dimension + element, both tm1NameKey.
+ * The separator is unambiguous because tm1NameKey strips spaces.
+ */
 export function elementKey(dimension: string, element: string): string {
-  return `${dimension.toLowerCase()} ${element.toLowerCase()}`;
+  return `${tm1NameKey(dimension)} ${tm1NameKey(element)}`;
 }
 
 // ─── TI reference extraction (one section at a time) ─────────────────────────
@@ -649,7 +655,7 @@ export async function buildReferenceIndex(
       });
     }
     if (unresolvedOut.length > 0) {
-      const key = sourceName.toLowerCase();
+      const key = tm1NameKey(sourceName);
       const bucket = unresolvedCallsBySourceProcess.get(key) ?? [];
       for (const u of unresolvedOut) {
         bucket.push({
@@ -664,10 +670,11 @@ export async function buildReferenceIndex(
       unresolvedCallsBySourceProcess.set(key, bucket);
     }
     if (unresolvedElemOut.length > 0) {
-      const key = sourceName.toLowerCase();
+      const key = tm1NameKey(sourceName);
       const arr = unresolvedElementRefsBySourceProcess.get(key) ?? [];
       for (const u of unresolvedElemOut) {
         arr.push({
+          process: sourceName,
           section,
           line: u.line,
           funcName: u.funcName,
@@ -699,7 +706,7 @@ export async function buildReferenceIndex(
     pushTi(p.name, "epilog", p.epilog, env, sharedLiveVars);
 
     subsetUsageByProcess.set(
-      p.name.toLowerCase(),
+      tm1NameKey(p.name),
       extractSubsetUsage(combinedText, env),
     );
   }
@@ -733,10 +740,10 @@ export async function buildReferenceIndex(
     key: string,
     ref: TmReference,
   ) => {
-    const lc = key.toLowerCase();
-    const arr = m.get(lc) ?? [];
+    const k = tm1NameKey(key);
+    const arr = m.get(k) ?? [];
     arr.push(ref);
-    m.set(lc, arr);
+    m.set(k, arr);
   };
 
   for (const ref of all) {
@@ -768,7 +775,7 @@ export async function buildReferenceIndex(
   const processDefaults = new Map<string, Map<string, string>>();
   const codeDatasourceByProcess = new Map<string, CodeDatasource>();
   for (const p of processes) {
-    const key = p.name.toLowerCase();
+    const key = tm1NameKey(p.name);
     processParams.set(key, p.parameters ?? []);
     if (p.parameterDefaults && p.parameterDefaults.size > 0) {
       processDefaults.set(key, p.parameterDefaults);
@@ -784,7 +791,7 @@ export async function buildReferenceIndex(
     if (!c.name) {
       continue;
     }
-    choreTasks.set(c.name.toLowerCase(), c.tasks);
+    choreTasks.set(tm1NameKey(c.name), c.tasks);
   }
 
   return {
@@ -810,14 +817,14 @@ export function lookupReferences(
   targetKind: RefTargetKind,
   targetName: string,
 ): TmReference[] {
-  const lc = targetName.toLowerCase();
+  const key = tm1NameKey(targetName);
   switch (targetKind) {
     case "cube":
-      return idx.byCube.get(lc) ?? [];
+      return idx.byCube.get(key) ?? [];
     case "dimension":
-      return idx.byDim.get(lc) ?? [];
+      return idx.byDim.get(key) ?? [];
     case "process":
-      return idx.byProcess.get(lc) ?? [];
+      return idx.byProcess.get(key) ?? [];
     // byElement is keyed by elementKey(dim, element), a composite key this single-name
     // lookup can't build — callers needing element refs use idx.byElement directly.
     case "element":
