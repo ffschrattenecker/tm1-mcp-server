@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.2.2] - 2026-12-28
+
+### Security
+
+- **A password written inside a URL setting ended up in the log.** `TM1_BASE_URL`, `TM1_CAM_URL` and `TM1_IAM_URL` in the form `https://user:password@host` are now refused at startup, and startup errors no longer quote the CAM and IAM URLs. Requests to such a URL always failed, so nobody could log in this way. If you tried it, change that password and delete old log files.
+
 ## [12.2.1] - 2026-12-28
 
 ### Internal
