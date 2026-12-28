@@ -223,6 +223,62 @@ describe("maskSecretValues — value-oriented masking of free text", () => {
 
 // S8: `maskSecrets:false` is a MODEL-controlled opt-out of a security control.
 // The operator has to allow it out-of-band; default is deny.
+describe("maskSecretValues — request headers echoed by a server", () => {
+  const COOKIE =
+    "TM1SessionId=s3ss10n; TM1SessionId_Plan=s3ss10n; paSession=s3ss10n; lb=s3ss10n";
+  const headers = { cookie: COOKIE, authorization: "Basic s3ss10n==" };
+
+  it.each([
+    ["header lines", `Cookie: ${COOKIE}\r\nAuthorization: Basic s3ss10n==`],
+    ["JSON", JSON.stringify({ headers })],
+    ["indented JSON", JSON.stringify({ headers }, null, 2)],
+    ["JSON inside JSON", JSON.stringify({ m: JSON.stringify({ headers }) })],
+    ["raw header list", JSON.stringify(Object.entries(headers).flat())],
+    [
+      "Set-Cookie list",
+      JSON.stringify({ "set-cookie": COOKIE.split("; ").slice(0, 3) }),
+    ],
+    [
+      "parsed cookies",
+      JSON.stringify({ TM1SessionId: "s3ss10n", paSession: "s3ss10n" }),
+    ],
+    ["a bare cookie", "session TM1SessionId=s3ss10n is unknown"],
+  ])("masks them in %s", (_form, text) => {
+    const masked = maskSecretValues(text);
+    expect(masked).not.toContain("s3ss10n");
+    expect(masked).toContain("***");
+    expect(maskSecretValues(masked)).toBe(masked);
+  });
+
+  it("keeps the rest of the error readable", () => {
+    const text = JSON.stringify({ status: 500, headers, reason: "disk full" });
+    expect(JSON.parse(maskSecretValues(text))).toMatchObject({
+      status: 500,
+      reason: "disk full",
+    });
+  });
+
+  it.each([
+    "no TM1SessionId cookie found in response",
+    "Cookie: header is missing",
+    "Authorization failed for user admin",
+  ])("leaves %j alone", (text) => {
+    expect(maskSecretValues(text)).toBe(text);
+  });
+
+  it("stays fast on long hostile input", () => {
+    const started = performance.now();
+    for (const part of [
+      "cookie:",
+      "cookie=a",
+      "TM1SessionId_",
+      'Authorization"',
+    ])
+      maskSecretValues(part.repeat(20_000));
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
 describe("resolveMaskSecrets — the opt-out needs operator consent", () => {
   const original = process.env.TM1_ALLOW_UNMASKED_SECRETS;
   afterEach(() => {

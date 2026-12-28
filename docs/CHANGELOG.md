@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The TM1 session cookie and login header could reach the log and the tool output** when a server or gateway answered with a JSON error that repeats the request headers. They are now masked in JSON too, and gateway cookies such as `paSession` in every form.
+
 ## [12.2.2] - 2026-12-28
 
 ### Security

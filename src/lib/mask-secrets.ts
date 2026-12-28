@@ -37,6 +37,22 @@ export function isSecretName(name: string): boolean {
 const CONN_CREDENTIAL_RE =
   /\b(pwd|password|uid|user\s*id)(\s*=\s*)(\{[^}]*\}|[^;'"\r\n]*)/gi;
 
+// Request headers a server or gateway echoes in an error, as header lines or
+// as JSON (`"cookie":"a=b"`, `["Cookie","a=b"]`, also escaped once more).
+const HEADER_SEP = String.raw`["'\\\s:,=[]{1,12}`;
+const AUTH_HEADER_RE = new RegExp(
+  String.raw`\b(Authorization${HEADER_SEP}(?:Bearer|Basic|CAMNamespace|CAMPassport)\s+)[^\s"'\\,;]+`,
+  "gi",
+);
+// Every cookie value: behind a gateway the session is not only TM1SessionId.
+const COOKIE_HEADER_RE = new RegExp(
+  String.raw`\b((?:Set-)?Cookie${HEADER_SEP})([^\r\n"'\\]+)`,
+  "gi",
+);
+// The session cookies by name, wherever they turn up.
+const SESSION_COOKIE_RE =
+  /\b((?:TM1SessionId(?:_[^\s=;:"'\\]*)?|paSession)["'\\]*\s*[:=]\s*["'\\]*)[^\s;,"'\\}\]]+/gi;
+
 // Value-oriented sanitizer for arbitrary free text — error messages, server
 // responses, log lines. Distinct from maskSecretsDeep, which is KEY-oriented
 // and therefore blind to a credential embedded in a string: pino's redact
@@ -50,14 +66,13 @@ export function maskSecretValues(text: string): string {
   if (!text) return text;
   return text
     .replace(CONN_CREDENTIAL_RE, (_m, key, eq) => `${key}${eq}${MASK}`)
+    .replace(AUTH_HEADER_RE, (_m, prefix) => `${prefix}${MASK}`)
     .replace(
-      /\b(Authorization\s*:\s*(?:Bearer|Basic|CAMNamespace|CAMPassport)\s+)(\S+)/gi,
-      (_m, prefix) => `${prefix}${MASK}`,
+      COOKIE_HEADER_RE,
+      (_m, prefix, cookies: string) =>
+        prefix + cookies.replace(/=[^;,\s]+/g, `=${MASK}`),
     )
-    .replace(
-      /\b(Cookie\s*:\s*[^\r\n;]*TM1SessionId=)([^\r\n;\s]+)/gi,
-      (_m, prefix) => `${prefix}${MASK}`,
-    )
+    .replace(SESSION_COOKIE_RE, (_m, prefix) => `${prefix}${MASK}`)
     .replace(
       /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi,
       (_m, pre, _sec, at) => `${pre}${MASK}${at}`,
