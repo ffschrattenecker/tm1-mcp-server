@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.2.1] - 2026-12-28
+
+### Internal
+
+- Test suite only, the server behaves exactly as in 12.2.0: duplicate tests merged, and new tests for the rules lookup, the keep-alive race and `tm1_execute_mdx_set` paging.
+
 ## [12.2.0] - 2026-12-28
 
 ### Changed
