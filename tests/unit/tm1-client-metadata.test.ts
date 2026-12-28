@@ -3,7 +3,12 @@ import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
 
 import { makeTestConfig } from "../helpers/tm1-config.js";
-import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
+import {
+  mockEmpty,
+  mockResponse,
+  stubbedClient,
+} from "../helpers/client-harness.js";
+import { TM1ErrorCode } from "../../src/types.js";
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
@@ -93,6 +98,47 @@ describe("TM1Client – Metadata Methods", () => {
   });
 
   // ── getDimensions() ────────────────────────────────────────────────────────
+
+  describe("cubes.getRules()", () => {
+    it("returns the rules text and whether it has SKIPCHECK", async () => {
+      const rulesText = "SKIPCHECK;\n['A'] = N: 1;\nFEEDERS;";
+      fetchSpy.mockResolvedValueOnce(mockResponse({ value: rulesText }));
+
+      expect(await client.cubes.getRules("Sales")).toEqual({
+        cubeName: "Sales",
+        rulesText,
+        skipCheck: true,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // TM1 gives the same answers for a cube without rules and for no such
+    // cube, so each one has to be settled by probing for the cube.
+    it.each([
+      ["204", () => mockEmpty()],
+      ["404", () => mockResponse({ error: { message: "not found" } }, 404)],
+      ["empty text", () => mockResponse({ value: "" })],
+    ])("tells no rules from no cube on %s", async (_name, answer) => {
+      fetchSpy
+        .mockResolvedValueOnce(answer())
+        .mockResolvedValueOnce(mockResponse({ Name: "Sales" }));
+      expect(await client.cubes.getRules("Sales")).toEqual({
+        cubeName: "Sales",
+        rulesText: "",
+        skipCheck: false,
+      });
+
+      fetchSpy
+        .mockResolvedValueOnce(answer())
+        .mockResolvedValueOnce(
+          mockResponse({ error: { message: "not found" } }, 404),
+        );
+      await expect(client.cubes.getRules("Slaes")).rejects.toMatchObject({
+        code: TM1ErrorCode.NOT_FOUND,
+        message: "Cube 'Slaes' does not exist.",
+      });
+    });
+  });
 
   describe("dimensions.list()", () => {
     it("should return dimensions with name and hierarchy names, and an empty array when none exist", async () => {

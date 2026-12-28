@@ -7,6 +7,7 @@ import {
   mockResponse,
   stubbedClient,
 } from "../helpers/client-harness.js";
+import { UNBOUNDED_MAX_ITEMS } from "../../src/tools/pagination.js";
 import { registerExecuteMdxSet } from "../../src/tools/celldata/execute-mdx-set.js";
 
 describe("request shape: CellService.executeMdxSet()", () => {
@@ -159,6 +160,54 @@ describe("tm1_execute_mdx_set tool", () => {
       offset: 0,
       has_more: true,
       next_offset: 2,
+    });
+  });
+
+  it.each([
+    {
+      name: "a middle page",
+      args: { limit: 2, offset: 1 },
+      count: 2,
+      sent: { top: 2, skip: 1 },
+      page: { offset: 1, has_more: true, next_offset: 3 },
+    },
+    {
+      name: "a last page that ends on the total",
+      args: { limit: 2, offset: 2 },
+      count: 2,
+      sent: { top: 2, skip: 2 },
+      page: { offset: 2, has_more: false, next_offset: null },
+    },
+    {
+      name: "limit 0, which reads everything and ignores the offset",
+      args: { limit: 0, offset: 3 },
+      count: 4,
+      sent: { top: UNBOUNDED_MAX_ITEMS, skip: 0 },
+      page: { offset: 0, has_more: false, next_offset: null },
+    },
+  ])("pages through 4 tuples: $name", async ({ args, count, sent, page }) => {
+    const executeMdxSet = vi.fn().mockResolvedValue({
+      cardinality: 4,
+      tuples: Array.from({ length: count }, (_, i) => ({
+        ordinal: page.offset + i,
+        members: [{ name: `M${page.offset + i}` }],
+      })),
+    });
+    const call = captureParsedTool(registerExecuteMdxSet, {
+      cells: { executeMdxSet },
+    } as unknown as TM1Client);
+    const res = (await call({ mdx: "{[Time].Members}", ...args })) as {
+      content: Array<{ text: string }>;
+    };
+
+    expect(executeMdxSet).toHaveBeenCalledWith(
+      "{[Time].Members}",
+      expect.objectContaining(sent),
+    );
+    expect(JSON.parse(res.content[0].text)).toMatchObject({
+      total: 4,
+      count,
+      ...page,
     });
   });
 

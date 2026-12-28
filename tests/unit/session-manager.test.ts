@@ -539,6 +539,29 @@ describe("SessionManager", () => {
       expect(sm.isSessionActive()).toBe(true);
     });
 
+    it("keeps a session rotated while a stale keep-alive was on its way to a 401", async () => {
+      fetchSpy.mockResolvedValueOnce(login("sess1"));
+      let answerKeepAlive!: (r: Response) => void;
+      fetchSpy.mockImplementationOnce(
+        () => new Promise<Response>((resolve) => (answerKeepAlive = resolve)),
+      );
+      fetchSpy.mockResolvedValueOnce(mockFetchResponse({ status: 204 })); // tm1.Close
+      fetchSpy.mockResolvedValueOnce(login("sess2"));
+      // Only a redundant re-auth would get this far.
+      fetchSpy.mockResolvedValueOnce(mockFetchResponse({ status: 204 }));
+      fetchSpy.mockResolvedValueOnce(login("sess3"));
+
+      const sm = new SessionManager(makeTestConfig(), mockLogger);
+      await sm.authenticate();
+      const keepAlive = sm.keepAlive();
+      await sm.authenticate("sess1");
+      answerKeepAlive(mockFetchResponse({ ok: false, status: 401 }));
+      await keepAlive;
+
+      await expect(sm.ensureSession()).resolves.toBe("sess2");
+      expect(fetchSpy).toHaveBeenCalledTimes(4);
+    });
+
     it("should authenticate if no session exists when keepAlive is called", async () => {
       fetchSpy.mockResolvedValueOnce(login("fresh"));
 
