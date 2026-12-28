@@ -40,7 +40,7 @@ Supported keys: `TM1_PASSWORD`, `TM1_CLIENT_SECRET`, `TM1_ACCESS_TOKEN`, `TM1_AP
 
 - `TM1_CONNECTIONS=dev,test` narrows discovery to named folders. Set `TM1_CONNECTIONS_DIR` explicitly in your MCP config so a local `.env` with `TM1_BASE_URL` does not silently switch to single-connection mode.
 - With multiple connections, every tool gains a required `connection` string argument (omitted/optional for a single connection). `tm1_list_connections` lists status without calling TM1.
-- Connection keys (`TM1_BASE_URL`, `TM1_USER`, `TM1_MODE`, `TM1_VERSION`, v12/CAM keys) are read from each folder's `.env` only, never inherited from the process environment. Server-level keys (`TM1_LOG_*`, `TM1_MCP_*`, `TM1_TOOLSETS`, `TM1_TOOL_DISCOVERY`, `TM1_RESPONSE_MODE`, `TM1_MAX_RESPONSE_CHARS`, `TM1_LOCAL_FILE_ROOT`) are read from the process environment only.
+- Connection keys (`TM1_BASE_URL`, `TM1_USER`, `TM1_MODE`, `TM1_VERSION`, v12/CAM keys) are read from each folder's `.env` only, never inherited from the process environment. Server-level keys (`TM1_LOG_*`, `TM1_MCP_*`, `TM1_CONNECTIONS`, `TM1_CONNECTIONS_DIR`, `TM1_TOOLSETS`, `TM1_TOOL_DISCOVERY`, `TM1_RESPONSE_MODE`, `TM1_MAX_RESPONSE_CHARS`, `TM1_LOCAL_FILE_ROOT`, `TM1_ALLOW_UNMASKED_SECRETS`) are read from the process environment only.
 - Folders are rescanned on demand via `tm1_list_connections` or unknown connection names (no restart needed). Connections authenticate lazily on first call; a 401/403 stops further login attempts until `.env` or keychain changes.
 
 ## Modes & guardrails

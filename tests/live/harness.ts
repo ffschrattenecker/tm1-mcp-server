@@ -245,7 +245,7 @@ export async function restGet<T = any>(
   ) as T;
 }
 
-/** POST/PATCH/PUT/DELETE through tm1_rest_write. `confirm` defaults to the last key. */
+/** POST/PATCH/PUT/DELETE through tm1_rest_write. */
 export async function restWrite(
   h: LiveHarness,
   method: "POST" | "PATCH" | "PUT" | "DELETE",

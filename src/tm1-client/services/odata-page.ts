@@ -38,8 +38,7 @@ export function escapeOdataLiteral(value: string): string {
 /**
  * Entity-key segment for a URL path: `Cubes('${odataKey(name)}')`. Doubles `'`,
  * then percent-encodes, so `#`, `?`, `%`, `&` and `/` in a TM1 name stay inside
- * the key. The one encoder for every service — see scripts/check-conventions.mjs
- * (no-local-enc).
+ * the key. The one encoder for every service.
  */
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import type { RequestOptions, TM1HttpClient } from "../http.js";

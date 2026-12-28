@@ -1,6 +1,5 @@
-// Live check for the sandbox tools (tm1_create_sandbox, tm1_list_sandboxes,
-// tm1_compare_sandbox, tm1_discard_sandbox, tm1_publish_sandbox,
-// tm1_delete_sandbox) and the `sandbox` argument of tm1_write_cells and
+// Live check for the sandbox tools (tm1_list_sandboxes, tm1_manage_sandbox,
+// tm1_compare_sandbox, tm1_publish_sandbox) and the `sandbox` argument of tm1_write_cells and
 // tm1_execute_mdx. It records the REST contracts those calls put on the wire
 // and smoke-tests the feature against a real TM1 server, on two connections:
 //   - the default readwrite connection: a full write, compare, discard and

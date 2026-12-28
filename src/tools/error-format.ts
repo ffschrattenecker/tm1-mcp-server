@@ -195,7 +195,7 @@ export async function withToolHint<T>(
 
 // True when TM1 never said whether it ran the call: no answer at all (timeout,
 // lost or refused connection) or a 5xx. Deliberately narrow — an error raised
-// before anything was sent (validation, confirm) has neither mark.
+// before anything was sent (validation) has neither mark.
 export function isOutcomeUnknown(err: unknown): err is TM1Error {
   if (!(err instanceof TM1Error)) return false;
   if (err.httpStatus !== undefined) return err.httpStatus >= 500;

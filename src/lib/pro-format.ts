@@ -566,7 +566,7 @@ function serializeSection(
 // TM1 adds but that carry no portable information: 601 (version), 565 (the
 // server-encrypted password blob), 592, 593-598, 599, 800/801, 928, 603. They are only
 // required when re-uploading via legacy TM1 .pro tooling, not for repo round-trip via
-// tm1_import_pro_file.
+// tm1_import_process.
 export function serializeToPro(input: ProcessSerializeInput): string {
   const lines: string[] = [];
   lines.push(`602,${quote(input.name)}`);

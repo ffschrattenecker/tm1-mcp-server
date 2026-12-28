@@ -86,7 +86,7 @@ describe.skipIf(!LIVE_ENABLED)("live: set_cube_rules preflight", () => {
   it("an element deleted under a stored rule breaks it silently; the check_cube_rule sweep finds it", async () => {
     const rules =
       "SKIPCHECK;\n['Double'] = N: ['Amount'] * 2 + ['Spare', 'Amount'];\nFEEDERS;\n";
-    await h.ok("tm1_set_cube_rules", { cubeName: CUBE, confirm: CUBE, rules });
+    await h.ok("tm1_set_cube_rules", { cubeName: CUBE, rules });
     await h.ok("tm1_write_cells", {
       cubeName: CUBE,
       dimensions: [ROW, MEAS],

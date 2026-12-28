@@ -246,8 +246,8 @@ describe.skipIf(!LIVE_ENABLED)("live: process (TI development)", () => {
   });
 });
 
-// Deploy safety on the upsert path: the create/overwrite confirm, the install
-// preflight's element reference check, and the fragment marker.
+// Deploy safety on the upsert path: the install preflight's element reference
+// check and the fragment marker.
 describe.skipIf(!LIVE_ENABLED)("live: process deploy safety", () => {
   let h: LiveHarness;
   const PROC = `${SANDBOX}_PROC_DEPLOY`;

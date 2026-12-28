@@ -60,7 +60,7 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
 
   beforeAll(async () => {
     h = await getHarness();
-    // Leftover probe from an interrupted run: an overwrite needs confirm.
+    // Leftover probe from an interrupted run: drop it so the case creates it fresh.
     await dropIfExists(h, seg("Processes", PROBE_PROC));
 
     // ── Discover real cubes (with hasRules) and processes ──────────────────
@@ -264,7 +264,7 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
   });
 
   // ── check_feeders (v11 runtime, real cell) ──────────────────────────────
-  it("tm1_check_feeders: real cell in a rule-bearing cube", async () => {
+  it("tm1_trace_feeders: real cell in a rule-bearing cube", async () => {
     if (!sampleCube || !sampleElements) {
       // No rule cube with a discoverable populated cell — skip gracefully.
       return;
@@ -294,7 +294,7 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
   // made it skip its own body on a model without one (which is how it passed
   // against v12 while proving nothing). Needs only a cube one of whose
   // dimensions carries a second hierarchy.
-  it("tm1_check_feeders: Hier:Elem addresses an alternate hierarchy", async () => {
+  it("tm1_trace_feeders: Hier:Elem addresses an alternate hierarchy", async () => {
     const dimList = await restGet<
       Array<{ Name: string; Hierarchies: Array<{ Name: string }> }>
     >(h, "Dimensions?$select=Name&$expand=Hierarchies($select=Name)");

@@ -54,6 +54,71 @@
           "format": "string",
           "isRequired": false,
           "isSecret": false
+        },
+        {
+          "name": "TM1_INSTANCE",
+          "description": "TM1 v12 (PAE) instance name, set alongside TM1_DATABASE",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_DATABASE",
+          "description": "TM1 v12 (PAE) database name",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_AUTH_MODE",
+          "description": "TM1 v12 auth mode: s2s (default), basic, access_token, oidc, iam or saas",
+          "format": "string",
+          "default": "s2s",
+          "choices": ["s2s", "basic", "access_token", "oidc", "iam", "saas"],
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_CLIENT_ID",
+          "description": "Client ID for the v12 s2s auth mode",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_CLIENT_SECRET",
+          "description": "Client secret for the v12 s2s auth mode",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "TM1_ACCESS_TOKEN",
+          "description": "Bearer token for the v12 access_token and oidc auth modes",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "TM1_API_KEY",
+          "description": "API key for the v12 iam auth mode and for PA SaaS",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "TM1_IAM_URL",
+          "description": "IAM token endpoint for the v12 iam auth mode (https)",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TM1_TENANT",
+          "description": "PA SaaS tenant ID (TM1_AUTH_MODE=saas)",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
         }
       ]
     }

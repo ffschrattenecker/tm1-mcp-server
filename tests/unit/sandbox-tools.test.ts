@@ -1,11 +1,11 @@
-// The sandbox tools (tm1_list_sandboxes, tm1_create_sandbox,
-// tm1_compare_sandbox, tm1_discard_sandbox, tm1_delete_sandbox,
-// tm1_publish_sandbox) as handlers, against a fake TM1 client.
+// The sandbox tools (tm1_list_sandboxes, tm1_manage_sandbox,
+// tm1_compare_sandbox, tm1_publish_sandbox) as handlers, against a fake TM1
+// client.
 //
 // What this suite pins:
 //   - create, discard and delete refuse a name without TM1_SANDBOX_PREFIX in
 //     sandbox mode, before any TM1 call, and accept any name in readwrite;
-//   - publish is refused on a sandbox connection and needs confirm;
+//   - publish is refused on a sandbox connection;
 //   - every sandbox tool answers UNSUPPORTED_OPERATION naming
 //     DisableSandboxing=T when TM1 reports sandboxing off, and runs otherwise;
 //   - compare matches cells by coordinate, not by ordinal, and reads the
@@ -201,7 +201,7 @@ describe("create, discard and delete name the sandbox they may touch", () => {
   });
 });
 
-// ── publish and confirm ─────────────────────────────────────────────────────
+// ── publish ─────────────────────────────────────────────────────
 
 describe("tm1_publish_sandbox", () => {
   it("is refused on a sandbox connection, before any TM1 call", async () => {

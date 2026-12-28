@@ -240,7 +240,7 @@ describe.skipIf(!LIVE_ENABLED)("live: cube + cell/rules lifecycle", () => {
     expect(items.some((m) => m.cube === C1)).toBe(true);
   });
 
-  it("clear_cube wipes the cube (confirm required)", async () => {
+  it("tm1_clear_cube wipes the cube", async () => {
     const r = await h.call("tm1_clear_cube", {
       cubeName: C1,
     });

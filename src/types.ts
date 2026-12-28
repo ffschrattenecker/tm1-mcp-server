@@ -100,7 +100,7 @@ export function hintForCode(code: TM1ErrorCode | string): string {
     case TM1ErrorCode.UNSUPPORTED_OPERATION:
       return "TM1 server version may not support this. Call tm1_get_server_state to check the version.";
     case TM1ErrorCode.CONNECTION_FAILED:
-      return "TM1 server unreachable. Verify TM1_BASE_URL/TM1_HOST/TM1_PORT and that the service is running.";
+      return "TM1 server unreachable. Verify TM1_BASE_URL and that the service is running.";
     case TM1ErrorCode.LOCK_TIMEOUT:
       return "Request timed out — TM1 server may be waiting on an exclusive lock held by another session. Read Threads (v11) or Jobs (v12) with tm1_rest_read to diagnose. Retry after the blocking operation completes.";
     case TM1ErrorCode.RESPONSE_TOO_LARGE:
@@ -336,9 +336,9 @@ export interface ViewAxisSubsetRef {
   expression?: string | undefined;
 }
 
-// NOT derived from a Zod schema, on purpose. The similarly-named schemas in
-// src/tools/schemas/ describe a DIFFERENT payload, not the same one written
-// twice — merging them would force one side to carry the other's fields:
+// NOT derived from a Zod schema, on purpose. The similarly-named tool schemas
+// describe a DIFFERENT payload, not the same one written twice — merging them
+// would force one side to carry the other's fields:
 //   MdxResult / ViewResult  the client returns the whole cellset; the tools
 //                           publish a paginated envelope (items/offset/has_more)
 //                           because a wide view cannot cross the wire whole.

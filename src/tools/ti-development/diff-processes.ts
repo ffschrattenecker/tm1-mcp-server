@@ -116,7 +116,7 @@ export function diffIgnoredColumns(a: IgnoredColumn[], b: IgnoredColumn[]) {
   };
 }
 
-// Shared with tm1_diff_process_with_file so both diffs check the same fields.
+// Shared by tm1_diff_processes and tm1_upsert_process so both diffs check the same fields.
 export function diffDs(a: DataSource, b: DataSource) {
   const diffs: string[] = [];
   const fields: Array<keyof DataSource> = [

@@ -1,6 +1,5 @@
 // Install-time helpers shared by every tool that writes process code:
-// tm1_upsert_process, tm1_import_pro_file, tm1_import_process_from_git and
-// tm1_install_pro_bundle.
+// tm1_upsert_process, tm1_import_process and tm1_check_process_code.
 //
 // Opt-in syntax preflight delegates directly to TM1's native tm1.CompileProcess.
 import type { TM1Client } from "../../tm1-client.js";

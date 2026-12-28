@@ -4,7 +4,7 @@
 // User intent (verbatim): "bitte einen internen test implementieren der jedes
 // tool mit jeder funktionalität gegen den testserver live verprobt."
 //
-// Covers: tm1_update_chore, tm1_execute_chore, tm1_analyze_chore_graph
+// Covers: tm1_update_chore, tm1_execute_chore
 // (+ tm1_upsert_process for the prerequisite process). Create, activate,
 // deactivate and delete go through tm1_rest_write.
 //

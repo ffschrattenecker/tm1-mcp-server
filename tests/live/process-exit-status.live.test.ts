@@ -157,8 +157,8 @@ describe.skipIf(!LIVE_ENABLED)(
     beforeAll(async () => {
       h = await getHarness();
       // Leftovers from an interrupted run (idempotent — missing objects are fine).
-      // A leftover process would make the case's upsert an overwrite, which
-      // needs confirm and fails every case before it tests anything.
+      // A leftover process would make the case's upsert an overwrite, not a
+      // create.
       await cleanup();
 
       // E1 carries the marker. E2 exists ONLY so the consolidation C1 can roll

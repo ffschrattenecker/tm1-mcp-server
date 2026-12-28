@@ -370,7 +370,7 @@ describe("variable position validation across upsert, check, and git", () => {
   });
 });
 
-describe("tm1_install_pro_bundle case/space-insensitive lookup & error processName", () => {
+describe("tm1_import_process case/space-insensitive lookup & error processName", () => {
   let tmpDir: string;
   const savedAllowPaths = process.env.TM1_LOCAL_FILE_ROOT;
   beforeEach(() => {

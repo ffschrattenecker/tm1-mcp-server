@@ -9,8 +9,8 @@ import { z } from "zod";
 // keep paging" rather than a response nobody can read.
 export const UNBOUNDED_MAX_ITEMS = 5000;
 
-// Descriptions are deliberately terse: this block is inlined into 19 tool input
-// schemas, so every byte is paid 19x in every `tools/list` payload. Anything
+// Descriptions are deliberately terse: this block is inlined into every paged
+// tool's input schema, so every byte is paid in each `tools/list` payload. Anything
 // JSON Schema already emits structurally (`default`, `minimum`, `maximum`) is
 // NOT repeated in prose — only semantics the schema cannot express (0 = all
 // and its cap) stay in the text.
@@ -22,10 +22,9 @@ export const PAGINATION_SCHEMA = {
     .max(500)
     .optional()
     .default(50)
-    // Terse on purpose: this string ships 19x in every tools/list (see the
-    // note above and the 60-char gate in tests/unit/pagination.test.ts). The
-    // cap is not expressible in JSON Schema — it only applies to 0 — so it has
-    // to be prose, but short prose.
+    // Terse on purpose: this string ships in every paged tools/list (see the
+    // note above). The cap is not expressible in JSON Schema — it only applies
+    // to 0 — so it has to be prose, but short prose.
     .describe(`Page size; 0 = all, capped ${UNBOUNDED_MAX_ITEMS}.`),
   offset: z
     .number()

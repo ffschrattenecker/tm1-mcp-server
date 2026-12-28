@@ -11,8 +11,7 @@
 //     ...
 //   }
 //
-// Resolve before any confirm check or service call so both see the effective
-// name. Tools whose hierarchy is the subject of a create/delete keep the field
+// Resolve before any service call so it sees the effective name. Tools whose hierarchy is the subject of a create/delete keep the field
 // required: the default hierarchy cannot be created or deleted on its own.
 import { z } from "zod";
 

@@ -33,6 +33,16 @@ The `.pro` and git round-trip tools (`tm1_import_process`, `tm1_export_process`,
 `src/lib/pro-format.ts` handles tabs (572-575), parameters (560/561/590/637),
 variables (577-582) and datasource (562-589).
 
+With `TM1_TOOL_DISCOVERY=search` the list below is not what the client sees.
+The client gets the pinned tools (`tm1_list_connections`, `tm1_rest_read`,
+`tm1_execute_mdx`, plus `tm1_execute_process` and `tm1_execute_chore` with MCP
+Tasks) and four meta-tools that are not in this list:
+`tm1_search_tools` (ranked search over name, description and keywords),
+`tm1_describe_tool` (one tool's full description, annotations and input schema),
+`tm1_call_read_tool` (dispatches any read-only tool) and `tm1_call_write_tool`
+(dispatches mutating tools; omitted when writes are not enabled). Settings are in
+[CONFIGURATION.md](CONFIGURATION.md).
+
 <!-- TOOLS-AUTOGEN:START -->
 
 ## Tools (56)

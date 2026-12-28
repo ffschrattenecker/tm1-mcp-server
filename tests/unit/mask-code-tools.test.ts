@@ -231,7 +231,7 @@ describe("code-reading tools mask inline ODBC credentials", () => {
   );
 });
 
-describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () => {
+describe("tm1_export_process writeToDir and writeToFile persistence", () => {
   const client = SALES;
   let root: string;
   let prevRoot: string | undefined;
@@ -330,7 +330,7 @@ describe("tm1_export_process_to_git writeToDir and writeToFile persistence", () 
   });
 });
 
-describe("tm1_diff_process_with_file masks both sides before diffing", () => {
+describe("tm1_diff_processes masks both sides before diffing", () => {
   // Installed and file differ ONLY in the ODBC password. Masking both sides
   // collapses them to the same literal, so the tab reports identical.
   const client = clientWith({ "Load.Sales": { prolog: ODBC("INSTALLED_Pw") } });
@@ -372,8 +372,8 @@ describe("tm1_diff_process_with_file masks both sides before diffing", () => {
 });
 
 // L5: summary mode drops the tab bodies and reports line metrics instead
-// (mirrors tm1_get_all_cube_rules summary mode).
-describe("tm1_get_all_processes_code summary mode", () => {
+// (mirrors tm1_get_cube_rules summary mode).
+describe("tm1_get_process summary mode", () => {
   const prolog = ["# header", "# more header", ODBC("Sum_Pw!"), "x = 1;"].join(
     "\n",
   );

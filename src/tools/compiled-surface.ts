@@ -1,7 +1,7 @@
 // Memoized tool registry + pre-serialized slimmed `tools/list` payload.
 //
 // In stateless HTTP mode every incoming POST gets a fresh McpServer instance.
-// Re-running 67 Zod -> JSON-Schema conversions + slimming on every HTTP request
+// Re-running every Zod -> JSON-Schema conversion + slimming on every HTTP request
 // wastes CPU and allocations. This module compiles the tool surface ONCE per
 // `(registry, registry.revision, mode, toolsets, responseMode, maxResponseChars)`
 // and attaches cached `tools/list`, `tools/call`, and `tasks/*` handlers onto
