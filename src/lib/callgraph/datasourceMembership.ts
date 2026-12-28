@@ -10,6 +10,7 @@ export type MembershipVia =
   | "view-mdx"
   | "view-native-title"
   | "view-native-expr"
+  | "view-native-list"
   | "view-native-computed"
   | "subset-static"
   | "subset-mdx";
@@ -235,6 +236,9 @@ export async function buildDatasourceMembership(
                 ax.subsetName,
               );
               applySubset(ds.name, sub);
+            } else if (ax.elements && ax.dimensionName) {
+              for (const el of ax.elements)
+                addMember(ds.name, ax.dimensionName, el, "view-native-list");
             }
           }
         }

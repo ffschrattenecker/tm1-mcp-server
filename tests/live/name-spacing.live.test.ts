@@ -22,8 +22,11 @@ const CUBE = `${SANDBOX} SP Cube`;
 const VIEW = "Year View";
 const SUBSET = "Year Subset";
 const ELEMENT = "Total Year";
+const LIST_VIEW = "List View";
+const LIST_ELEMENT = "Other Year";
 const LOADER = `${SANDBOX} SP Loader`;
 const READER = `${SANDBOX} SP Reader`;
+const LIST_READER = `${SANDBOX} SP List Reader`;
 const MASTER = `${SANDBOX} SP Master`;
 const CHORE = `${SANDBOX} SP Chore`;
 
@@ -43,7 +46,7 @@ describe.skipIf(!LIVE_ENABLED)("live: names spelled with other spaces", () => {
 
   const cleanup = async () => {
     await dropIfExists(h, seg("Chores", CHORE));
-    for (const p of [MASTER, READER, LOADER])
+    for (const p of [MASTER, READER, LIST_READER, LOADER])
       await dropIfExists(h, seg("Processes", p));
     await dropIfExists(h, seg("Cubes", CUBE));
     await dropIfExists(h, seg("Dimensions", TIME));
@@ -54,7 +57,7 @@ describe.skipIf(!LIVE_ENABLED)("live: names spelled with other spaces", () => {
     h = await getHarness();
     await cleanup();
     await createDimension(h, ROW, ["R1"]);
-    await createDimension(h, TIME, [ELEMENT, "Other Year"]);
+    await createDimension(h, TIME, [ELEMENT, LIST_ELEMENT]);
     await createCube(h, CUBE, [ROW, TIME]);
     await restWrite(h, "POST", `${hier(TIME)}/Subsets`, {
       Name: SUBSET,
@@ -71,6 +74,16 @@ describe.skipIf(!LIVE_ENABLED)("live: names spelled with other spaces", () => {
       SuppressEmptyColumns: false,
       SuppressEmptyRows: false,
     });
+    // The same shape with an unnamed element list instead of a subset.
+    await restWrite(h, "POST", `${seg("Cubes", CUBE)}/Views`, {
+      "@odata.type": "#ibm.tm1.api.v1.NativeView",
+      Name: LIST_VIEW,
+      Rows: [explicitSubset(ROW, "R1")],
+      Columns: [explicitSubset(TIME, LIST_ELEMENT)],
+      Titles: [],
+      SuppressEmptyColumns: false,
+      SuppressEmptyRows: false,
+    });
     await h.ok("tm1_upsert_process", {
       processName: LOADER,
       prolog: [
@@ -79,14 +92,19 @@ describe.skipIf(!LIVE_ENABLED)("live: names spelled with other spaces", () => {
         `SubsetElementInsert('${tight(TIME)}', 'zTmp', '${tight(ELEMENT)}', 1);`,
       ].join("\n"),
     });
-    await h.ok("tm1_upsert_process", {
-      processName: READER,
-      prolog: [
-        "DataSourceType = 'VIEW';",
-        `DataSourceNameForServer = '${tight(CUBE)}';`,
-        `DataSourceCubeView = '${tight(VIEW)}';`,
-      ].join("\n"),
-    });
+    for (const [processName, view] of [
+      [READER, VIEW],
+      [LIST_READER, LIST_VIEW],
+    ] as const) {
+      await h.ok("tm1_upsert_process", {
+        processName,
+        prolog: [
+          "DataSourceType = 'VIEW';",
+          `DataSourceNameForServer = '${tight(CUBE)}';`,
+          `DataSourceCubeView = '${tight(view)}';`,
+        ].join("\n"),
+      });
+    }
     await h.ok("tm1_upsert_process", {
       processName: MASTER,
       prolog: `ExecuteProcess('${tight(LOADER)}');`,
@@ -131,11 +149,27 @@ describe.skipIf(!LIVE_ENABLED)("live: names spelled with other spaces", () => {
       const of = (rows: Array<{ process: string }>) =>
         rows.map((p) => p.process);
       expect(of(r.json.upstream)).toEqual([LOADER]);
-      expect(of(r.json.downstream)).toEqual([READER]);
+      expect(of(r.json.downstream)).toEqual([LIST_READER, READER]);
       // LOADER names the element in code, READER reaches it through the view.
       expect(of(r.json.element.processes).sort()).toEqual([LOADER, READER]);
     },
   );
+
+  it("trace_data_flow resolves a view axis that is an unnamed element list", async () => {
+    const r = await h.ok("tm1_trace_data_flow", {
+      cubeName: CUBE,
+      dimension: TIME,
+      element: LIST_ELEMENT,
+    });
+    expect(r.json.element.processes).toEqual([
+      {
+        process: LIST_READER,
+        funcNames: [],
+        access: ["source"],
+        via: ["view-native-list"],
+      },
+    ]);
+  });
 
   it("analyze_callgraph follows calls in both directions", async () => {
     const down = await h.ok("tm1_analyze_callgraph", {

@@ -29,7 +29,7 @@ export const registerTraceDataFlow = defineTool({
     "Combines code-level CellGet/CellPut/DB access with each process's datasource, so view-sourced reads",
     "(a TM1CubeView datasource with no CellGet in the code) are caught too.",
     "Each touching process is tagged access=source|write|zero-out|indeterminate so a zero-out is not mistaken for a read-source.",
-    "Element tracing also resolves stored view/subset datasources (native-view titles + static subsets exactly; MDX views/subsets by literal member; computed selectors are flagged, not resolved).",
+    "Element tracing also resolves stored view/subset datasources (native-view titles, element lists + static subsets exactly; MDX views/subsets by literal member; computed selectors are flagged, not resolved).",
     "With resolveComputed=true, computed native-view axis selectors are resolved to exact members (via 'view-native-computed'); otherwise they stay flagged in computedInProcesses.",
   ],
   annotations: READ_ONLY,

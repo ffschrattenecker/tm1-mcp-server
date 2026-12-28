@@ -91,6 +91,7 @@ export class ViewService {
       Name?: string;
       Expression?: string;
       Hierarchy?: { Name?: string; Dimension?: { Name?: string } };
+      Elements?: Array<{ Name: string }>;
     };
     type RawAxis = { Subset?: RawSubset };
     type RawTitle = RawAxis & { Selected?: { Name?: string } };
@@ -161,7 +162,8 @@ export class ViewService {
       `Columns/${subsetExpand}`,
       `Rows/${subsetExpand}`,
     ].join(",");
-    const nativePath = `/api/v1/Cubes('${odataKey(cubeName)}')/${resolvedSeg}('${odataKey(viewName)}')/tm1.NativeView?$expand=${nativeExpand}`;
+    const nativeBase = `/api/v1/Cubes('${odataKey(cubeName)}')/${resolvedSeg}('${odataKey(viewName)}')/tm1.NativeView`;
+    const nativePath = `${nativeBase}?$expand=${nativeExpand}`;
 
     let native: RawNative;
     try {
@@ -179,6 +181,30 @@ export class ViewService {
       throw e;
     }
 
+    // An unnamed element list is described by nothing but its members. They are
+    // fetched only when a view has one: expanding Elements above would also
+    // load every member of the named subsets.
+    const isUnnamedList = (a: RawAxis) =>
+      a.Subset !== undefined && !a.Subset.Name && !a.Subset.Expression;
+    const listAxes = (["Columns", "Rows"] as const).filter((axis) =>
+      native[axis]?.some(isUnnamedList),
+    );
+    if (listAxes.length > 0) {
+      const lists = await this.http.request<RawNative>(
+        "GET",
+        `${nativeBase}?$expand=${listAxes
+          .map((axis) => `${axis}/Subset($expand=Elements($select=Name))`)
+          .join(",")}`,
+      );
+      for (const axis of listAxes) {
+        native[axis]?.forEach((a, i) => {
+          const elements = lists[axis]?.[i]?.Subset?.Elements;
+          if (elements && a.Subset && isUnnamedList(a))
+            a.Subset.Elements = elements;
+        });
+      }
+    }
+
     const mapAxis = (a: RawAxis) => {
       const s = a.Subset ?? {};
       return {
@@ -187,6 +213,7 @@ export class ViewService {
         subsetName: s.Name && s.Name.length > 0 ? s.Name : undefined,
         expression:
           s.Expression && s.Expression.length > 0 ? s.Expression : undefined,
+        ...(s.Elements ? { elements: s.Elements.map((e) => e.Name) } : {}),
       };
     };
     const mapTitle = (t: RawTitle) => ({

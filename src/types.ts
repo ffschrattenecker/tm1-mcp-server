@@ -334,6 +334,8 @@ export interface ViewAxisSubsetRef {
   hierarchyName?: string | undefined;
   subsetName?: string | undefined;
   expression?: string | undefined;
+  /** Members of an unnamed element list (no subsetName, no expression). */
+  elements?: string[] | undefined;
 }
 
 // NOT derived from a Zod schema, on purpose. The similarly-named tool schemas

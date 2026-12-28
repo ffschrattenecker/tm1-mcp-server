@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **`tm1_trace_data_flow` and `tm1_analyze_callgraph` missed references spelled with different spaces**: `Total Year` and `totalyear` are one name to TM1 and now match. `unresolvedInProcesses` lists process names as TM1 spells them instead of lowercased.
+- **`tm1_trace_data_flow` skipped views whose rows or columns are an unnamed list of elements**, without saying so. Their elements are now read and reported with `via: "view-native-list"`.
 - **Log lines written just before exit** could be lost. A `TM1_LOG_FILE` that cannot be opened now logs a warning instead of ending the server.
 - **The "server unreachable" hint** named `TM1_HOST` and `TM1_PORT`, which do not exist.
 - **`server.json`** lacked the v12 and SaaS variables.
