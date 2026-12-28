@@ -154,6 +154,73 @@ describe("loadConfig", () => {
     expect(config.password).toBe("");
   });
 
+  describe("credentials inside a URL setting", () => {
+    const CAM = {
+      TM1_BASE_URL: REQUIRED.TM1_BASE_URL,
+      TM1_SECRETS: "keychain",
+      TM1_CAM_NAMESPACE: "ns",
+      TM1_CAM_TOKEN_FIELD: "token",
+      TM1_ENTRA_TENANT: "t",
+      TM1_ENTRA_CLIENT_ID: "c",
+      TM1_ENTRA_SCOPE: "s",
+    };
+    const IAM = { ...S2S, TM1_AUTH_MODE: "iam", TM1_API_KEY: "k3y" };
+    const settings: Array<[string, Record<string, string>]> = [
+      ["TM1_BASE_URL", REQUIRED],
+      ["TM1_CAM_URL", CAM],
+      ["TM1_IAM_URL", IAM],
+    ];
+    const messageFor = (env: Record<string, string>): string => {
+      try {
+        loadConfig(env);
+      } catch (err) {
+        return (err as Error).message;
+      }
+      return "";
+    };
+
+    it.each(
+      settings.flatMap(([name, env]) =>
+        [
+          "https://user:hunter2@host:8010",
+          "http://user:hunter2@host",
+          "user:hunter2@host",
+          "https://user:hunter2/x@host",
+          "user:hunter2/x@host",
+        ].map((url) => [name, url, env] as const),
+      ),
+    )("refuses %s=%s without repeating it", (name, url, env) => {
+      const message = messageFor({ ...env, [name]: url });
+      expect(message).toMatch(new RegExp(`^${name} must not contain`));
+      expect(message).not.toContain("hunter2");
+    });
+
+    it.each(settings)(
+      "accepts an @ in the path or query of %s",
+      (name, env) => {
+        for (const url of ["https://host/a@b", "https://host/?x=a@b"]) {
+          expect(messageFor({ ...env, [name]: url })).toBe("");
+        }
+      },
+    );
+
+    it("ignores TM1_IAM_URL in a mode that does not use it", () => {
+      const env = { ...S2S, TM1_IAM_URL: "https://user:hunter2@host" };
+      expect(messageFor(env)).toBe("");
+    });
+
+    it.each([
+      ["TM1_CAM_URL", CAM],
+      ["TM1_IAM_URL", IAM],
+    ])("does not quote a rejected %s", (name, env) => {
+      for (const url of ["hunter2", "http://host/?key=hunter2"]) {
+        const message = messageFor({ ...env, [name]: url });
+        expect(message).toContain(name);
+        expect(message).not.toContain("hunter2");
+      }
+    });
+  });
+
   describe("TM1_ENVIRONMENT", () => {
     it("is undefined when unset and leaves TM1_MODE alone", () => {
       const c = loadConfig({ ...REQUIRED, TM1_MODE: "readwrite" });

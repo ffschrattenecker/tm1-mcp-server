@@ -121,6 +121,27 @@ export interface CamTokenConfig {
   refreshToken?: string | undefined;
 }
 
+/**
+ * Refuse a user name or password inside a URL setting: URLs are logged and
+ * quoted in errors, and fetch rejects such a URL anyway. `user:pw@host` and a
+ * password with a slash do not parse as user info, so an "@" in anything but a
+ * valid http(s) URL counts too. Never quotes the value.
+ */
+function refuseUrlCredentials(name: string, raw: string | undefined): void {
+  if (!raw?.includes("@")) return;
+  try {
+    const url = new URL(raw);
+    const isHttp = url.protocol === "https:" || url.protocol === "http:";
+    if (isHttp && !url.username && !url.password) return;
+  } catch {
+    // falls through to the error below
+  }
+  throw new Error(
+    `${name} must not contain a user name or password (user:password@host). ` +
+      "Remove them from the URL and use the login settings of this connection.",
+  );
+}
+
 const CAM_TOKEN_KEYS = [
   "TM1_CAM_URL",
   "TM1_CAM_NAMESPACE",
@@ -138,6 +159,7 @@ function loadCamTokenConfig(
   env: NodeJS.ProcessEnv,
 ): CamTokenConfig | undefined {
   if (!env.TM1_CAM_URL?.trim()) return undefined;
+  refuseUrlCredentials("TM1_CAM_URL", env.TM1_CAM_URL);
   const missing = CAM_TOKEN_KEYS.filter((key) => !env[key]?.trim());
   if (missing.length > 0) {
     throw new Error(
@@ -165,7 +187,9 @@ function loadCamTokenConfig(
   try {
     parsedCam = new URL(camUrl);
   } catch {
-    throw new Error(`Invalid TM1_CAM_URL: "${env.TM1_CAM_URL}".`);
+    throw new Error(
+      "Invalid TM1_CAM_URL: expected a full URL such as https://host:9300.",
+    );
   }
   const camHost = parsedCam.hostname.toLowerCase();
   const camLoopback =
@@ -175,7 +199,7 @@ function loadCamTokenConfig(
     !(parsedCam.protocol === "http:" && camLoopback)
   ) {
     throw new Error(
-      `TM1_CAM_URL must use https:// (http:// is allowed only for loopback): "${env.TM1_CAM_URL}".`,
+      "TM1_CAM_URL must use https:// (http:// is allowed only for loopback).",
     );
   }
   return {
@@ -421,6 +445,7 @@ export function loadConfig(
 ): TM1Config {
   const deferred = options.deferSecrets === true;
   const baseUrl = env.TM1_BASE_URL;
+  refuseUrlCredentials("TM1_BASE_URL", baseUrl);
   const user = env.TM1_USER;
   const password = env.TM1_PASSWORD;
 
@@ -624,11 +649,14 @@ export function loadConfig(
     apiKey = env.TM1_API_KEY || undefined;
     iamUrl = env.TM1_IAM_URL?.trim() || undefined;
     if (iamUrl) {
+      if (authMode === "iam") refuseUrlCredentials("TM1_IAM_URL", iamUrl);
       let parsedIam: URL;
       try {
         parsedIam = new URL(iamUrl);
       } catch {
-        throw new Error(`Invalid TM1_IAM_URL: "${env.TM1_IAM_URL}".`);
+        throw new Error(
+          "Invalid TM1_IAM_URL: expected a full URL such as https://host/path.",
+        );
       }
       const iamHost = parsedIam.hostname.toLowerCase();
       const iamLoopback =
@@ -640,7 +668,7 @@ export function loadConfig(
         !(parsedIam.protocol === "http:" && iamLoopback)
       ) {
         throw new Error(
-          `TM1_IAM_URL must use https:// (http:// is allowed only for loopback): "${env.TM1_IAM_URL}".`,
+          "TM1_IAM_URL must use https:// (http:// is allowed only for loopback).",
         );
       }
     }
