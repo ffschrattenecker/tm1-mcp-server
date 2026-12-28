@@ -34,10 +34,62 @@ function redactPaths(): string[] {
   return paths;
 }
 
+const FLUSH_TIMEOUT_MS = 2000;
+
+type Sink = pino.DestinationStream & { flush(cb: () => void): void };
+
+// Direct fd/file destination, no worker thread. sync:false keeps a stalled
+// pipe from blocking the event loop. minLength:1 makes flush() wait for the
+// pending write (with the default 0 it returns at once). A failed open or
+// write disables only this sink; the server keeps running.
+function sink(dest: number | string, onError: (err: Error) => void): Sink {
+  const stream = pino.destination({ dest, sync: false, minLength: 1 });
+  // pino's exit hook calls flushSync, which blocks on a full pipe. Shutdown
+  // uses the bounded flushLogs() instead. On Windows a parent that keeps stderr
+  // open but never reads it still stalls process.exit: Node waits for the
+  // pending write.
+  stream.flushSync = () => undefined;
+  let disabled = false;
+  stream.on("error", (err: Error) => {
+    if (disabled) return;
+    disabled = true;
+    onError(err);
+  });
+  return {
+    write(msg: string) {
+      if (!disabled) stream.write(msg);
+    },
+    flush(cb: () => void) {
+      if (disabled) cb();
+      else stream.flush(() => cb());
+    },
+  };
+}
+
+// Waits for buffered lines to reach stderr and the log file, for at most
+// timeoutMs. Call before process.exit. Never rejects.
+export function flushLogs(
+  logger: pino.Logger,
+  timeoutMs = FLUSH_TIMEOUT_MS,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    try {
+      logger.flush(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
 export function createLogger(
   config: Pick<TM1Config, "logLevel" | "logFile">,
   // Test-only: inject an in-memory destination to assert on real output. When
-  // omitted (production), logs go to stderr (+ optional file) via a transport.
+  // omitted (production), logs go to stderr (+ optional file) directly.
   // Redaction is configured on the pino instance itself, so it applies to any
   // destination — tests that drive this function exercise the real mask config.
   destination?: pino.DestinationStream,
@@ -56,23 +108,32 @@ export function createLogger(
     return pino(options, destination);
   }
 
-  const targets: pino.TransportTargetOptions[] = [];
-
   // Always log to stderr so stdout stays clean for MCP stdio transport
-  targets.push({
-    target: "pino/file",
-    options: { destination: 2 }, // fd 2 = stderr
-    level: config.logLevel,
-  });
-
-  // Optional file output
-  if (config.logFile) {
-    targets.push({
-      target: "pino/file",
-      options: { destination: config.logFile },
-      level: config.logLevel,
-    });
+  const stderr = sink(2, () => undefined); // fd 2 = stderr
+  if (!config.logFile) {
+    return pino(options, stderr);
   }
 
-  return pino(options, pino.transport({ targets }));
+  const file = sink(config.logFile, (err) => {
+    logger.warn({ err }, "TM1_LOG_FILE unusable, file logging disabled");
+  });
+  const streams = Object.assign(
+    pino.multistream([
+      { level: config.logLevel, stream: stderr },
+      { level: config.logLevel, stream: file },
+    ]),
+    {
+      // pino's logger.flush() needs flush() on the stream it writes to.
+      flush(cb: () => void) {
+        let pending = 2;
+        const done = () => {
+          if (--pending === 0) cb();
+        };
+        stderr.flush(done);
+        file.flush(done);
+      },
+    },
+  );
+  const logger = pino(options, streams);
+  return logger;
 }

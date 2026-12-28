@@ -6,9 +6,12 @@ import type pino from "pino";
 import { loadServerSettings } from "./config.js";
 import { ConnectionRegistry } from "./connections.js";
 import { buildMcpServer } from "./build-mcp-server.js";
-import { createLogger } from "./logger.js";
+import { createLogger, flushLogs } from "./logger.js";
 import { startHttpTransport } from "./http-transport.js";
 import { Tm1TaskManager } from "./tasks/tm1-task-manager.js";
+
+// Set once the logger exists, so the fatal-error path can flush it.
+let activeLogger: pino.Logger | undefined;
 
 // stdio transport: serves both 2026-07-28 and 2025-era MCP clients.
 function startStdioTransport(
@@ -43,11 +46,13 @@ async function main(): Promise<void> {
 
   const settings = loadServerSettings();
   const logger = createLogger(settings);
+  activeLogger = logger;
 
   logger.info("Starting TM1 MCP Server");
 
   // One registry for every configured connection (see ./connections.ts).
-  // Clients are built lazily on first use, so startup costs no TM1 logins.
+  // Clients are built lazily on first use; the one exception is a single
+  // connection, warmed up below so a bad connection shows at startup.
   const registry = ConnectionRegistry.fromEnvironment(process.env, logger);
   for (const c of registry.status()) {
     if (c.configError) {
@@ -104,6 +109,7 @@ async function main(): Promise<void> {
       logger.error({ err }, "Error closing transport");
     }
     await registry.disconnectAll();
+    await flushLogs(logger);
     process.exit(exitCode);
   };
 
@@ -137,7 +143,8 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("Fatal error starting TM1 MCP Server:", err);
+  if (activeLogger) await flushLogs(activeLogger);
   process.exit(1);
 });
