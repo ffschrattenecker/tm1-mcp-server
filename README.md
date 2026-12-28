@@ -64,8 +64,6 @@ Export, import, and diff `.pro` files or split `{name}.json` + `{name}.ti` pairs
 
 Tagging a connection `TM1_ENVIRONMENT=prod` locks it to read-only even under `readwrite` (unless `TM1_ALLOW_PROD_WRITES=true`). One process can serve multiple TM1 servers via separate `.env` folders, runs under one TM1 identity per connection, and defaults to **stdio** (set `TM1_MCP_TRANSPORT=http` for Streamable HTTP).
 
-One TM1 quirk to know: `tm1_execute_process` and `tm1_save_data` return an explicit `outcome` (`succeeded`, `completed_with_errors`, `rolled_back`, `indeterminate`). With `completed_with_errors`, TM1 still committed — don't blindly retry.
-
 ---
 
 ### More
