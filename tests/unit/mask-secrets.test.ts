@@ -225,11 +225,17 @@ describe("maskSecretValues — value-oriented masking of free text", () => {
 // The operator has to allow it out-of-band; default is deny.
 describe("maskSecretValues — request headers echoed by a server", () => {
   const COOKIE =
-    "TM1SessionId=s3ss10n; TM1SessionId_Plan=s3ss10n; paSession=s3ss10n; lb=s3ss10n";
-  const headers = { cookie: COOKIE, authorization: "Basic s3ss10n==" };
+    "TM1SessionId=s3ss10n-0123456789; TM1SessionId_Plan=s3ss10n-0123456789; paSession=s3ss10n-0123456789; lb=s3ss10n-0123456789";
+  const headers = {
+    cookie: COOKIE,
+    authorization: "Basic s3ss10n-0123456789==",
+  };
 
   it.each([
-    ["header lines", `Cookie: ${COOKIE}\r\nAuthorization: Basic s3ss10n==`],
+    [
+      "header lines",
+      `Cookie: ${COOKIE}\r\nAuthorization: Basic s3ss10n-0123456789==`,
+    ],
     ["JSON", JSON.stringify({ headers })],
     ["indented JSON", JSON.stringify({ headers }, null, 2)],
     ["JSON inside JSON", JSON.stringify({ m: JSON.stringify({ headers }) })],
@@ -240,9 +246,12 @@ describe("maskSecretValues — request headers echoed by a server", () => {
     ],
     [
       "parsed cookies",
-      JSON.stringify({ TM1SessionId: "s3ss10n", paSession: "s3ss10n" }),
+      JSON.stringify({
+        TM1SessionId: "s3ss10n-0123456789",
+        paSession: "s3ss10n-0123456789",
+      }),
     ],
-    ["a bare cookie", "session TM1SessionId=s3ss10n is unknown"],
+    ["a bare cookie", "session TM1SessionId=s3ss10n-0123456789 is unknown"],
   ])("masks them in %s", (_form, text) => {
     const masked = maskSecretValues(text);
     expect(masked).not.toContain("s3ss10n");
@@ -277,6 +286,47 @@ describe("maskSecretValues — request headers echoed by a server", () => {
       maskSecretValues(part.repeat(20_000));
     expect(performance.now() - started).toBeLessThan(2000);
   });
+});
+
+describe("maskSecretValues — nested JSON and TI code", () => {
+  it.each(["hunter2", 'hun"ter2', "hunter2\\"])(
+    "masks the password %j in a login body quoted inside JSON",
+    (password) => {
+      const body = JSON.stringify({ User: "admin", Password: password });
+      const text = JSON.stringify({ reason: "bad", body, status: 400 });
+      const masked = maskSecretValues(text);
+      expect(masked).not.toMatch(/hun|ter2/);
+      expect(JSON.parse(masked)).toMatchObject({ reason: "bad", status: 400 });
+    },
+  );
+
+  it.each([
+    "paSession = 'x';",
+    "paSession='x';",
+    "paSession=1;",
+    "sCookie = 'a=b';",
+  ])("leaves the TI statement %j alone", (code) => {
+    expect(maskCode(maskSecretValues(code))).toBe(code);
+  });
+
+  it.each([
+    ["sUrl = 'https://admin:hunter2@erp/api';", "'https://admin:***@erp/api'"],
+    ["sHdr = 'Authorization: Basic hunter2';", "'Authorization: Basic ***'"],
+    ["sHdr = 'Cookie: sid=hunter2; a=hunter2';", "'Cookie: sid=***; a=***'"],
+    ["sUrl = 'https://h/x?access_token=hunter2&y=1';", "access_token=***&y=1'"],
+  ])("maskCode masks %s", (code, expected) => {
+    expect(maskCode(code)).toContain(expected);
+    expect(maskCode(code)).not.toContain("hunter2");
+  });
+
+  it.each(["a", "tokentoken", "pwd={;", "http://a:", '\\"token'])(
+    "maskSecretValues stays fast on 100 kB of %j",
+    (part) => {
+      const started = performance.now();
+      maskSecretValues(part.repeat(Math.ceil(100_000 / part.length)));
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
 });
 
 describe("resolveMaskSecrets — the opt-out needs operator consent", () => {

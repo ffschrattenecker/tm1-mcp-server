@@ -86,7 +86,12 @@ describe("tm1_write_cells under TM1_MODE=sandbox", () => {
   // The leading-space row is the regression for 9be0471: TM1 ignores spaces in
   // a name, so `Cubes(' }ClientGroups')` and `FROM [ }ClientGroups]` reach the
   // control cube unless the guard trims first.
-  it.each(["}CubeSecurity", " }CubeSecurity"])(
+  it.each([
+    "}CubeSecurity",
+    " }CubeSecurity",
+    "\u00a0}CubeSecurity",
+    "\u200b}CubeSecurity",
+  ])(
     "refuses control cube %j even into a managed sandbox",
     async (cubeName) => {
       const { call, sent } = writeTool(SANDBOX, ["}Cubes", "}Groups"]);

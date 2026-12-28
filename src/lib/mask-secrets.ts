@@ -35,11 +35,11 @@ export function isSecretName(name: string): boolean {
 // Both branches are single linear quantifiers over a negated class, so there is
 // no nested backtracking to exploit.
 const CONN_CREDENTIAL_RE =
-  /\b(pwd|password|uid|user\s*id)(\s*=\s*)(\{[^}]*\}|[^;'"\r\n]*)/gi;
+  /\b(pwd|password|uid|user\s*id)(\s*=\s*)(\{[^}]{0,1024}\}|[^;'"\r\n]*)/gi;
 
 // Request headers a server or gateway echoes in an error, as header lines or
 // as JSON (`"cookie":"a=b"`, `["Cookie","a=b"]`, also escaped once more).
-const HEADER_SEP = String.raw`["'\\\s:,=[]{1,12}`;
+const HEADER_SEP = String.raw`["'\\\s:,[]{1,12}`;
 const AUTH_HEADER_RE = new RegExp(
   String.raw`\b(Authorization${HEADER_SEP}(?:Bearer|Basic|CAMNamespace|CAMPassport)\s+)[^\s"'\\,;]+`,
   "gi",
@@ -49,9 +49,28 @@ const COOKIE_HEADER_RE = new RegExp(
   String.raw`\b((?:Set-)?Cookie${HEADER_SEP})([^\r\n"'\\]+)`,
   "gi",
 );
-// The session cookies by name, wherever they turn up.
+// The session cookies by name, wherever they turn up. `paSession` is also a
+// plausible TI variable, so `paSession = 'x'` stays: only a JSON key or a long
+// unquoted value right after the "=" counts.
 const SESSION_COOKIE_RE =
-  /\b((?:TM1SessionId(?:_[^\s=;:"'\\]*)?|paSession)["'\\]*\s*[:=]\s*["'\\]*)[^\s;,"'\\}\]]+/gi;
+  /\b(TM1SessionId(?:_[^\s=;:"'\\]*)?["'\\]*\s*[:=]\s*["'\\]*|paSession(?:["'\\]{1,8}\s*:\s*["'\\]*|=(?=[^\s;,"'\\]{16})))[^\s;,"'\\}\]]+/gi;
+
+// `https://user:password@host`. The scheme is bounded: unbounded, every letter
+// of a long word starts a scan to its end.
+const URL_USERINFO_RE =
+  /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^/\s:@]*:)([^/\s@]+)(@)/gi;
+
+// `?access_token=…` in a URL inside code.
+const URL_TOKEN_RE =
+  /([?&]\w*(?:pass(?:wd|word)?|pwd|secret|token|api[_-]?key)=)[^&\s'"]+/gi;
+
+const maskCookieHeader = (_m: string, prefix: string, cookies: string) =>
+  prefix + cookies.replace(/=[^;,\s]+/g, `=${MASK}`);
+
+// Credential pair in free text or JSON. In JSON inside JSON the quotes carry
+// backslashes; such a value ends at a quote with as many as the opening one.
+const KEY_VALUE_RE =
+  /(\\{0,8}["']|)\b(\w*?(?:pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential|passport))\1(\s*[:=]\s*)((\\+)"(?:[^"\\]|\\+[^"\\]|(?!\5")\\+")*\5"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;)}\]]+)/gi;
 
 // Value-oriented sanitizer for arbitrary free text — error messages, server
 // responses, log lines. Distinct from maskSecretsDeep, which is KEY-oriented
@@ -67,20 +86,10 @@ export function maskSecretValues(text: string): string {
   return text
     .replace(CONN_CREDENTIAL_RE, (_m, key, eq) => `${key}${eq}${MASK}`)
     .replace(AUTH_HEADER_RE, (_m, prefix) => `${prefix}${MASK}`)
-    .replace(
-      COOKIE_HEADER_RE,
-      (_m, prefix, cookies: string) =>
-        prefix + cookies.replace(/=[^;,\s]+/g, `=${MASK}`),
-    )
+    .replace(COOKIE_HEADER_RE, maskCookieHeader)
     .replace(SESSION_COOKIE_RE, (_m, prefix) => `${prefix}${MASK}`)
-    .replace(
-      /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi,
-      (_m, pre, _sec, at) => `${pre}${MASK}${at}`,
-    )
-    .replace(
-      /(["']?)\b(\w*?(?:pass(?:wd|word)?|pwd|secret|token|api[_-]?key|credential|passport))\1(\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;)}\]]+)/gi,
-      (_m, q, key, sep) => `${q}${key}${q}${sep}${MASK}`,
-    );
+    .replace(URL_USERINFO_RE, (_m, pre, _sec, at) => `${pre}${MASK}${at}`)
+    .replace(KEY_VALUE_RE, (_m, q, key, sep) => `${q}${key}${q}${sep}${MASK}`);
 }
 
 // Whether a caller may switch credential masking OFF.
@@ -138,6 +147,13 @@ export function maskCodeLine(line: string): string {
   // ending) out of the match so masking a conn-string line never converts
   // CRLF→LF on the CRLF-sensitive .ti export.
   out = out.replace(CONN_CREDENTIAL_RE, (_m, key, eq) => `${key}${eq}${MASK}`);
+
+  // Headers and URLs built for ExecuteHttpRequest or curl.
+  out = out
+    .replace(AUTH_HEADER_RE, (_m, prefix) => `${prefix}${MASK}`)
+    .replace(COOKIE_HEADER_RE, maskCookieHeader)
+    .replace(URL_USERINFO_RE, (_m, pre, _sec, at) => `${pre}${MASK}${at}`)
+    .replace(URL_TOKEN_RE, (_m, prefix) => `${prefix}${MASK}`);
 
   return out;
 }

@@ -734,9 +734,10 @@ export function loadConfig(
 
 /**
  * Stable label for a connection: host and port, plus the v12
- * instance (or SaaS tenant) and database. Keys per-connection state (process backups, the callgraph
- * cache, mutation events) — two folders pointing at the same server share it,
- * which is correct: they see the same objects.
+ * instance (or SaaS tenant) and database. Keys mutation events: two folders
+ * pointing at the same server share it, so a change made through one is known
+ * to the other. It does not name the user, so a cache of what TM1 returned
+ * needs the login in its key too.
  */
 export function connectionIdOf(
   config: Pick<TM1Config, "baseUrl" | "instance" | "tenant" | "database">,

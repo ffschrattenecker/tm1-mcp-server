@@ -43,7 +43,26 @@ describe("compileUserRegex", () => {
     expect(() => compileUserRegex(pattern)).toThrow(/ReDoS/);
   });
 
+  // Each part is harmless; a row of them ran for a minute on 50 characters.
   it.each([
+    "a{0,5}".repeat(10) + "c",
+    "a?".repeat(20) + "c",
+    "(a?a?a?a?)(a?a?a?a?)(a?a?)c",
+    "(a|a)".repeat(20) + "c",
+    "(a|a){10}(a|a){10}c",
+    "(\\w+)(\\w+)(\\w+)!",
+    "((\\w+)(\\w+))(\\w+)!",
+    "(\\w+)-(\\w+)-(\\w+)-(\\w+)!",
+  ])("rejects a row of optional or overlapping parts %s", (pattern) => {
+    expect(() => compileUserRegex(pattern)).toThrow(/ReDoS/);
+  });
+
+  it.each([
+    "(\\w+)\\s*=",
+    "(\\d+)-(\\d+)-(\\d+)",
+    "ODBC(Open|Output|Close)(Ex)?",
+    "^(Load|Init|Run|Exec)_(Sales|Plan|Actual)_(Daily|Monthly)$",
+    "password|pwd|passwd|secret|token|key",
     "^(Load|Init)_.*$",
     "(a|b)?c",
     "(a|b){1,3}",

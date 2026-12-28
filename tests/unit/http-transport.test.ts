@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createServer, request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { McpServer } from "@modelcontextprotocol/server";
 import pino from "pino";
 import { startHttpTransport } from "../../src/http-transport.js";
@@ -374,3 +375,29 @@ describe("startHttpTransport (stateless, per-request)", () => {
     ).toBe("test-server");
   });
 });
+
+it("closes a refused connection without waiting for its body", async () => {
+  const port = await freePort();
+  const close = await startHttpTransport(
+    buildServer,
+    makeConfig(port, "right"),
+    pino({ level: "silent" }),
+  );
+  const socket = connect(port, "127.0.0.1");
+  try {
+    let answer = "";
+    socket.on("data", (d) => (answer += String(d)));
+    const closed = new Promise<void>((resolve) => {
+      socket.on("close", () => resolve());
+    });
+    socket.write(
+      "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n" +
+        "Authorization: Bearer wrong\r\nContent-Length: 60000000\r\n\r\n",
+    );
+    await closed;
+    expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+  } finally {
+    socket.destroy();
+    await close();
+  }
+}, 5000);

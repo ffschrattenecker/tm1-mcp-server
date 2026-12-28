@@ -93,6 +93,16 @@ const inflight = new Map<string, Promise<ReferenceIndex>>();
 // connection does not discard a build in flight for another.
 let globalGeneration = 0;
 const generations = new Map<string, number>();
+// Two connections to one server can log in as different users, and TM1 shows
+// each only what it may see. A client is one login, so it is part of the key.
+const clientIds = new WeakMap<TM1Client, number>();
+let nextClientId = 0;
+function clientIdOf(client: TM1Client): number {
+  let id = clientIds.get(client);
+  if (id === undefined) clientIds.set(client, (id = nextClientId++));
+  return id;
+}
+
 const generationOf = (connectionId: string): string =>
   `${globalGeneration}:${generations.get(connectionId) ?? 0}`;
 
@@ -125,7 +135,7 @@ export const __testing = { cachedKeys: (): string[] => [...cache.keys()] };
 
 /**
  * Build a full ReferenceIndex from a connected TM1 server.
- * TTL-cached (60 s) per connection and `includeControl` flag — one server
+ * TTL-cached (60 s) per connection, login and `includeControl` flag — one server
  * process serves several TM1 connections, so the key must name the connection
  * or one server's index would be answered for another. Concurrent calls share
  * one inflight promise.
@@ -135,7 +145,7 @@ export async function buildIndexFromTM1(
   opts: BuildIndexOpts = {},
 ): Promise<ReferenceIndex> {
   const includeControl = opts.includeControl ?? false;
-  const key = `${tm1Client.connectionId}|inc=${includeControl}`;
+  const key = `${tm1Client.connectionId}|client=${clientIdOf(tm1Client)}|inc=${includeControl}`;
 
   if (!opts.bypassCache) {
     const hit = cache.get(key);
@@ -149,6 +159,9 @@ export async function buildIndexFromTM1(
     const idx = await buildIndexInternal(tm1Client, includeControl);
     // Only publish if no invalidation happened while we were building.
     if (generationOf(tm1Client.connectionId) === startGeneration) {
+      for (const [k, v] of cache) {
+        if (Date.now() - v.ts >= CACHE_TTL_MS) cache.delete(k);
+      }
       cache.set(key, { index: idx, ts: Date.now() });
     }
     return idx;

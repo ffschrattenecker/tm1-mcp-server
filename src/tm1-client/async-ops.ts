@@ -14,7 +14,9 @@ const ASYNC_MAX_POLL_FAILURES = 3;
 const ASYNC_CANCEL_TIMEOUT_MS = 5000;
 const CANCELLABLE_POLL_START_MS = 10;
 const CANCELLABLE_POLL_FLOOR_MS = 5000;
-const ASYNC_ID_RE = /_async\('([^']+)'\)/;
+// The ID goes into the URL of the poll and of a DELETE, so only what an ID can
+// hold: `../` in it would point that DELETE at any other object.
+const ASYNC_ID_RE = /_async\('([\w.-]{1,200})'\)/;
 
 export interface AsyncTransport {
   readonly version: 11 | 12;

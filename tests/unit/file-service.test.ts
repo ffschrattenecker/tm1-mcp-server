@@ -17,6 +17,23 @@ function makeHttp(version: 11 | 12) {
 }
 
 describe("FileService", () => {
+  it.each([
+    ["new pages", (n: number) => `/api/v1/more?p=${n}`],
+    ["the same page", () => "/api/v1/more"],
+  ])("stops a listing whose next links go on with %s", async (_n, next) => {
+    const { http, request } = makeHttp(11);
+    let n = 0;
+    // Gives up by itself, so that a missing stop fails instead of hanging.
+    request.mockImplementation(() =>
+      n > 5000
+        ? Promise.reject(new Error("never stopped"))
+        : Promise.resolve({ value: [], "@odata.nextLink": next(n++) }),
+    );
+    await expect(
+      new FileService(http).list(undefined, "applications"),
+    ).rejects.toThrow(/does not end/);
+  });
+
   describe("version-specific root selection without fallback", () => {
     it("v11 uses Blobs only for list, getContentBytes, upload, search, and delete", async () => {
       const { http, request, requestRawBytes, requestBinary } = makeHttp(11);

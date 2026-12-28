@@ -359,3 +359,17 @@ describe("TM1HttpClient, cancellable request", () => {
     expect(calls[0]?.prefer).toBeUndefined();
   });
 });
+
+it("follows no _async ID that leads elsewhere", async () => {
+  const { client, calls } = setup(11, (c) =>
+    c.method === "POST"
+      ? accepted(
+          "/api/v1/_async('../../../../api/v1/Processes(%27Victim%27)#')",
+        )
+      : result("200 OK", {}),
+  );
+  await expect(
+    client.request("POST", MDX, {}, { cancellable: true }),
+  ).rejects.toThrow(/named no _async operation/);
+  expect(calls.map((c) => c.method)).toEqual(["POST"]);
+});

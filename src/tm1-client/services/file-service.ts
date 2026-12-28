@@ -67,6 +67,8 @@ interface AppsEntry {
   kind: string;
 }
 
+const MAX_LISTING_PAGES = 1000;
+
 export class FileService {
   constructor(private readonly http: TM1HttpClient) {}
 
@@ -87,7 +89,16 @@ export class FileService {
     // v12 leaves `ID` out of this listing unless it is selected (v11 always
     // sends it); without it every entry resolved to Contents('undefined').
     let next: string | undefined = `${url}/Contents?$select=ID,Name`;
+    const seen = new Set<string>();
     while (next) {
+      if (seen.has(next) || seen.size >= MAX_LISTING_PAGES) {
+        throw new TM1Error({
+          code: TM1ErrorCode.TM1_ERROR,
+          message: `The listing of ${url} does not end: ${seen.size} pages read and TM1 still names a next one.`,
+          endpoint: url,
+        });
+      }
+      seen.add(next);
       const r: {
         value: Array<{ ID: string; Name: string; "@odata.type": string }>;
         "@odata.nextLink"?: string;

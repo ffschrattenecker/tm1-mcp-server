@@ -3,8 +3,16 @@ import { TM1Error, TM1ErrorCode } from "../types.js";
 const MAX_PATTERN_LENGTH = 500;
 const MAX_ALTERNATION_BOUND = 10;
 const MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS = 2;
+// The same, counting the ones inside groups too: (\w+)(\w+)(\w+)(\w+).
+const MAX_TOTAL_VARIABLE_QUANTIFIERS = 3;
+// Touching each other across group borders: (\w+)\s*= is fine, (\w+)(\w+)(\w+) not.
+const MAX_TOUCHING_VARIABLE_QUANTIFIERS = 2;
+// Ways to match through small choices, multiplied up: a{0,5} is 6, a? is 2,
+// (a|a) is 2. Each one alone is harmless; ten in a row are millions.
+const MAX_CHOICES = 256;
 
 interface QuantifierInfo {
+  minRepeat: number;
   maxRepeat: number; // Infinity for unbounded (*, +, {m,})
   variable: boolean; // true when min !== max (e.g. *, +, ?, {m,}, {m,n} m<n)
   unbounded: boolean;
@@ -15,6 +23,15 @@ interface BranchSummary {
   hasUnbounded: boolean;
   hasBackref: boolean;
   sequentialVarCount: number;
+  totalVarCount: number;
+  choices: number;
+  /** First character when it is a plain literal, else undefined. */
+  firstLiteral: string | undefined;
+  /** Variable quantifiers in a row at the start, and up to the current atom. */
+  leadingRun: number;
+  run: number;
+  /** Only variable quantifiers so far. */
+  solid: boolean;
 }
 
 /**
@@ -24,6 +41,18 @@ interface BranchSummary {
  * exponential and polynomial backtracking patterns before `new RegExp()` runs.
  */
 function isUnsafePattern(pattern: string): boolean {
+  const UNSAFE = {
+    unsafe: true,
+    hasQuantifierGt1: true,
+    hasUnbounded: true,
+    hasBackref: true,
+    hasAlternation: true,
+    totalVarCount: Infinity,
+    choices: Infinity,
+    leadingRun: Infinity,
+    run: Infinity,
+    solid: true,
+  };
   let i = 0;
   const len = pattern.length;
 
@@ -33,25 +62,46 @@ function isUnsafePattern(pattern: string): boolean {
     let info: QuantifierInfo | null = null;
     if (ch === "*") {
       i++;
-      info = { maxRepeat: Infinity, variable: true, unbounded: true };
+      info = {
+        minRepeat: 0,
+        maxRepeat: Infinity,
+        variable: true,
+        unbounded: true,
+      };
     } else if (ch === "+") {
       i++;
-      info = { maxRepeat: Infinity, variable: true, unbounded: true };
+      info = {
+        minRepeat: 1,
+        maxRepeat: Infinity,
+        variable: true,
+        unbounded: true,
+      };
     } else if (ch === "?") {
       i++;
-      info = { maxRepeat: 1, variable: true, unbounded: false };
+      info = { minRepeat: 0, maxRepeat: 1, variable: true, unbounded: false };
     } else if (ch === "{") {
       const m = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i));
       if (m) {
         i += m[0].length;
         const min = Number(m[1]);
         if (m[2] === undefined) {
-          info = { maxRepeat: min, variable: false, unbounded: false };
+          info = {
+            minRepeat: min,
+            maxRepeat: min,
+            variable: false,
+            unbounded: false,
+          };
         } else if (m[2] === "") {
-          info = { maxRepeat: Infinity, variable: true, unbounded: true };
+          info = {
+            minRepeat: min,
+            maxRepeat: Infinity,
+            variable: true,
+            unbounded: true,
+          };
         } else {
           const max = Number(m[2]);
           info = {
+            minRepeat: min,
             maxRepeat: max,
             variable: min !== max,
             unbounded: false,
@@ -89,6 +139,11 @@ function isUnsafePattern(pattern: string): boolean {
     hasUnbounded: boolean;
     hasBackref: boolean;
     hasAlternation: boolean;
+    totalVarCount: number;
+    choices: number;
+    leadingRun: number;
+    run: number;
+    solid: boolean;
   } {
     let isLookaround = false;
     if (!isTopLevel) {
@@ -111,13 +166,30 @@ function isUnsafePattern(pattern: string): boolean {
       }
     }
 
-    let branchCount = 1;
-    let branch: BranchSummary = {
+    // A branch that starts with a plain character can be told apart by it.
+    const firstLiteral = (): string | undefined =>
+      /^\w(?![?*{])/.exec(pattern.slice(i, i + 2))?.[0].toLowerCase();
+    const newBranch = (): BranchSummary => ({
       hasQuantifierGt1: false,
       hasUnbounded: false,
       hasBackref: false,
       sequentialVarCount: 0,
-    };
+      totalVarCount: 0,
+      choices: 1,
+      firstLiteral: firstLiteral(),
+      leadingRun: 0,
+      run: 0,
+      solid: true,
+    });
+
+    let branchCount = 1;
+    let branch = newBranch();
+    const branchChoices: number[] = [];
+    const branchStarts = new Set<string | undefined>();
+    let groupVarCount = 0;
+    let groupLeadingRun = 0;
+    let groupRun = 0;
+    let groupSolid = false;
     let prevWasVarQuant = false;
     let groupHasQGt1 = false;
     let groupHasUnbounded = false;
@@ -127,12 +199,13 @@ function isUnsafePattern(pattern: string): boolean {
       if (branch.hasQuantifierGt1) groupHasQGt1 = true;
       if (branch.hasUnbounded) groupHasUnbounded = true;
       if (branch.hasBackref) groupHasBackref = true;
-      branch = {
-        hasQuantifierGt1: false,
-        hasUnbounded: false,
-        hasBackref: false,
-        sequentialVarCount: 0,
-      };
+      branchChoices.push(branch.choices);
+      branchStarts.add(branch.firstLiteral);
+      groupVarCount = Math.max(groupVarCount, branch.totalVarCount);
+      groupLeadingRun = Math.max(groupLeadingRun, branch.leadingRun);
+      groupRun = Math.max(groupRun, branch.run);
+      if (branch.solid && branch.run > 0) groupSolid = true;
+      branch = newBranch();
       prevWasVarQuant = false;
     };
 
@@ -153,15 +226,20 @@ function isUnsafePattern(pattern: string): boolean {
       let atomHasUnbounded = false;
       let atomHasBackref = false;
       let atomHasAlt = false;
+      let atomChoices = 1;
+      let atomRun = { leadingRun: 0, run: 0, solid: false };
 
       if (ch === "(") {
         i++;
         const inner = parseGroup(false);
-        if (inner.unsafe) return { ...inner, hasAlternation: branchCount > 1 };
+        if (inner.unsafe) return UNSAFE;
         atomHasQGt1 = inner.hasQuantifierGt1;
         atomHasUnbounded = inner.hasUnbounded;
         atomHasBackref = inner.hasBackref;
         atomHasAlt = inner.hasAlternation;
+        atomChoices = inner.choices;
+        atomRun = inner;
+        branch.totalVarCount += inner.totalVarCount;
       } else if (ch === "[") {
         skipCharClass();
       } else if (ch === "\\") {
@@ -182,34 +260,18 @@ function isUnsafePattern(pattern: string): boolean {
 
       const q = readQuantifier();
       if (q) {
+        if (!q.unbounded) {
+          atomChoices **= q.maxRepeat;
+          if (q.maxRepeat <= 5) atomChoices *= q.maxRepeat - q.minRepeat + 1;
+        }
         if (q.maxRepeat > 1) {
-          if (atomHasQGt1)
-            return {
-              unsafe: true,
-              hasQuantifierGt1: true,
-              hasUnbounded: true,
-              hasBackref: atomHasBackref,
-              hasAlternation: branchCount > 1,
-            };
-          if (atomHasBackref)
-            return {
-              unsafe: true,
-              hasQuantifierGt1: true,
-              hasUnbounded: q.unbounded,
-              hasBackref: true,
-              hasAlternation: branchCount > 1,
-            };
+          if (atomHasQGt1) return UNSAFE;
+          if (atomHasBackref) return UNSAFE;
           if (
             atomHasAlt &&
             (q.unbounded || q.maxRepeat > MAX_ALTERNATION_BOUND)
           ) {
-            return {
-              unsafe: true,
-              hasQuantifierGt1: true,
-              hasUnbounded: q.unbounded,
-              hasBackref: atomHasBackref,
-              hasAlternation: true,
-            };
+            return UNSAFE;
           }
           branch.hasQuantifierGt1 = true;
         }
@@ -220,23 +282,13 @@ function isUnsafePattern(pattern: string): boolean {
         }
         if (q.variable && (q.unbounded || q.maxRepeat > 5)) {
           if (prevWasVarQuant) {
-            return {
-              unsafe: true,
-              hasQuantifierGt1: true,
-              hasUnbounded: true,
-              hasBackref: atomHasBackref,
-              hasAlternation: branchCount > 1,
-            };
+            return UNSAFE;
           }
           branch.sequentialVarCount++;
+          branch.totalVarCount++;
+          atomRun = { leadingRun: 1, run: 1, solid: true };
           if (branch.sequentialVarCount > MAX_SEQUENTIAL_VARIABLE_QUANTIFIERS) {
-            return {
-              unsafe: true,
-              hasQuantifierGt1: true,
-              hasUnbounded: true,
-              hasBackref: atomHasBackref,
-              hasAlternation: branchCount > 1,
-            };
+            return UNSAFE;
           }
           prevWasVarQuant = true;
         } else {
@@ -246,6 +298,18 @@ function isUnsafePattern(pattern: string): boolean {
         prevWasVarQuant = false;
       }
 
+      const touching = branch.run + atomRun.leadingRun;
+      if (branch.solid) branch.leadingRun = touching;
+      branch.run = atomRun.solid ? touching : atomRun.run;
+      branch.solid &&= atomRun.solid;
+      branch.choices *= atomChoices;
+      if (
+        touching > MAX_TOUCHING_VARIABLE_QUANTIFIERS ||
+        branch.choices > MAX_CHOICES ||
+        branch.totalVarCount > MAX_TOTAL_VARIABLE_QUANTIFIERS
+      ) {
+        return UNSAFE;
+      }
       if (atomHasQGt1) branch.hasQuantifierGt1 = true;
       if (atomHasUnbounded) branch.hasUnbounded = true;
       if (atomHasBackref) branch.hasBackref = true;
@@ -254,21 +318,24 @@ function isUnsafePattern(pattern: string): boolean {
     flushBranch();
 
     if (isLookaround && (groupHasUnbounded || groupHasQGt1)) {
-      return {
-        unsafe: true,
-        hasQuantifierGt1: groupHasQGt1,
-        hasUnbounded: groupHasUnbounded,
-        hasBackref: groupHasBackref,
-        hasAlternation: branchCount > 1,
-      };
+      return UNSAFE;
     }
 
+    const distinct =
+      branchStarts.size === branchCount && !branchStarts.has(undefined);
     return {
       unsafe: false,
       hasQuantifierGt1: groupHasQGt1,
       hasUnbounded: groupHasUnbounded,
       hasBackref: groupHasBackref,
       hasAlternation: branchCount > 1,
+      totalVarCount: groupVarCount,
+      leadingRun: groupLeadingRun,
+      run: groupRun,
+      solid: groupSolid,
+      choices: distinct
+        ? Math.max(...branchChoices)
+        : branchChoices.reduce((a, b) => a + b, 0),
     };
   }
 
@@ -309,7 +376,7 @@ export function compileUserRegex(
       code: TM1ErrorCode.VALIDATION_ERROR,
       message: `${label} rejected: pattern risks catastrophic backtracking (ReDoS).`,
       details: pattern,
-      hint: "Avoid nested quantifiers like (a+)+, repeated alternations like (a|b)*, sequential .* chains, and lookaround quantifiers.",
+      hint: "Avoid nested quantifiers like (a+)+, repeated alternations like (a|b)*, sequential .* chains, many optional or overlapping parts in a row like a?a?a? or (a|ab)(a|ab), and lookaround quantifiers.",
     });
   }
   return compiled;

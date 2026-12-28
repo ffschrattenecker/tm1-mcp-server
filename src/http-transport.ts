@@ -244,32 +244,28 @@ export async function startHttpTransport(
   const httpServer = createServer(
     // eslint-disable-next-line @typescript-eslint/no-misused-promises -- async request handler intentional; pre-checks run before delegating to toNodeHandler
     async (req: IncomingMessage, res: ServerResponse) => {
+      // Refused before the body is read: close, or the socket waits for the
+      // rest of that body until requestTimeout.
+      const refuse = (status: number, error: string) => {
+        res.statusCode = status;
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Connection", "close");
+        res.end(JSON.stringify({ error }));
+      };
       const path = (req.url ?? "").split(/[?#]/, 1)[0] ?? "";
       if (path !== "/mcp") {
-        res.statusCode = 404;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ error: "Not found. Use POST /mcp." }));
+        refuse(404, "Not found. Use POST /mcp.");
         return;
       }
       if (req.method !== "POST") {
-        res.statusCode = 405;
         res.setHeader("Allow", "POST");
-        res.setHeader("Content-Type", "application/json");
-        res.end(
-          JSON.stringify({ error: "Method not allowed. Use POST /mcp." }),
-        );
+        refuse(405, "Method not allowed. Use POST /mcp.");
         return;
       }
       const rawCt = req.headers["content-type"] ?? "";
       const mediaType = rawCt.split(";", 1)[0]?.trim().toLowerCase() ?? "";
       if (mediaType !== "application/json") {
-        res.statusCode = 415;
-        res.setHeader("Content-Type", "application/json");
-        res.end(
-          JSON.stringify({
-            error: "Unsupported Media Type. Expected application/json.",
-          }),
-        );
+        refuse(415, "Unsupported Media Type. Expected application/json.");
         return;
       }
       if (config.httpToken) {
@@ -280,10 +276,8 @@ export async function startHttpTransport(
           .update(req.headers.authorization ?? "")
           .digest();
         if (!timingSafeEqual(expected, provided)) {
-          res.statusCode = 401;
-          res.setHeader("Content-Type", "application/json");
           res.setHeader("WWW-Authenticate", "Bearer");
-          res.end(JSON.stringify({ error: "Unauthorized" }));
+          refuse(401, "Unauthorized");
           return;
         }
       }
@@ -293,14 +287,7 @@ export async function startHttpTransport(
           { declared, limit: MAX_BODY_BYTES },
           "Request body too large",
         );
-        res.statusCode = 413;
-        res.setHeader("Content-Type", "application/json");
-        res.setHeader("Connection", "close");
-        res.end(
-          JSON.stringify({
-            error: `Request body exceeds ${MAX_BODY_BYTES} bytes`,
-          }),
-        );
+        refuse(413, `Request body exceeds ${MAX_BODY_BYTES} bytes`);
         return;
       }
 
