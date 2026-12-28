@@ -37,6 +37,12 @@ export function serverInstructions(
     lines.push(
       "Every tool except tm1_list_connections takes a `connection`; if the target is unclear, call tm1_list_connections and ask. Never write to a connection the user did not name.",
     );
+    const names = registry.usableNames;
+    if (names.length > 0) {
+      lines.push(
+        `Connections: ${names.join(", ")} (tm1_list_connections lists ones added since).`,
+      );
+    }
   }
   lines.push(
     "Keep tm1_rest_read results small with $select, $filter, $top and $count. Collections include '}' control objects (filter not startswith(Name,'}')); name matches are case-sensitive, use tolower().",

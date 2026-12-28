@@ -3,7 +3,7 @@ import { TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { jsonResult } from "../format.js";
 import { IDEMPOTENT_WRITE, withVersion } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, WAIT_CAP_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { startHeartbeat } from "../heartbeat.js";
 
@@ -32,7 +32,7 @@ export const registerSaveData = defineTool({
       .max(3600000)
       .optional()
       .describe(
-        "Cap on the wait (ms, 1000–3600000; default 3600000). The save is polled, so a SaveDataAll that takes minutes needs no raise. Reaching it stops the waiting, not the save.",
+        `${WAIT_CAP_DESCRIPTION} The save is polled, so a SaveDataAll that takes minutes needs no raise.`,
       ),
   },
   handler: async ({ cube, timeoutMs }, tm1Client, extra) => {

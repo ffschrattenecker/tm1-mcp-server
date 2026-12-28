@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DESTRUCTIVE } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, WAIT_CAP_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { jsonResult } from "../format.js";
 import { startHeartbeat } from "../heartbeat.js";
@@ -39,7 +39,7 @@ export const registerExecuteChore = defineTool({
       .max(3600000)
       .optional()
       .describe(
-        "Cap on the wait for this run (ms, 1000–3600000; default 3600000). Reaching it stops the waiting, not the chore: you get a runId. Cancelling the call cancels the chore; steps already committed under MultipleCommit stay.",
+        `${WAIT_CAP_DESCRIPTION} Cancelling the call cancels the chore; steps already committed under MultipleCommit stay.`,
       ),
   },
   handler: async ({ choreName, timeoutMs }, tm1Client, extra) => {

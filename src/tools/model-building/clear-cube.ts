@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actionResponse } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 
 export const registerClearCube = defineTool({
   name: "tm1_clear_cube",
@@ -21,7 +21,7 @@ export const registerClearCube = defineTool({
       .max(3600000)
       .optional()
       .describe(
-        "Override the default 30s request timeout (ms, 1000–3600000). A clear that outlasts it keeps running on the server and still empties the cube; the call then reports a timeout instead of success.",
+        `${REQUEST_TIMEOUT_DESCRIPTION} A clear that outlasts it keeps running on the server and still empties the cube; the call then reports a timeout instead of success.`,
       ),
   },
   handler: async ({ cubeName, timeoutMs }, tm1Client) => {

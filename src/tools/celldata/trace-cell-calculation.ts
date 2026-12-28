@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { withToolHint } from "../error-format.js";
 import { READ_ONLY } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { COORD_ELEMENTS_DESCRIPTION } from "./member-ref.js";
 import type { CalculationTraceNode } from "../../types.js";
@@ -54,7 +54,7 @@ export const registerTraceCellCalculation = defineTool({
       .max(3600000)
       .optional()
       .describe(
-        "Override the default request timeout (ms, 1000–3600000). Traces over deep consolidations can be slow.",
+        `${REQUEST_TIMEOUT_DESCRIPTION} Traces over deep consolidations can be slow.`,
       ),
   },
   handler: async (

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import pino from "pino";
 import { ConnectionRegistry } from "../../src/connections.js";
+import type { TM1Client } from "../../src/tm1-client.js";
 import { serverInstructions } from "../../src/server-instructions.js";
 import { modeForRegistry } from "../../src/tools/compiled-surface.js";
 
@@ -16,6 +17,37 @@ function instructionsFor(env: Record<string, string>): string {
   );
   return serverInstructions(registry, { mode: modeForRegistry(registry) });
 }
+
+describe("server instructions: connection names", () => {
+  const client = { version: 12 } as TM1Client;
+
+  it("states the usable connection names once when there are several", () => {
+    const registry = ConnectionRegistry.of([
+      { name: "dev", client, mode: "readwrite" },
+      { name: "prod", client, mode: "readonly" },
+    ]);
+    const text = serverInstructions(registry, { mode: "readwrite" });
+    expect(text).toContain("Connections: dev, prod");
+    expect(text).toContain("tm1_list_connections");
+  });
+
+  it("names nothing with a single connection", () => {
+    const registry = ConnectionRegistry.of([
+      { name: "dev", client, mode: "readwrite" },
+    ]);
+    const text = serverInstructions(registry, { mode: "readwrite" });
+    expect(text).not.toContain("Connections:");
+    expect(text).not.toContain("dev");
+  });
+
+  it("names nothing while no connection is usable", () => {
+    const text = serverInstructions(ConnectionRegistry.of([]), {
+      mode: "readonly",
+    });
+    expect(text).not.toContain("Connections:");
+    expect(text).toContain("tm1_list_connections");
+  });
+});
 
 describe("server instructions: hidden write tools", () => {
   it("explains the default readonly mode and how to leave it", () => {

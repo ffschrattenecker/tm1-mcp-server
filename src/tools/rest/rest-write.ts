@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { actionResponse } from "../format.js";
 import { planWrite } from "./guard.js";
@@ -71,7 +71,7 @@ export const registerRestWrite = defineTool({
       .positive()
       .max(MAX_TIMEOUT_MS)
       .optional()
-      .describe("Request timeout override."),
+      .describe(REQUEST_TIMEOUT_DESCRIPTION),
   },
   handler: async ({ method, path, body, timeoutMs }, tm1Client, extra) => {
     const plan = planWrite(method, path, body);

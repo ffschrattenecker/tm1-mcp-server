@@ -7,7 +7,7 @@ import { withToolHint } from "../error-format.js";
 import { withMdxHint } from "./mdx-error-hint.js";
 import { clipAxesToWindow } from "../../tm1-client/services/cellset-transform.js";
 import { READ_ONLY } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { cleanSandboxName } from "../../lib/sandbox-policy.js";
 
@@ -136,7 +136,7 @@ export const registerExecuteMdx = defineTool({
       .max(3600000)
       .optional()
       .describe(
-        "Override the default 30s request timeout for this call (ms, 1000–3600000). Use for heavy MDX over wide views.",
+        `${REQUEST_TIMEOUT_DESCRIPTION} Use for heavy MDX over wide views.`,
       ),
     sandbox: z
       .string()

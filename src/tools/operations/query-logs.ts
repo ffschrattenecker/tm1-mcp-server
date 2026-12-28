@@ -13,7 +13,7 @@ import {
   renderTable,
 } from "../format.js";
 import { READ_ONLY } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 
 const DEFAULT_TX_LOOKBACK_MINUTES = 60;
@@ -154,7 +154,7 @@ export const registerQueryLogs = defineTool({
       .min(1000)
       .max(3600000)
       .optional()
-      .describe("Override default 30s timeout (ms)."),
+      .describe(REQUEST_TIMEOUT_DESCRIPTION),
     ...FORMAT_SCHEMA,
   },
   handler: async (

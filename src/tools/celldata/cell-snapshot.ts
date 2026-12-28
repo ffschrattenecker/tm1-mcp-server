@@ -11,7 +11,7 @@ import {
 import { cleanSandboxName } from "../../lib/sandbox-policy.js";
 import { READ_ONLY } from "../annotations.js";
 import { extraSignal } from "../context.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { withToolHint } from "../error-format.js";
 import {
   FORMAT_SCHEMA,
@@ -108,7 +108,7 @@ export const registerCellSnapshot = defineTool({
       .min(1000)
       .max(3600000)
       .optional()
-      .describe("Override the default 30s timeout (ms)."),
+      .describe(REQUEST_TIMEOUT_DESCRIPTION),
     ...FORMAT_SCHEMA,
   },
   handler: async (args, tm1Client, extra) => {

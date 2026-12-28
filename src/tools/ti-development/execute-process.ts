@@ -3,7 +3,7 @@ import { TM1Error, TM1ErrorCode } from "../../types.js";
 import { withToolHint } from "../error-format.js";
 import { jsonResult } from "../format.js";
 import { DESTRUCTIVE } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, WAIT_CAP_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { startHeartbeat } from "../heartbeat.js";
 import { tailLines } from "../operations/error-log-files.js";
@@ -111,7 +111,7 @@ export const registerExecuteProcess = defineTool({
       .max(3600000)
       .optional()
       .describe(
-        "Cap on the wait for this run (ms, 1000–3600000; default 3600000). The run is polled, so long runs need no raise. Reaching it stops the waiting, not the run: you get a runId.",
+        `${WAIT_CAP_DESCRIPTION} The run is polled, so long runs need no raise.`,
       ),
     includeLog: z
       .boolean()

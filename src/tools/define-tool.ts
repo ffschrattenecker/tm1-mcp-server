@@ -26,6 +26,15 @@ export type ClientSource = TM1Client | ConnectionRegistry;
 /** Registrar shape expected by the REGISTRARS array in ./index.ts. */
 export type ToolRegistrar = (server: McpServer, source: ClientSource) => void;
 
+// Shared `timeoutMs` property descriptions. The bounds (1000-3600000) live in
+// each schema's min/max, which the JSON Schema already carries. The default is
+// the connection's request timeout (TM1_REQUEST_TIMEOUT, 30s unless set).
+export const REQUEST_TIMEOUT_DESCRIPTION =
+  "Request timeout for this call (ms). Default: the connection's TM1_REQUEST_TIMEOUT (30s unless set).";
+// For async TM1 operations: the wait ends first, the operation keeps running.
+export const WAIT_CAP_DESCRIPTION =
+  "Cap on the wait (ms; default 3600000). Reaching it stops the waiting, not the run.";
+
 export function asRegistry(source: ClientSource): ConnectionRegistry {
   return source instanceof ConnectionRegistry
     ? source
@@ -66,8 +75,8 @@ interface ToolSpecBase<I extends ZodRawShape> {
    * jobs, v11-only save_data). The tool is registered only when at least one
    * connection runs that version, and a call against a connection on the other
    * version is refused. This is deliberately separate from the
-   * `requiresVersion` annotation, which is a client-facing HINT and is also
-   * carried by tools that stay registered on both generations.
+   * `requiresVersion` annotation, which is a client-facing HINT that gates
+   * neither registration nor calls.
    */
   version?: 11 | 12;
   /**
@@ -177,7 +186,7 @@ export function specFor(name: string): ResolvedSpec | undefined {
   return SPECS.get(name);
 }
 
-/** Every spec defined so far. Used by the lint gates and by tests. */
+/** Every spec defined so far. Used by tests. */
 export function allSpecs(): ReadonlyMap<string, ResolvedSpec> {
   return SPECS;
 }
@@ -277,18 +286,14 @@ export function defineTool<I extends ZodRawShape>(
     }
     // Keep `connection` as a dynamic string (not a static z.enum) so folders
     // added after startup via registry.refresh() are accepted by input validation
-    // instead of failing before the handler can rescan. Currently configured
-    // names are surfaced in the description for model discoverability.
+    // instead of failing before the handler can rescan. The configured names
+    // are stated once in the server instructions, not repeated in every schema.
     const names = registry.usableNames;
     const connectionSchema = z.string().min(1);
-    const knownList =
-      names.length > 0
-        ? ` (configured: ${names.join(", ")}; call tm1_list_connections for newly added ones)`
-        : "";
     const peerConnection = connectionSchema
       .optional()
       .describe(
-        `Second connection to compare against${knownList}. Default: the same as connection.`,
+        "Second connection to compare against (see tm1_list_connections). Default: the same as connection.",
       );
     const input = registry.isSingle
       ? {
@@ -303,7 +308,7 @@ export function defineTool<I extends ZodRawShape>(
       : {
           ...spec.input,
           connection: connectionSchema.describe(
-            `Target TM1 connection${knownList}.`,
+            "Target TM1 connection (see tm1_list_connections).",
           ),
           ...(spec.peer ? { connectionB: peerConnection } : {}),
         };

@@ -8,7 +8,7 @@ import {
 import { tm1NameEquals } from "../../lib/tm1-name.js";
 import { actionResponse } from "../format.js";
 import { IDEMPOTENT_WRITE } from "../annotations.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 
 const REORDER_NOTE =
@@ -51,9 +51,7 @@ export const registerReorderCubeDimensions = defineTool({
       .min(1000)
       .max(3600000)
       .optional()
-      .describe(
-        "Override default 30s timeout (ms) for reordering large cubes.",
-      ),
+      .describe(`${REQUEST_TIMEOUT_DESCRIPTION} Raise it for large cubes.`),
   },
   handler: async (
     { cubeName, dimensionOrder, dryRun, measureMemory, timeoutMs },

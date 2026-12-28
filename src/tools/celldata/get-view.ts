@@ -5,7 +5,7 @@ import { renderMdxMarkdown, type MdxEnvelope } from "./execute-mdx.js";
 import { clipAxesToWindow } from "../../tm1-client/services/cellset-transform.js";
 import { READ_ONLY } from "../annotations.js";
 import { CellMetadataPropertySchema } from "../../schemas/cells.js";
-import { defineTool } from "../define-tool.js";
+import { defineTool, REQUEST_TIMEOUT_DESCRIPTION } from "../define-tool.js";
 import { extraSignal } from "../context.js";
 import { cleanSandboxName } from "../../lib/sandbox-policy.js";
 
@@ -48,7 +48,7 @@ export const registerGetView = defineTool({
       .min(1000)
       .max(3600000)
       .optional()
-      .describe("Override default 30s request timeout (ms, 1000–3600000)."),
+      .describe(REQUEST_TIMEOUT_DESCRIPTION),
     ...PAGINATION_SCHEMA,
     ...FORMAT_SCHEMA,
   },

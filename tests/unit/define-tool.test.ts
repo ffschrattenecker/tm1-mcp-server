@@ -176,7 +176,9 @@ describe("defineTool with several connections", () => {
     const input = shapeOf(tool.config.inputSchema);
     expect(Object.keys(input)).toEqual(["cubeName", "connection"]);
     expect(input.connection).toBeInstanceOf(z.ZodString);
-    expect(input.connection.description).toContain("dev, prod");
+    // The names live in the server instructions; the schema only points there.
+    expect(input.connection.description).not.toContain("dev");
+    expect(input.connection.description).toContain("tm1_list_connections");
 
     await tool.cb({ cubeName: "C", connection: "prod" });
     expect(seen?.client).toBe(v12);
