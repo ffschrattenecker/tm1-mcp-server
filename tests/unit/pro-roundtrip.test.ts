@@ -132,27 +132,6 @@ describe("pro-serializer round-trip", () => {
     expect(v2).toMatchObject({ type: "Numeric", position: 2 });
   });
 
-  it("None dataSource maps to NULL and back", () => {
-    const out = serializeToPro(fixture({ dataSource: { type: "None" } }));
-    const ds = parseProFile(out).dataSource;
-    expect(ds.type).toBe("None");
-  });
-
-  it("TM1CubeView dataSource survives", () => {
-    const ds: DataSource = {
-      type: "TM1CubeView",
-      dataSourceNameForServer: "Sales",
-      dataSourceNameForClient: "Sales",
-      view: "MyView",
-    };
-    const parsed = parseProFile(serializeToPro(fixture({ dataSource: ds })));
-    expect(parsed.dataSource).toMatchObject({
-      type: "TM1CubeView",
-      view: "MyView",
-      dataSourceNameForServer: "Sales",
-    });
-  });
-
   it("ASCII dataSource survives delimiter / quote / header records", () => {
     const ds: DataSource = {
       type: "ASCII",

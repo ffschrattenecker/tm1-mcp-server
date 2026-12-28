@@ -120,32 +120,32 @@ describe("request shape: CellService.executeMdxSet()", () => {
 });
 
 describe("tm1_execute_mdx_set tool", () => {
-  it("paginates multi-member crossjoin tuples", async () => {
-    const client = {
-      cells: {
-        executeMdxSet: vi.fn().mockResolvedValue({
-          cardinality: 4,
-          tuples: [
-            {
-              ordinal: 0,
-              members: [
-                { name: "Jan", type: "Numeric", level: 0 },
-                { name: "Actual", type: "Numeric", level: 0 },
-              ],
-            },
-            {
-              ordinal: 1,
-              members: [
-                { name: "Feb", type: "Numeric", level: 0 },
-                { name: "Actual", type: "Numeric", level: 0 },
-              ],
-            },
-          ],
-        }),
-      },
-    } as unknown as TM1Client;
+  // The tool, on a client whose executeMdxSet answers `result`.
+  const toolWith = (result: unknown) =>
+    captureParsedTool(registerExecuteMdxSet, {
+      cells: { executeMdxSet: vi.fn().mockResolvedValue(result) },
+    } as unknown as TM1Client);
 
-    const call = captureParsedTool(registerExecuteMdxSet, client);
+  it("paginates multi-member crossjoin tuples", async () => {
+    const call = toolWith({
+      cardinality: 4,
+      tuples: [
+        {
+          ordinal: 0,
+          members: [
+            { name: "Jan", type: "Numeric", level: 0 },
+            { name: "Actual", type: "Numeric", level: 0 },
+          ],
+        },
+        {
+          ordinal: 1,
+          members: [
+            { name: "Feb", type: "Numeric", level: 0 },
+            { name: "Actual", type: "Numeric", level: 0 },
+          ],
+        },
+      ],
+    });
     const res = (await call({
       mdx: "CROSSJOIN({[Time].[Jan],[Time].[Feb]}, {[Version].[Actual]})",
       limit: 2,
@@ -163,28 +163,22 @@ describe("tm1_execute_mdx_set tool", () => {
   });
 
   it("renders markdown table when format='markdown'", async () => {
-    const client = {
-      cells: {
-        executeMdxSet: vi.fn().mockResolvedValue({
-          cardinality: 1,
-          tuples: [
+    const call = toolWith({
+      cardinality: 1,
+      tuples: [
+        {
+          ordinal: 0,
+          members: [
             {
-              ordinal: 0,
-              members: [
-                {
-                  name: "Jan",
-                  uniqueName: "[Time].[Time].[Jan]",
-                  type: "Numeric",
-                  level: 0,
-                },
-              ],
+              name: "Jan",
+              uniqueName: "[Time].[Time].[Jan]",
+              type: "Numeric",
+              level: 0,
             },
           ],
-        }),
-      },
-    } as unknown as TM1Client;
-
-    const call = captureParsedTool(registerExecuteMdxSet, client);
+        },
+      ],
+    });
     const res = (await call({
       mdx: "{[Time].[Jan]}",
       format: "markdown",

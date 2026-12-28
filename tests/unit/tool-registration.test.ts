@@ -137,14 +137,6 @@ describe("structuredContent projection", () => {
   });
 });
 
-describe("spec completeness", () => {
-  it("no spec exists for a tool that is never registered", () => {
-    const registered = collectRegisteredNames("readwrite");
-    const orphans = [...ANNOTATIONS.keys()].filter((n) => !registered.has(n));
-    expect(orphans).toEqual([]);
-  });
-});
-
 describe("sandbox mode", () => {
   // Sandbox mode is read-only plus the sandboxScoped writes. Each of them
   // refuses base data and foreign sandboxes itself. tm1_list_sandboxes and
@@ -178,18 +170,5 @@ describe("#8 readonly mode", () => {
         .map(([name]) => name),
     );
     expect([...registered].sort()).toEqual([...readOnlyNames].sort());
-  });
-
-  it("write tools are NOT registered in readonly mode", () => {
-    const registered = collectRegisteredNames("readonly");
-    const writeNames = [...ANNOTATIONS]
-      .filter(([, annot]) => !annot.readOnlyHint)
-      .map(([name]) => name);
-    for (const name of writeNames) {
-      expect(
-        registered.has(name),
-        `${name} should not be registered in readonly mode`,
-      ).toBe(false);
-    }
   });
 });

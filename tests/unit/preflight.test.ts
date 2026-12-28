@@ -90,15 +90,22 @@ describe("tm1_upsert_process preflight", () => {
     }>;
   }
 
-  it("defaults preflight to false and writes without calling check", async () => {
-    const calls: Calls = { check: [], writes: [] };
-    await call(client({ exists: false }, calls), {
-      processName: "P",
-      prolog: "CellGetN('Gone', 'a');",
-    });
-    expect(calls.check).toEqual([]);
-    expect(calls.writes).toEqual(["create"]);
-  });
+  it.each([
+    ["omitted", {}],
+    ["false", { preflight: false }],
+  ])(
+    "writes without a syntax check when preflight is %s",
+    async (_label, extra) => {
+      const calls: Calls = { check: [], writes: [] };
+      await call(client({ exists: false, syntaxOk: false }, calls), {
+        processName: "P",
+        prolog: "CellGetN('Gone', 'a');",
+        ...extra,
+      });
+      expect(calls.check).toEqual([]);
+      expect(calls.writes).toEqual(["create"]);
+    },
+  );
 
   it("checks the installed tabs when preflight:true, and writes nothing on syntax failure", async () => {
     const calls: Calls = { check: [], writes: [] };
@@ -127,16 +134,5 @@ describe("tm1_upsert_process preflight", () => {
       check: "syntax",
     });
     expect(calls.writes).toEqual([]);
-  });
-
-  it("preflight:false skips the syntax check", async () => {
-    const calls: Calls = { check: [], writes: [] };
-    await call(client({ exists: false, syntaxOk: false }, calls), {
-      processName: "P",
-      prolog: "x",
-      preflight: false,
-    });
-    expect(calls.check).toEqual([]);
-    expect(calls.writes).toEqual(["create"]);
   });
 });

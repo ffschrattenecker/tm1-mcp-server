@@ -37,6 +37,18 @@ export function mockResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
+/** A 204 (or other empty-body) response: no text, json rejects. */
+export function mockEmpty(status = 204): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: "No Content",
+    headers: new Headers(),
+    text: vi.fn().mockResolvedValue(""),
+    json: vi.fn().mockRejectedValue(new Error("No content")),
+  } as unknown as Response;
+}
+
 /**
  * A SessionManager that never reaches the network: `ensureSession` resolves
  * to `cookie`, the 401 re-login (`authenticate`) to `reauth`, and keep-alive

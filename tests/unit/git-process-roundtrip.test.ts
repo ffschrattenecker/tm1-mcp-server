@@ -152,19 +152,6 @@ describe("git-process #region round-trip", () => {
     expect(parsed.epilog).toBe("sE='e';");
   });
 
-  it("still parses a valid multi-tab blob (with a tab omitted entirely) after structural validation is added", () => {
-    const ti = makeTi({
-      Prolog: "sP='p';",
-      Data: "sD='d';",
-      Epilog: "sE='e';",
-    });
-    const parsed = parseProcessFromGit(MINIMAL_JSON, ti);
-    expect(parsed.prolog).toBe("sP='p';");
-    expect(parsed.metadata).toBe("");
-    expect(parsed.data).toBe("sD='d';");
-    expect(parsed.epilog).toBe("sE='e';");
-  });
-
   it("parses #region case-insensitively (lowercase tab name)", () => {
     const ti = "#region prolog\r\nsP='p';\r\n#endregion";
     expect(parseProcessFromGit(MINIMAL_JSON, ti).prolog).toBe("sP='p';");
@@ -383,34 +370,94 @@ describe("git-process #region round-trip", () => {
     expect(serializeProcessToGit(fixture()).json.endsWith("\n")).toBe(true);
   });
 
-  it("invalid JSON is rejected", () => {
-    expect(() =>
-      parseProcessFromGit("{not json", makeTi({ Prolog: "x=1;" })),
-    ).toThrow(/not valid JSON/);
-  });
-
-  it("rejects a parameter with an invalid type instead of blind-casting it", () => {
-    const meta = {
-      name: "P",
-      parameters: [{ name: "pMonth", type: "bad", defaultValue: "1" }],
-      variables: [],
-      dataSource: { type: "None" },
-    };
-    expect(() =>
-      parseProcessFromGit(JSON.stringify(meta), makeTi({ Prolog: "x=1;" })),
-    ).toThrow(/invalid 'parameters'/);
-  });
-
-  it("rejects a non-array variables field", () => {
-    const meta = {
-      name: "P",
-      parameters: [],
-      variables: { not: "an array" },
-      dataSource: { type: "None" },
-    };
-    expect(() =>
-      parseProcessFromGit(JSON.stringify(meta), makeTi({ Prolog: "x=1;" })),
-    ).toThrow(/invalid 'variables'/);
+  it.each<[string, string, RegExp]>([
+    ["invalid JSON", "{not json", /not valid JSON/],
+    [
+      "a parameter with an invalid type instead of a blind cast",
+      JSON.stringify({
+        name: "P",
+        parameters: [{ name: "pMonth", type: "bad", defaultValue: "1" }],
+        variables: [],
+        dataSource: { type: "None" },
+      }),
+      /invalid 'parameters'/,
+    ],
+    [
+      "a non-array variables field",
+      JSON.stringify({
+        name: "P",
+        parameters: [],
+        variables: { not: "an array" },
+        dataSource: { type: "None" },
+      }),
+      /invalid 'variables'/,
+    ],
+    [
+      "variablesUIData that is not a list of strings",
+      JSON.stringify({
+        name: "P",
+        parameters: [],
+        variables: [],
+        variablesUIData: [{ ColType: 1165 }],
+        dataSource: { type: "None" },
+      }),
+      /variablesUIData/,
+    ],
+    [
+      "a file that mixes both layouts instead of reading half of it",
+      JSON.stringify({
+        Name: "P",
+        parameters: [],
+        Variables: [],
+        DataSource: { Type: "None" },
+        Parameters: [],
+      }),
+      /unknown key\(s\): parameters/,
+    ],
+    [
+      "a data source field it would otherwise drop without a word",
+      JSON.stringify({
+        Name: "P",
+        DataSource: { Type: "ASCII", asciiFancy: "x" },
+        Parameters: [],
+        Variables: [],
+      }),
+      /unknown 'dataSource' key\(s\): asciiFancy/,
+    ],
+    [
+      "a missing structural key instead of clearing it on the server",
+      JSON.stringify({
+        name: "P",
+        parameters: [],
+        dataSource: { type: "None" },
+      }),
+      /missing key\(s\): variables/,
+    ],
+    [
+      "null native structural keys, which would otherwise clear the server",
+      JSON.stringify({
+        Name: "P",
+        DataSource: null,
+        Parameters: null,
+        Variables: null,
+      }),
+      /missing key\(s\): Parameters, Variables, DataSource/,
+    ],
+    [
+      "null legacy structural keys",
+      JSON.stringify({
+        name: "P",
+        parameters: null,
+        variables: [],
+        dataSource: { type: "None" },
+      }),
+      /missing key\(s\): parameters/,
+    ],
+    ["a non-object JSON", "[]", /must be an object/],
+  ])("rejects %s", (_label, json, re) => {
+    expect(() => parseProcessFromGit(json, makeTi({ Prolog: "x=1;" }))).toThrow(
+      re,
+    );
   });
 
   it("round-trips hasSecurityAccess=true", () => {
@@ -463,19 +510,6 @@ describe("git-process ignored datasource columns", () => {
     ).toBeUndefined();
   });
 
-  it("rejects a json whose variablesUIData is not a list of strings", () => {
-    const broken = JSON.stringify({
-      name: "P",
-      parameters: [],
-      variables: [],
-      variablesUIData: [{ ColType: 1165 }],
-      dataSource: { type: "None" },
-    });
-    expect(() =>
-      parseProcessFromGit(broken, makeTi({ Prolog: "sX='a';" })),
-    ).toThrow(/variablesUIData/);
-  });
-
   it("reads the file the VS Code extension writes (same native layout), UIData included", () => {
     const json = JSON.stringify({
       Name: "P",
@@ -502,69 +536,6 @@ describe("git-process ignored datasource columns", () => {
           { name: "v1", type: "String", position: 1, startByte: 0, endByte: 0 },
         ],
       },
-    );
-  });
-
-  it("rejects a file that mixes both layouts instead of reading half of it", () => {
-    const json = JSON.stringify({
-      Name: "P",
-      parameters: [],
-      Variables: [],
-      DataSource: { Type: "None" },
-      Parameters: [],
-    });
-    expect(() => parseProcessFromGit(json, makeTi({ Prolog: "x=1;" }))).toThrow(
-      /unknown key\(s\): parameters/,
-    );
-  });
-
-  it("rejects a data source field it would otherwise drop without a word", () => {
-    const json = JSON.stringify({
-      Name: "P",
-      DataSource: { Type: "ASCII", asciiFancy: "x" },
-      Parameters: [],
-      Variables: [],
-    });
-    expect(() => parseProcessFromGit(json, makeTi({ Prolog: "x=1;" }))).toThrow(
-      /unknown 'dataSource' key\(s\): asciiFancy/,
-    );
-  });
-
-  it("rejects a .json that lacks a structural key instead of clearing it on the server", () => {
-    const json = JSON.stringify({
-      name: "P",
-      parameters: [],
-      dataSource: { type: "None" },
-    });
-    expect(() => parseProcessFromGit(json, makeTi({ Prolog: "x=1;" }))).toThrow(
-      /missing key\(s\): variables/,
-    );
-  });
-
-  it("rejects null structural keys, which would otherwise clear the server", () => {
-    const native = JSON.stringify({
-      Name: "P",
-      DataSource: null,
-      Parameters: null,
-      Variables: null,
-    });
-    expect(() =>
-      parseProcessFromGit(native, makeTi({ Prolog: "x=1;" })),
-    ).toThrow(/missing key\(s\): Parameters, Variables, DataSource/);
-    const legacy = JSON.stringify({
-      name: "P",
-      parameters: null,
-      variables: [],
-      dataSource: { type: "None" },
-    });
-    expect(() =>
-      parseProcessFromGit(legacy, makeTi({ Prolog: "x=1;" })),
-    ).toThrow(/missing key\(s\): parameters/);
-  });
-
-  it("rejects a .json that is not an object", () => {
-    expect(() => parseProcessFromGit("[]", makeTi({ Prolog: "x=1;" }))).toThrow(
-      /must be an object/,
     );
   });
 });

@@ -3,10 +3,8 @@ import {
   traceDataFlow,
   type DataSourceEntry,
 } from "../../src/lib/callgraph/dataFlow.js";
-import {
-  buildReferenceIndex,
-  elementKey,
-} from "../../src/lib/callgraph/referenceIndex.js";
+import { elementKey } from "../../src/lib/callgraph/referenceIndex.js";
+import { indexOf } from "../helpers/reference-index.js";
 import { buildDatasourceMembership } from "../../src/lib/callgraph/datasourceMembership.js";
 import type {
   ReferenceIndex,
@@ -156,20 +154,13 @@ describe("traceDataFlow", () => {
 
 describe("traceDataFlow — per-row elements", () => {
   it("carries a process's in-code subset-membership elements onto its downstream reader row", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "TransferP",
-          prolog: "SubsetElementInsert('Kanaele','sTmp','SuKanaele_C',1);",
-          metadata: "",
-          data: "nV = CellGetN('Sales', 'E1');",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "TransferP",
+        prolog: "SubsetElementInsert('Kanaele','sTmp','SuKanaele_C',1);",
+        data: "nV = CellGetN('Sales', 'E1');",
+      },
+    ]);
     const flow = traceDataFlow(index, [], "Sales", "downstream");
     expect(flow.downstream).toEqual([
       {
@@ -184,20 +175,12 @@ describe("traceDataFlow — per-row elements", () => {
 
 describe("traceDataFlow — element filter", () => {
   it("lists processes that touch a given element of a dimension", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Builder",
-          prolog: "SubsetElementInsert('Kanaele','sTmp','SuKanaele_C',1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "Builder",
+        prolog: "SubsetElementInsert('Kanaele','sTmp','SuKanaele_C',1);",
+      },
+    ]);
     // sTmp is built but never assigned to a view / iterated → indeterminate, which is
     // filtered out by default; opt in to see it.
     const flow = traceDataFlow(index, [], "AnyCube", "both", {
@@ -220,20 +203,12 @@ describe("traceDataFlow — element filter", () => {
   });
 
   it("surfaces a process with a non-literal element arg (known dimension) as unresolvedInProcesses", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "DynamicElemProc",
-          prolog: "SubsetElementInsert('Kunde','sTmp',CellGetS('C','x'),1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "DynamicElemProc",
+        prolog: "SubsetElementInsert('Kunde','sTmp',CellGetS('C','x'),1);",
+      },
+    ]);
     const flow = traceDataFlow(index, [], "AnyCube", "both", {
       element: { dimension: "Kunde", name: "Whatever" },
     });
@@ -242,22 +217,14 @@ describe("traceDataFlow — element filter", () => {
   });
 
   it("excludes a process's unresolved element arg from unresolvedInProcesses when it's on a different dimension", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          // Unresolved arg is on dimension "Kunde" — tracing an element of "Region" must not
-          // surface this process, exercising the dimension filter at the unresolvedInProcesses build.
-          name: "DynamicElemProc",
-          prolog: "SubsetElementInsert('Kunde','sTmp',CellGetS('C','x'),1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        // Unresolved arg is on dimension "Kunde" — tracing an element of "Region" must not
+        // surface this process, exercising the dimension filter at the unresolvedInProcesses build.
+        name: "DynamicElemProc",
+        prolog: "SubsetElementInsert('Kunde','sTmp',CellGetS('C','x'),1);",
+      },
+    ]);
     const flow = traceDataFlow(index, [], "AnyCube", "both", {
       element: { dimension: "Region", name: "EMEA" },
     });
@@ -267,20 +234,12 @@ describe("traceDataFlow — element filter", () => {
 
 describe("traceDataFlow — element access classification", () => {
   async function idx(prolog: string) {
-    return buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "P",
-          prolog,
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    return indexOf([
+      {
+        name: "P",
+        prolog,
+      },
+    ]);
   }
   it("tags zero-out when the element's subset feeds a ViewZeroOut", async () => {
     const index = await idx(
@@ -395,20 +354,12 @@ describe("traceDataFlow — element access classification", () => {
 
 describe("traceDataFlow — element filter incl. datasource membership", () => {
   it("merges a static-subset datasource reader into element.processes with a via tag", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Reader",
-          prolog: "",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "Reader",
+        prolog: "",
+      },
+    ]);
     const membership = await buildDatasourceMembership(
       {
         getViewDefinition: async () => {
@@ -449,20 +400,12 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
   });
 
   it("surfaces a fetchErrors note in element.resolution when a stored view/subset could not be fetched", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "P",
-          prolog: "SubsetElementInsert('Currency','sTmp','USD',1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "P",
+        prolog: "SubsetElementInsert('Currency','sTmp','USD',1);",
+      },
+    ]);
     const membership: DatasourceMembership = {
       byElement: new Map(),
       computedByProcess: new Map(),
@@ -481,20 +424,12 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
   });
 
   it("scopes computedInProcesses to the traced dimension — cross-dimension computed selectors are excluded", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "P",
-          prolog: "",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "P",
+        prolog: "",
+      },
+    ]);
     // P's view has a computed selector on [Time] only — nothing computed on [Region].
     const membership: DatasourceMembership = {
       byElement: new Map(),
@@ -517,20 +452,12 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
   });
 
   it("includes unscoped ('*') computed selectors (whole-MDX-view) regardless of traced dimension", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "P",
-          prolog: "",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "P",
+        prolog: "",
+      },
+    ]);
     const membership: DatasourceMembership = {
       byElement: new Map(),
       computedByProcess: new Map([
@@ -547,21 +474,13 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
 
   it("merges in-code and stored-datasource access for the SAME process into one union, via populated, no dropped role", async () => {
     // In-code: SubsetElementInsert + ViewSubsetAssign + ViewZeroOut → contributes "zero-out".
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "P",
-          prolog:
-            "SubsetElementInsert('Currency','sTmp','USD',1);\nViewSubsetAssign('Sales','vTmp','Currency','sTmp');\nViewZeroOut('Sales','vTmp');",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "P",
+        prolog:
+          "SubsetElementInsert('Currency','sTmp','USD',1);\nViewSubsetAssign('Sales','vTmp','Currency','sTmp');\nViewZeroOut('Sales','vTmp');",
+      },
+    ]);
     // Bucket B: a stored-datasource membership hit for the SAME process + element → contributes "source".
     const membership: DatasourceMembership = {
       byElement: new Map([
@@ -589,20 +508,12 @@ describe("traceDataFlow — element filter incl. datasource membership", () => {
   });
 
   it("supports Dim:Hier TM1DimensionSubset in buildDatasourceMembership and classifyElementAccess", async () => {
-    const idx = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "SubProc",
-          prolog: "SubsetElementInsert('Region','Sub1','North',1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const idx = await indexOf([
+      {
+        name: "SubProc",
+        prolog: "SubsetElementInsert('Region','Sub1','North',1);",
+      },
+    ]);
     const ds: DataSourceEntry[] = [
       {
         name: "SubProc",
@@ -757,20 +668,12 @@ describe("traceDataFlow — TM1 name identity (case- and space-insensitive)", ()
   });
 
   it("matches an element ref written with different spacing and casing", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Builder",
-          prolog: "SubsetElementInsert('Time Dim','sTmp','Total Year',1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "Builder",
+        prolog: "SubsetElementInsert('Time Dim','sTmp','Total Year',1);",
+      },
+    ]);
     const flow = traceDataFlow(index, [], "AnyCube", "both", {
       element: { dimension: "TIMEDIM", name: "TOTALYEAR" },
       elementAccess: ["indeterminate"],
@@ -779,21 +682,13 @@ describe("traceDataFlow — TM1 name identity (case- and space-insensitive)", ()
   });
 
   it("matches a TM1CubeView datasource whose cube and view differ only by spacing", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Feeder",
-          prolog:
-            "SubsetElementInsert('Currency','sTmp','USD',1);\nViewSubsetAssign('Sales Data','my view','Currency','sTmp');",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "Feeder",
+        prolog:
+          "SubsetElementInsert('Currency','sTmp','USD',1);\nViewSubsetAssign('Sales Data','my view','Currency','sTmp');",
+      },
+    ]);
     const ds: DataSourceEntry[] = [
       {
         name: "Feeder",
@@ -815,20 +710,12 @@ describe("traceDataFlow — TM1 name identity (case- and space-insensitive)", ()
   });
 
   it("matches a TM1DimensionSubset datasource whose subset differs only by spacing", async () => {
-    const index = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Pick",
-          prolog: "SubsetElementInsert('Currency','Sub Set','USD',1);",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const index = await indexOf([
+      {
+        name: "Pick",
+        prolog: "SubsetElementInsert('Currency','Sub Set','USD',1);",
+      },
+    ]);
     const ds: DataSourceEntry[] = [
       {
         name: "Pick",

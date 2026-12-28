@@ -106,13 +106,12 @@ describe("tm1_cell_snapshot", () => {
   });
 
   it("drops the oldest snapshot when too many cells are kept", async () => {
-    const big = () =>
-      cellset(
-        Object.fromEntries(
-          Array.from({ length: 100_000 }, (_, i) => [`e${i}`, 1]),
-        ),
-      );
-    const w = wire(big(), big(), big(), big(), big());
+    const full = cellset(
+      Object.fromEntries(
+        Array.from({ length: 100_000 }, (_, i) => [`e${i}`, 1]),
+      ),
+    );
+    const w = wire(full, full, full, full, full);
     const save = { op: "save", mdx: MDX, maxCells: 100_000 };
     const ids: string[] = [];
     for (let i = 0; i < 4; i++) ids.push((await w.run(save)).snapshotId);

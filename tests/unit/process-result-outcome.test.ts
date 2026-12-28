@@ -17,18 +17,11 @@ import { type TM1Client } from "../../src/tm1-client.js";
 import type { ProcessResult } from "../../src/types.js";
 import { classifyExecution } from "../../src/tm1-client/services/process-status.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
-import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
-
-function mockEmptyBody(status = 200): Response {
-  return {
-    ok: true,
-    status,
-    statusText: status === 200 ? "OK" : "No Content",
-    headers: new Headers(),
-    text: vi.fn().mockResolvedValue(""),
-    json: vi.fn().mockRejectedValue(new Error("No content")),
-  } as unknown as Response;
-}
+import {
+  mockEmpty,
+  mockResponse,
+  stubbedClient,
+} from "../helpers/client-harness.js";
 
 describe("ProcessResult — a missing status code is not success (T-4)", () => {
   let fetchSpy: FnSpy;
@@ -57,17 +50,17 @@ describe("ProcessResult — a missing status code is not success (T-4)", () => {
     ],
     [
       "an empty 200 body",
-      () => mockEmptyBody(200),
+      () => mockEmpty(200),
       (c: TM1Client) => c.processes.execute("RunCalc"),
     ],
     [
       "a 204 No Content",
-      () => mockEmptyBody(204),
+      () => mockEmpty(204),
       (c: TM1Client) => c.processes.execute("RunCalc"),
     ],
     [
       "a 204 from saveData",
-      () => mockEmptyBody(204),
+      () => mockEmpty(204),
       (c: TM1Client) => c.processes.saveData(),
     ],
   ])(

@@ -417,6 +417,7 @@ describe("pro-serializer: datasource fields", () => {
       },
     });
     expect(optedIn).toContain(`565,"s3cret"`);
+    expect(parseProFile(optedIn).dataSource.password).toBe("s3cret");
   });
 
   it("writes section line counts and survives code that looks like a header", () => {

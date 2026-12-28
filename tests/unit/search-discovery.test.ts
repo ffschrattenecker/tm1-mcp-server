@@ -1,18 +1,12 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { createServer } from "node:http";
+import { describe, it, expect } from "vitest";
 import {
   InMemoryTransport,
   type McpServer,
 } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { buildMcpServer } from "../../src/build-mcp-server.js";
-import { loadServerSettings, type ServerSettings } from "../../src/config.js";
+import { loadServerSettings } from "../../src/config.js";
 import { ConnectionRegistry } from "../../src/connections.js";
-import { startHttpTransport } from "../../src/http-transport.js";
-import {
-  Tm1TaskManager,
-  TASKS_EXTENSION_ID,
-} from "../../src/tasks/tm1-task-manager.js";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { getCompiledToolSurface } from "../../src/tools/compiled-surface.js";
 import { mockLogger } from "../helpers/client-harness.js";
@@ -373,121 +367,5 @@ describe("TM1_TOOL_DISCOVERY=search", () => {
 
     await mcp.close();
     await server.close();
-  });
-});
-
-describe("MCP Tasks preserved in TM1_TOOL_DISCOVERY=search over HTTP", () => {
-  let close: (() => Promise<void>) | null = null;
-
-  afterEach(async () => {
-    if (close) await close();
-    close = null;
-  });
-
-  it("executes pinned tm1_execute_process as an async task in search mode", async () => {
-    const srv = createServer();
-    const port = await new Promise<number>((resolve, reject) => {
-      srv.once("error", reject);
-      srv.listen(0, "127.0.0.1", () => {
-        const addr = srv.address();
-        const p = typeof addr === "object" && addr ? addr.port : 0;
-        srv.close(() => resolve(p));
-      });
-    });
-
-    const fakeClient = {
-      version: 11,
-      processes: {
-        startExecute: async () => ({
-          mode: "async" as const,
-          asyncId: "async-search-1",
-          path: "/api/v1/Processes('P')/tm1.ExecuteWithReturn",
-        }),
-        pollExecute: async () => ({
-          kind: "done" as const,
-          result: {
-            success: true,
-            outcome: "succeeded" as const,
-            processErrorStatus: "CompletedSuccessfully",
-          },
-        }),
-      },
-    } as unknown as TM1Client;
-
-    const registry = ConnectionRegistry.of(
-      [{ name: "default", client: fakeClient, mode: "readwrite" }],
-      mockLogger,
-    );
-    const settings: ServerSettings = {
-      ...loadServerSettings({ TM1_TOOL_DISCOVERY: "search" }),
-      transport: "http",
-      httpHost: "127.0.0.1",
-      httpPort: port,
-      httpAllowedOrigins: [],
-      httpAllowedHosts: [],
-    };
-    const taskManager = new Tm1TaskManager(registry, settings, mockLogger);
-    close = await startHttpTransport(
-      () => buildMcpServer(registry, settings, mockLogger, taskManager),
-      settings,
-      mockLogger,
-    );
-
-    const startRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        "MCP-Protocol-Version": "2026-07-28",
-        "Mcp-Method": "tools/call",
-        "Mcp-Name": "tm1_execute_process",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "tm1_execute_process",
-          arguments: { processName: "P.Search" },
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": {
-              extensions: { [TASKS_EXTENSION_ID]: {} },
-            },
-          },
-        },
-      }),
-    });
-    const started = (await startRes.json()) as {
-      result: { resultType: string; taskId: string };
-    };
-    expect(started.result.resultType).toBe("task");
-
-    const pollRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        "MCP-Protocol-Version": "2026-07-28",
-        "Mcp-Method": "tasks/get",
-        "Mcp-Name": started.result.taskId,
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tasks/get",
-        params: {
-          taskId: started.result.taskId,
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": {
-              extensions: { [TASKS_EXTENSION_ID]: {} },
-            },
-          },
-        },
-      }),
-    });
-    const polled = (await pollRes.json()) as { result: { status: string } };
-    expect(polled.result.status).toBe("completed");
   });
 });

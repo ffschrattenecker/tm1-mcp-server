@@ -4,21 +4,14 @@ import { type TM1Client } from "../../src/tm1-client.js";
 import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import type { TM1Config } from "../../src/config.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
-import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
+import {
+  mockEmpty,
+  mockResponse,
+  stubbedClient,
+} from "../helpers/client-harness.js";
 import { writeInstall } from "../../src/tools/ti-development/preflight.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function mock204Response(): Response {
-  return {
-    ok: true,
-    status: 204,
-    statusText: "No Content",
-    headers: new Headers(),
-    text: vi.fn().mockResolvedValue(""),
-    json: vi.fn().mockRejectedValue(new Error("No content")),
-  } as unknown as Response;
-}
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
@@ -91,7 +84,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("should send parameters in the request body", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.execute("ImportData", {
         pFilePath: "/data/input.csv",
@@ -110,7 +103,7 @@ describe("TM1Client – ProcessService", () => {
       ["no params", undefined],
       ["an empty object", {}],
     ])("sends no Parameters when given %s", async (_label, params) => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.execute("SimpleProcess", params);
 
@@ -137,7 +130,7 @@ describe("TM1Client – ProcessService", () => {
     );
 
     it("encodes special characters in the process name", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.execute("My Process");
 
@@ -278,7 +271,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("POSTs just the name when no fields are given", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
       await client.processes.create("Empty");
       const [url, opts] = fetchSpy.mock.calls[0];
       expect(url).toMatch(/\/api\/v1\/Processes$/);
@@ -313,7 +306,7 @@ describe("TM1Client – ProcessService", () => {
     };
 
     it("creates a new process with exactly one POST carrying every field, and no PATCH", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
       const out = await writeInstall(client.processes, "Load.Sales", fields, {
         exists: false,
       });
@@ -345,7 +338,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("sends a code blob in the same POST", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
       const blob = "#region Prolog\r\nnX = 1;\r\n#endregion";
       await writeInstall(
         client.processes,
@@ -363,7 +356,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("updates an existing process with exactly one PATCH", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
       const out = await writeInstall(client.processes, "Load.Sales", fields, {
         exists: true,
       });
@@ -408,7 +401,7 @@ describe("TM1Client – ProcessService", () => {
 
   describe("update()", () => {
     it("should PATCH only the specified tabs", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.update("TestProcess", {
         code: {
@@ -430,7 +423,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("combines code, parameters, variables, layout, datasource, HasSecurityAccess, and UIData into a single PATCH", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.update("Sales.Load", {
         code: { prolog: "sCube = 'Sales';" },
@@ -560,7 +553,7 @@ describe("TM1Client – ProcessService", () => {
         },
       ],
     ])("PATCHes the %s DataSource shape", async (_type, input, expected) => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.update("ImportCSV", {
         dataSource: input as never,
@@ -576,7 +569,7 @@ describe("TM1Client – ProcessService", () => {
     it.each(["***", "[redacted]"])(
       "omits password when it equals redaction placeholder %j",
       async (placeholder) => {
-        fetchSpy.mockResolvedValueOnce(mock204Response());
+        fetchSpy.mockResolvedValueOnce(mockEmpty());
 
         await client.processes.update("ImportODBC", {
           dataSource: {
@@ -644,7 +637,7 @@ describe("TM1Client – ProcessService", () => {
           tm1Version,
         } as Partial<TM1Config>);
         const c = stubbedClient(cfg, "sess");
-        fetchSpy.mockResolvedValueOnce(mock204Response());
+        fetchSpy.mockResolvedValueOnce(mockEmpty());
 
         await c.processes.update("ImportODBC", { dataSource: input as never });
 
@@ -711,7 +704,7 @@ describe("TM1Client – ProcessService", () => {
         ],
       ],
     ])("encodes %s", async (_label, params, expected) => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
 
       await client.processes.update("TestProcess", {
         parameters: params as never,
@@ -750,7 +743,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("lets other casings through, as TM1 does", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
       await client.processes.update("Proc", {
         variables: [{ name: "nvalue", type: "Numeric", position: 1 }],
       });
@@ -778,7 +771,7 @@ describe("TM1Client – ProcessService", () => {
     });
 
     it("update({ codeBlob }) PATCHes { Code } to the process entity", async () => {
-      fetchSpy.mockResolvedValueOnce(mock204Response());
+      fetchSpy.mockResolvedValueOnce(mockEmpty());
       const blob = "#region Prolog\r\nsX=1;\r\n#endregion";
 
       await client.processes.update("My.Proc", { codeBlob: blob });

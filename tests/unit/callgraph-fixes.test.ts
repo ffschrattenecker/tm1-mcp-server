@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { splitDimensionHierarchy } from "../../src/lib/tm1-name.js";
 import { buildReferenceIndex } from "../../src/lib/callgraph/referenceIndex.js";
+import { indexOf } from "../helpers/reference-index.js";
 import { serializeNode } from "../../src/lib/callgraph/serialize.js";
 import {
   buildCallGraph,
@@ -31,28 +32,17 @@ describe("splitDimensionHierarchy", () => {
 
 describe("buildReferenceIndex fixes", () => {
   it("records processParams for parameterless processes and populates codeDatasourceByProcess", async () => {
-    const idx = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "NoParams",
-          prolog: "DataSourceType = 'VIEW'; DataSourceNameForServer = 'Sales';",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-        {
-          name: "WithParams",
-          prolog: "",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: ["pRegion"],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const idx = await indexOf([
+      {
+        name: "NoParams",
+        prolog: "DataSourceType = 'VIEW'; DataSourceNameForServer = 'Sales';",
+      },
+      {
+        name: "WithParams",
+        prolog: "",
+        parameters: ["pRegion"],
+      },
+    ]);
 
     expect(idx.processParams.get("noparams")).toEqual([]);
     expect(idx.processParams.get("withparams")).toEqual(["pRegion"]);
@@ -145,28 +135,17 @@ describe("call graph node budget", () => {
 
 describe("callgraph name identity (case- and space-insensitive)", () => {
   it("follows ExecuteProcess edges when the start process is named without spaces", async () => {
-    const idx = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Nightly Load",
-          prolog: "",
-          metadata: "",
-          data: "ExecuteProcess('Stage Load');",
-          epilog: "",
-          parameters: [],
-        },
-        {
-          name: "StageLoad",
-          prolog: "",
-          metadata: "",
-          data: "",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const idx = await indexOf([
+      {
+        name: "Nightly Load",
+        prolog: "",
+        data: "ExecuteProcess('Stage Load');",
+      },
+      {
+        name: "StageLoad",
+        prolog: "",
+      },
+    ]);
     const tree = buildCallGraph(idx, "nightlyload", {
       direction: "downstream",
     });
@@ -202,28 +181,18 @@ describe("callgraph name identity (case- and space-insensitive)", () => {
   });
 
   it("ranks a process once when its calls are written with different spacing", async () => {
-    const idx = await buildReferenceIndex({
-      fetchProcesses: async () => [
-        {
-          name: "Stage Load",
-          prolog: "",
-          metadata: "",
-          data: "ExecuteProcess('StageLoad');",
-          epilog: "",
-          parameters: [],
-        },
-        {
-          name: "StageLoad",
-          prolog: "",
-          metadata: "",
-          data: "ExecuteProcess('Other');",
-          epilog: "",
-          parameters: [],
-        },
-      ],
-      fetchCubesWithRules: async () => [],
-      fetchChores: async () => [],
-    });
+    const idx = await indexOf([
+      {
+        name: "Stage Load",
+        prolog: "",
+        data: "ExecuteProcess('StageLoad');",
+      },
+      {
+        name: "StageLoad",
+        prolog: "",
+        data: "ExecuteProcess('Other');",
+      },
+    ]);
     const result = globalRanking(idx, {
       rankBy: "outgoing",
       topN: 10,

@@ -37,9 +37,12 @@ function freePort(): Promise<number> {
   });
 }
 
-function makeSettings(port: number): ServerSettings {
+function makeSettings(
+  port: number,
+  env: Record<string, string> = {},
+): ServerSettings {
   return {
-    ...loadServerSettings({}),
+    ...loadServerSettings(env),
     transport: "http",
     httpHost: "127.0.0.1",
     httpPort: port,
@@ -293,5 +296,60 @@ describe("io.modelcontextprotocol/tasks over stateless HTTP", () => {
     expect((afterCancel.json.result as { status: string }).status).toBe(
       "cancelled",
     );
+  });
+
+  it("keeps tm1_execute_process an async task when TM1_TOOL_DISCOVERY=search", async () => {
+    const fakeClient = {
+      version: 11,
+      processes: {
+        startExecute: async () => ({
+          mode: "async" as const,
+          asyncId: "async-search-1",
+          path: "/api/v1/Processes('P')/tm1.ExecuteWithReturn",
+        }),
+        pollExecute: async () => ({
+          kind: "done" as const,
+          result: {
+            success: true,
+            outcome: "succeeded" as const,
+            processErrorStatus: "CompletedSuccessfully",
+          },
+        }),
+      },
+    } as unknown as TM1Client;
+
+    const registry = ConnectionRegistry.of(
+      [{ name: "default", client: fakeClient, mode: "readwrite" }],
+      silentLogger,
+    );
+    const port = await freePort();
+    const settings = makeSettings(port, { TM1_TOOL_DISCOVERY: "search" });
+    const taskManager = new Tm1TaskManager(registry, settings, silentLogger);
+    close = await startHttpTransport(
+      () => buildMcpServer(registry, settings, silentLogger, taskManager),
+      settings,
+      silentLogger,
+    );
+
+    const start = await rpc(port, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "tm1_execute_process",
+        arguments: { processName: "P.Search" },
+        _meta: TASK_CAP_META,
+      },
+    });
+    const started = start.json.result as { resultType: string; taskId: string };
+    expect(started.resultType).toBe("task");
+
+    const poll = await rpc(port, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tasks/get",
+      params: { taskId: started.taskId, _meta: TASK_CAP_META },
+    });
+    expect((poll.json.result as { status: string }).status).toBe("completed");
   });
 });

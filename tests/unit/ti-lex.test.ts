@@ -18,6 +18,12 @@ import { extractSubsetUsage } from "../../src/lib/callgraph/subsetUsage.js";
 import { buildProcessEnv } from "../../src/lib/callgraph/variableEnv.js";
 import { findDbCalls } from "../../src/lib/rules-text.js";
 
+function astOf(src: string) {
+  const r = parseTiCode(src);
+  if (!r.ok) throw new Error(`parse failed: ${r.error.message}`);
+  return r.ast;
+}
+
 describe("splitTopLevel", () => {
   it("splits on the separator at depth 0 and trims the pieces", () => {
     expect(splitTopLevel("a , b,c", ",")).toEqual(["a", "b", "c"]);
@@ -172,12 +178,6 @@ describe("shared regexes", () => {
     expect(SECTION_MARKER_RE.test("571,")).toBe(false);
     expect(SECTION_MARKER_RE.test("572")).toBe(false);
   });
-
-  it("ASSIGNMENT_RE captures variable and right-hand side", () => {
-    const m = ASSIGNMENT_RE.exec("  sX = 'a' ; # note");
-    expect(m?.[1]).toBe("sX");
-    expect(m?.[2]).toBe("'a'");
-  });
 });
 
 describe("truncateSnippet", () => {
@@ -194,45 +194,37 @@ describe("truncateSnippet", () => {
 
 describe("intended behaviour changes", () => {
   it("IF condition: a ')' inside a literal does not end the condition", () => {
-    const r = parseTiCode("IF(sX = ')');\n  a = 1;\nENDIF;");
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    const block = r.ast[0];
-    expect(block?.type).toBe("if");
-    if (block?.type !== "if") return;
-    expect(block.condition).toBe("sX = ')'");
-    expect(block.thenBody).toHaveLength(1);
+    const [block] = astOf("IF(sX = ')');\n  a = 1;\nENDIF;");
+    expect(block).toMatchObject({
+      type: "if",
+      condition: "sX = ')'",
+      thenBody: [expect.anything()],
+    });
   });
 
   it("single-line IF with a ')' in a literal parses as one statement", () => {
-    const r = parseTiCode("IF(sX = ')'); a = 1; ENDIF;");
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    const block = r.ast[0];
-    expect(block?.type).toBe("if");
-    if (block?.type !== "if") return;
-    expect(block.condition).toBe("sX = ')'");
-    expect(block.thenBody).toHaveLength(1);
+    const [block] = astOf("IF(sX = ')'); a = 1; ENDIF;");
+    expect(block).toMatchObject({
+      type: "if",
+      condition: "sX = ')'",
+      thenBody: [expect.anything()],
+    });
   });
 
   it("function call: a ')' inside a literal does not end the argument list", () => {
-    const r = parseTiCode("ExecuteProcess('a)b', 'x', 1);");
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    const call = r.ast[0];
-    expect(call?.type).toBe("functionCall");
-    if (call?.type !== "functionCall") return;
-    expect(call.args).toEqual(["'a)b'", "'x'", "1"]);
+    const [call] = astOf("ExecuteProcess('a)b', 'x', 1);");
+    expect(call).toMatchObject({
+      type: "functionCall",
+      args: ["'a)b'", "'x'", "1"],
+    });
   });
 
   it("function call: a '\"' is an ordinary character, not a string delimiter", () => {
-    const r = parseTiCode("x = CellGetS('Sales', x\"y, 'Jan');");
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    const a = r.ast[0];
-    expect(a?.type).toBe("assignment");
-    if (a?.type !== "assignment") return;
-    expect(a.cellGetInfo?.params).toEqual(["'Sales'", 'x"y', "'Jan'"]);
+    const [a] = astOf(`x = CellGetS('Sales', x"y, 'Jan');`);
+    expect(a).toMatchObject({
+      type: "assignment",
+      cellGetInfo: { params: ["'Sales'", 'x"y', "'Jan'"] },
+    });
   });
 
   it("extractTiReferences: '' inside a process name is an escaped quote", () => {

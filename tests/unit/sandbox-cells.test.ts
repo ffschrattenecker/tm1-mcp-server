@@ -83,34 +83,27 @@ describe("tm1_write_cells under TM1_MODE=sandbox", () => {
     expect(sent()).toBe(false);
   });
 
-  it("refuses a control cube even into a managed sandbox", async () => {
-    const { call, sent } = writeTool(SANDBOX, ["}Cubes", "}Groups"]);
-    await expect(
-      call({
-        cubeName: "}CubeSecurity",
-        dimensions: ["}Cubes", "}Groups"],
-        cells: [{ elements: ["Sales", "Viewers"], value: "WRITE" }],
-        sandbox: "mcp-whatif",
-      }),
-    ).rejects.toMatchObject({ code: TM1ErrorCode.PERMISSION_DENIED });
-    expect(sent()).toBe(false);
-  });
-
-  // Measured on TM1 11 and 12: the server ignores spaces in a name, so
-  // `Cubes(' }ClientGroups')` and `FROM [ }ClientGroups]` reach the control cube.
-  it("refuses a control cube named with a leading space", async () => {
-    const { call, spies, sent } = writeTool(SANDBOX, ["}Cubes", "}Groups"]);
-    await expect(
-      call({
-        cubeName: " }CubeSecurity",
-        dimensions: ["}Cubes", "}Groups"],
-        cells: [{ elements: ["Sales", "Viewers"], value: "WRITE" }],
-        sandbox: "mcp-whatif",
-      }),
-    ).rejects.toThrow(/control cube/);
-    expect(sent()).toBe(false);
-    expect(spies.writeCells).not.toHaveBeenCalled();
-  });
+  // The leading-space row is the regression for 9be0471: TM1 ignores spaces in
+  // a name, so `Cubes(' }ClientGroups')` and `FROM [ }ClientGroups]` reach the
+  // control cube unless the guard trims first.
+  it.each(["}CubeSecurity", " }CubeSecurity"])(
+    "refuses control cube %j even into a managed sandbox",
+    async (cubeName) => {
+      const { call, sent } = writeTool(SANDBOX, ["}Cubes", "}Groups"]);
+      await expect(
+        call({
+          cubeName,
+          dimensions: ["}Cubes", "}Groups"],
+          cells: [{ elements: ["Sales", "Viewers"], value: "WRITE" }],
+          sandbox: "mcp-whatif",
+        }),
+      ).rejects.toMatchObject({
+        code: TM1ErrorCode.PERMISSION_DENIED,
+        message: expect.stringMatching(/control cube/),
+      });
+      expect(sent()).toBe(false);
+    },
+  );
 
   it("writes into the named sandbox and reads the value back from it", async () => {
     const { call, spies } = writeTool(SANDBOX, CUBE);
@@ -146,21 +139,25 @@ describe("tm1_write_cells under TM1_MODE=sandbox", () => {
     expect(JSON.stringify(res)).toContain('"sandboxDefaulted":"mcp-whatif"');
   });
 
-  it.each(["Base", "Proposal-1"])(
-    "cannot reach Sandboxes:%s through the coordinate",
-    async (other) => {
-      const { call, spies } = writeTool(SANDBOX, WITH_SANDBOXES);
-      await expect(
-        call({
-          ...ARGS,
-          dimensions: WITH_SANDBOXES,
-          cells: [{ elements: ["Berlin", "Jan", other], value: 42 }],
-          sandbox: "mcp-whatif",
-        }),
-      ).rejects.toThrow(/targets sandbox "mcp-whatif"/);
-      expect(spies.writeCells).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "Base",
+    "Proposal-1",
+    "[Sandboxes].[Sandboxes].[Base]",
+    "[Sandboxes].[Proposal-1]",
+    "[Region].[Region].[mcp-whatif]",
+    "[Sandboxes].[Other].[mcp-whatif]",
+  ])("cannot reach Sandboxes:%s through the coordinate", async (ref) => {
+    const { call, spies } = writeTool(SANDBOX, WITH_SANDBOXES);
+    await expect(
+      call({
+        ...ARGS,
+        dimensions: WITH_SANDBOXES,
+        cells: [{ elements: ["Berlin", "Jan", ref], value: 42 }],
+        sandbox: "mcp-whatif",
+      }),
+    ).rejects.toThrow(/targets sandbox "mcp-whatif"/);
+    expect(spies.writeCells).not.toHaveBeenCalled();
+  });
 
   it.each([
     "[mcp-whatif]",
@@ -175,24 +172,6 @@ describe("tm1_write_cells under TM1_MODE=sandbox", () => {
       sandbox: "mcp-whatif",
     });
     expect(spies.writeCells).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    "[Sandboxes].[Sandboxes].[Base]",
-    "[Sandboxes].[Proposal-1]",
-    "[Region].[Region].[mcp-whatif]",
-    "[Sandboxes].[Other].[mcp-whatif]",
-  ])("refuses the qualified reference %s", async (ref) => {
-    const { call, spies } = writeTool(SANDBOX, WITH_SANDBOXES);
-    await expect(
-      call({
-        ...ARGS,
-        dimensions: WITH_SANDBOXES,
-        cells: [{ elements: ["Berlin", "Jan", ref], value: 42 }],
-        sandbox: "mcp-whatif",
-      }),
-    ).rejects.toThrow(/targets sandbox "mcp-whatif"/);
-    expect(spies.writeCells).not.toHaveBeenCalled();
   });
 });
 

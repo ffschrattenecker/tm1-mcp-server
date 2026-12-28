@@ -2,100 +2,69 @@ import { describe, it, expect } from "vitest";
 import { registerTraceFeeders } from "../../src/tools/celldata/trace-feeders.js";
 import { captureParsedTool } from "../helpers/client-harness.js";
 
-interface ToolTextResult {
-  content: Array<{ text: string }>;
+interface Result {
+  count: number;
+  unfedCount?: number;
+  hint?: string;
 }
 
-function parseJson<T>(res: ToolTextResult): T {
-  const first = res.content[0];
-  if (!first) throw new Error("Expected non-empty content");
-  return JSON.parse(first.text) as T;
+/** Runs tm1_trace_feeders against a stubbed `cells` service. */
+async function run(
+  cells: Record<string, unknown>,
+  args: Record<string, unknown>,
+): Promise<Result> {
+  const call = captureParsedTool<{ content: Array<{ text: string }> }>(
+    registerTraceFeeders,
+    { cells } as never,
+  );
+  const res = await call({
+    cubeName: "Sales",
+    elements: ["2026", "Actual"],
+    ...args,
+  });
+  return JSON.parse(res.content[0].text) as Result;
 }
 
 describe("feeder tool self-correcting hints", () => {
-  it("tm1_trace_feeders mode=check adds a hint when no unfed cells are found and omits it otherwise", async () => {
-    const emptyClient = {
-      cells: { checkFeeders: async () => [] },
-    };
-    const callEmpty = captureParsedTool<ToolTextResult>(
-      registerTraceFeeders,
-      emptyClient as never,
+  it("mode=check hints at mode='trace' when no cell is unfed, and omits it otherwise", async () => {
+    const empty = await run(
+      { checkFeeders: async () => [] },
+      { mode: "check" },
     );
-    const emptyRes = parseJson<{
-      count: number;
-      unfedCount: number;
-      hint?: string;
-    }>(
-      await callEmpty({
-        cubeName: "Sales",
-        elements: ["2026", "Actual"],
-        mode: "check",
-      }),
-    );
-    expect(emptyRes.count).toBe(0);
-    expect(emptyRes.unfedCount).toBe(0);
-    expect(emptyRes.hint).toContain("mode='trace'");
-    expect(emptyRes.hint).toContain("tm1_trace_cell_calculation");
+    expect(empty).toMatchObject({ count: 0, unfedCount: 0 });
+    expect(empty.hint).toContain("mode='trace'");
+    expect(empty.hint).toContain("tm1_trace_cell_calculation");
 
-    const unfedClient = {
-      cells: {
+    const unfed = await run(
+      {
         checkFeeders: async () => [
           { elements: ["2026", "Actual"], fed: false },
         ],
       },
-    };
-    const callUnfed = captureParsedTool<ToolTextResult>(
-      registerTraceFeeders,
-      unfedClient as never,
+      { mode: "check" },
     );
-    const unfedRes = parseJson<{
-      count: number;
-      unfedCount: number;
-      hint?: string;
-    }>(
-      await callUnfed({
-        cubeName: "Sales",
-        elements: ["2026", "Actual"],
-        mode: "check",
-      }),
-    );
-    expect(unfedRes.count).toBe(1);
-    expect(unfedRes.unfedCount).toBe(1);
-    expect(unfedRes.hint).toBeUndefined();
+    expect(unfed).toMatchObject({ count: 1, unfedCount: 1 });
+    expect(unfed.hint).toBeUndefined();
   });
 
-  it("tm1_trace_feeders adds a hint when no outgoing feeders fire and omits it otherwise", async () => {
-    const emptyClient = {
-      cells: {
-        traceFeeders: async () => ({ statements: [], fedCells: [] }),
-      },
-    };
-    const callEmpty = captureParsedTool<ToolTextResult>(
-      registerTraceFeeders,
-      emptyClient as never,
+  it("mode=trace hints at mode='check' when no outgoing feeder fires, and omits it otherwise", async () => {
+    const empty = await run(
+      { traceFeeders: async () => ({ statements: [], fedCells: [] }) },
+      {},
     );
-    const emptyRes = parseJson<{ count: number; hint?: string }>(
-      await callEmpty({ cubeName: "Sales", elements: ["2026", "Actual"] }),
-    );
-    expect(emptyRes.count).toBe(0);
-    expect(emptyRes.hint).toContain("mode='check'");
+    expect(empty.count).toBe(0);
+    expect(empty.hint).toContain("mode='check'");
 
-    const fedClient = {
-      cells: {
+    const fed = await run(
+      {
         traceFeeders: async () => ({
           statements: ["['A'] => ['B'];"],
           fedCells: [{ elements: ["2026", "B"], fed: true }],
         }),
       },
-    };
-    const callFed = captureParsedTool<ToolTextResult>(
-      registerTraceFeeders,
-      fedClient as never,
+      { elements: ["2026", "A"] },
     );
-    const fedRes = parseJson<{ count: number; hint?: string }>(
-      await callFed({ cubeName: "Sales", elements: ["2026", "A"] }),
-    );
-    expect(fedRes.count).toBe(1);
-    expect(fedRes.hint).toBeUndefined();
+    expect(fed.count).toBe(1);
+    expect(fed.hint).toBeUndefined();
   });
 });

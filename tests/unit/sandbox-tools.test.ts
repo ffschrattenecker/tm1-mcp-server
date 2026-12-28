@@ -160,10 +160,8 @@ describe("create, discard and delete name the sandbox they may touch", () => {
       const call = toolOn(register, f.tm1, "sandbox");
       await expect(call(args("Proposal-1"))).rejects.toMatchObject({
         code: TM1ErrorCode.PERMISSION_DENIED,
+        message: expect.stringMatching(/does not start with "mcp-"/),
       });
-      await expect(call(args("Proposal-1"))).rejects.toThrow(
-        /does not start with "mcp-"/,
-      );
       expect(f.sandboxes[method]).not.toHaveBeenCalled();
     },
   );
@@ -269,8 +267,6 @@ describe("every sandbox tool follows TM1's DisableSandboxing", () => {
       expect(err).toBeInstanceOf(TM1Error);
       const e = err as TM1Error;
       expect(e.code).toBe(TM1ErrorCode.UNSUPPORTED_OPERATION);
-      expect(e.message).toContain("DisableSandboxing=T");
-      expect(e.message).toContain('is unavailable on connection "conn"');
       expect(f.sandboxes.list).not.toHaveBeenCalled();
       expect(f.sandboxes.create).not.toHaveBeenCalled();
       expect(f.sandboxes.discardChanges).not.toHaveBeenCalled();

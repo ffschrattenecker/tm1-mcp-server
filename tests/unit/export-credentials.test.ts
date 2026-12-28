@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { TM1Client } from "../../src/tm1-client.js";
 import { registerExportProcess } from "../../src/tools/ti-development/export-process.js";
 import { serializeProcessToGit } from "../../src/lib/git-process.js";
-import { parseProFile, serializeToPro } from "../../src/lib/pro-format.js";
 import { captureTool, type ToolCb } from "../helpers/client-harness.js";
 
 // Over HTTP resolveLocalPath rejects host paths while no TM1_LOCAL_FILE_ROOT is
@@ -190,37 +189,6 @@ describe("password slots in the two file formats", () => {
     userName: "etl_reader",
     password: "W0br6scX06nUHxVZQrQC+g==",
   };
-
-  it(".pro writes 565 only when a password is present, and reads it back", () => {
-    const withPwd = serializeToPro({ name: "P", prolog: "x", dataSource: ds });
-    expect(withPwd).toContain(`565,"W0br6scX06nUHxVZQrQC+g=="`);
-    expect(parseProFile(withPwd).dataSource.password).toBe(
-      "W0br6scX06nUHxVZQrQC+g==",
-    );
-
-    const withoutPwd = serializeToPro({
-      name: "P",
-      prolog: "x",
-      dataSource: { ...ds, password: "" },
-    });
-    expect(withoutPwd).not.toContain("565,");
-  });
-
-  it("ignores 565 in files TM1 wrote — that blob is TM1's own file encoding", () => {
-    const tm1Written = [
-      `601,100`,
-      `602,"P"`,
-      `562,"ODBC"`,
-      `586,"SALES_DWH"`,
-      `585,`,
-      `564,"etl_reader"`,
-      `565,"yyf]XR<50pIeOFYacGAR^37Hvi_LEDN2"`,
-      `566,1`,
-      `SELECT 1`,
-      `572,0`,
-    ].join("\n");
-    expect(parseProFile(tm1Written).dataSource.password).toBeUndefined();
-  });
 
   it("git json keeps the password only when asked", () => {
     const { type, ...rest } = ds;

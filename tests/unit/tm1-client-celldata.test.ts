@@ -3,7 +3,11 @@ import { TM1ErrorCode } from "../../src/types.js";
 import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
-import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
+import {
+  mockEmpty,
+  mockResponse,
+  stubbedClient,
+} from "../helpers/client-harness.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -497,17 +501,6 @@ describe("TM1Client – Cell Data Methods", () => {
       return stubbedClient(cfg, "s");
     }
 
-    function mock204(): Response {
-      return {
-        ok: true,
-        status: 204,
-        statusText: "No Content",
-        headers: new Headers(),
-        text: vi.fn().mockResolvedValue(""),
-        json: vi.fn().mockRejectedValue(new Error("No content")),
-      } as unknown as Response;
-    }
-
     // Measured on 12.5: POST Cubes('x')/tm1.Clear answers "'tm1.Clear'
     // resource can not be resolved on type 'Cube'", and $metadata declares no
     // clear action at all. The clear therefore takes the same TI route on every
@@ -520,14 +513,14 @@ describe("TM1Client – Cell Data Methods", () => {
       async (_l, version) => {
         const c = newClient(version);
         fetchSpy
-          .mockResolvedValueOnce(mock204()) // create process
+          .mockResolvedValueOnce(mockEmpty()) // create process
           // T-4: the execute must actually report CompletedSuccessfully. A body
           // without ProcessExecuteStatusCode no longer counts as a confirmed
           // clear — see the "unconfirmed clear" case below.
           .mockResolvedValueOnce(
             mockResponse({ ProcessExecuteStatusCode: "CompletedSuccessfully" }),
           ) // execute
-          .mockResolvedValueOnce(mock204()); // delete
+          .mockResolvedValueOnce(mockEmpty()); // delete
 
         await c.cubes.clear("Sales");
 
@@ -553,7 +546,7 @@ describe("TM1Client – Cell Data Methods", () => {
     it("clear timeout leaves the temp TI running and says the cube will end up empty", async () => {
       const c = newClient("11.8");
       fetchSpy
-        .mockResolvedValueOnce(mock204()) // create process
+        .mockResolvedValueOnce(mockEmpty()) // create process
         .mockImplementationOnce(
           (_u: string, opts: { signal: AbortSignal }) =>
             new Promise((_res, rej) => {
@@ -580,9 +573,9 @@ describe("TM1Client – Cell Data Methods", () => {
       // successful one. For a destructive operation the unknown has to surface.
       const c = newClient("11.8");
       fetchSpy
-        .mockResolvedValueOnce(mock204()) // create process
-        .mockResolvedValueOnce(mock204()) // execute — no status code
-        .mockResolvedValueOnce(mock204()); // delete (cleanup still runs)
+        .mockResolvedValueOnce(mockEmpty()) // create process
+        .mockResolvedValueOnce(mockEmpty()) // execute — no status code
+        .mockResolvedValueOnce(mockEmpty()); // delete (cleanup still runs)
 
       await expect(c.cubes.clear("Sales")).rejects.toThrow(
         /no ProcessExecuteStatusCode/,
@@ -599,11 +592,11 @@ describe("TM1Client – Cell Data Methods", () => {
       // data instead of being left to guess.
       const c = newClient("11.8");
       fetchSpy
-        .mockResolvedValueOnce(mock204()) // create process
+        .mockResolvedValueOnce(mockEmpty()) // create process
         .mockResolvedValueOnce(
           mockResponse({ ProcessExecuteStatusCode: "Aborted" }),
         ) // execute
-        .mockResolvedValueOnce(mock204()); // delete
+        .mockResolvedValueOnce(mockEmpty()); // delete
 
       await expect(c.cubes.clear("Sales")).rejects.toThrow(
         /rolled back.*Aborted.*unchanged/s,
@@ -616,11 +609,11 @@ describe("TM1Client – Cell Data Methods", () => {
       // not — the inverse of the T-4 fail-open, and just as wrong.
       const c = newClient("11.8");
       fetchSpy
-        .mockResolvedValueOnce(mock204()) // create process
+        .mockResolvedValueOnce(mockEmpty()) // create process
         .mockResolvedValueOnce(
           mockResponse({ ProcessExecuteStatusCode: "CompletedWithMessages" }),
         ) // execute
-        .mockResolvedValueOnce(mock204()); // delete
+        .mockResolvedValueOnce(mockEmpty()); // delete
 
       await expect(c.cubes.clear("Sales")).resolves.toBeUndefined();
     });

@@ -51,7 +51,15 @@ describe("tm1_get_server_state", () => {
   function makeClient(overrides: {
     getInfo?: () => Promise<unknown>;
     countCollection?: (c: string) => Promise<number>;
+    counts?: Record<string, number>;
   }): TM1Client {
+    const counts = overrides.counts ?? {
+      Cubes: 5,
+      Dimensions: 12,
+      Processes: 8,
+      Chores: 2,
+      Users: 4,
+    };
     return {
       isConnected: () => true,
       server: {
@@ -66,42 +74,23 @@ describe("tm1_get_server_state", () => {
           }),
         countCollection:
           overrides.countCollection ??
-          vi.fn(async (c: string) => {
-            const map: Record<string, number> = {
-              Cubes: 5,
-              Dimensions: 12,
-              Processes: 8,
-              Chores: 2,
-              Users: 4,
-            };
-            return map[c] ?? 0;
-          }),
+          vi.fn(async (c: string) => counts[c] ?? 0),
       },
     } as unknown as TM1Client;
   }
 
   it("uses server.countCollection for all 5 buckets and returns counts", async () => {
-    const countCollection = vi.fn(async (c: string) => {
-      const map: Record<string, number> = {
-        Cubes: 3,
-        Dimensions: 7,
-        Processes: 4,
-        Chores: 1,
-        Users: 2,
-      };
-      return map[c] ?? 0;
+    const client = makeClient({
+      counts: { Cubes: 3, Dimensions: 7, Processes: 4, Chores: 1, Users: 2 },
     });
-    const client = makeClient({ countCollection });
     const tool = captureTool(registerGetServerState, client);
 
     const res = await tool.cb({ format: "json" }, {});
     const body = JSON.parse(res.content[0].text);
 
-    expect(countCollection).toHaveBeenCalledWith("Cubes");
-    expect(countCollection).toHaveBeenCalledWith("Dimensions");
-    expect(countCollection).toHaveBeenCalledWith("Processes");
-    expect(countCollection).toHaveBeenCalledWith("Chores");
-    expect(countCollection).toHaveBeenCalledWith("Users");
+    expect(
+      vi.mocked(client.server.countCollection).mock.calls.map(([c]) => c),
+    ).toEqual(["Cubes", "Dimensions", "Processes", "Chores", "Users"]);
     expect(body.counts).toEqual({
       cubes: { count: 3 },
       dimensions: { count: 7 },

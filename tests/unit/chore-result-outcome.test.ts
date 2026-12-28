@@ -13,18 +13,11 @@ import type { FnSpy } from "../helpers/spy-types.js";
 import { type TM1Client } from "../../src/tm1-client.js";
 import { classifyChoreExecution } from "../../src/tm1-client/services/chore-status.js";
 import { makeTestConfig } from "../helpers/tm1-config.js";
-import { mockResponse, stubbedClient } from "../helpers/client-harness.js";
-
-function mockEmpty(status = 204): Response {
-  return {
-    ok: true,
-    status,
-    statusText: "No Content",
-    headers: new Headers(),
-    text: vi.fn().mockResolvedValue(""),
-    json: vi.fn().mockRejectedValue(new Error("No content")),
-  } as unknown as Response;
-}
+import {
+  mockEmpty,
+  mockResponse,
+  stubbedClient,
+} from "../helpers/client-harness.js";
 
 function mock404(message: string): Response {
   return {

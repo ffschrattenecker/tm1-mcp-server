@@ -24,6 +24,13 @@ function mockFetchResponse(opts: {
   } as unknown as Response;
 }
 
+function login(cookie: string) {
+  return mockFetchResponse({
+    ok: true,
+    setCookie: `TM1SessionId=${cookie}; Path=/`,
+  });
+}
+
 describe("SessionManager", () => {
   let fetchSpy: FnSpy;
 
@@ -52,6 +59,7 @@ describe("SessionManager", () => {
       const cookie = await sm.authenticate();
 
       expect(cookie).toBe(sessionId);
+      expect(sm.isSessionActive()).toBe(true);
       expect(fetchSpy).toHaveBeenCalledOnce();
 
       const [url, opts] = fetchSpy.mock.calls[0];
@@ -65,12 +73,7 @@ describe("SessionManager", () => {
     });
 
     it("short-circuits to the current cookie when staleCookie was already rotated (no re-login)", async () => {
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=fresh; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("fresh"));
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       const first = await sm.authenticate();
       expect(first).toBe("fresh");
@@ -84,42 +87,8 @@ describe("SessionManager", () => {
       expect(fetchSpy).toHaveBeenCalledOnce(); // no additional round-trip
     });
 
-    it("performs a full re-auth when staleCookie matches the current session (genuine expiry)", async () => {
-      fetchSpy
-        .mockResolvedValueOnce(
-          mockFetchResponse({ ok: true, setCookie: "TM1SessionId=c1; Path=/" }),
-        )
-        .mockResolvedValueOnce(mockFetchResponse({ ok: true })) // logout tm1.Close of c1
-        .mockResolvedValueOnce(
-          mockFetchResponse({ ok: true, setCookie: "TM1SessionId=c2; Path=/" }),
-        );
-      const sm = new SessionManager(makeTestConfig(), mockLogger);
-      const first = await sm.authenticate();
-      expect(first).toBe("c1");
-
-      // staleCookie === current cookie → not rotated → real logout+login.
-      const second = await sm.authenticate("c1");
-      expect(second).toBe("c2");
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
-    });
-
-    it("should mark session as active after successful auth", async () => {
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess1; Path=/",
-        }),
-      );
-
-      const sm = new SessionManager(makeTestConfig(), mockLogger);
-      expect(sm.isSessionActive()).toBe(false);
-
-      await sm.authenticate();
-      expect(sm.isSessionActive()).toBe(true);
-    });
-
-    it("should throw when authentication returns non-OK status", async () => {
-      fetchSpy.mockResolvedValueOnce(
+    it("never retries a login TM1 rejected (MaximumLoginAttempts lockout)", async () => {
+      fetchSpy.mockResolvedValue(
         mockFetchResponse({
           ok: false,
           status: 401,
@@ -132,24 +101,9 @@ describe("SessionManager", () => {
         "Authentication failed with status 401: Unauthorized",
       );
       expect(sm.isSessionActive()).toBe(false);
-    });
-
-    it("never retries a login TM1 rejected (MaximumLoginAttempts lockout)", async () => {
-      fetchSpy.mockResolvedValue(
-        mockFetchResponse({
-          ok: false,
-          status: 401,
-          statusText: "Unauthorized",
-        }),
-      );
-
-      const sm = new SessionManager(makeTestConfig(), mockLogger);
       await expect(sm.authenticate()).rejects.toMatchObject({
         code: "AUTH_FAILED",
         httpStatus: 401,
-      });
-      await expect(sm.authenticate()).rejects.toMatchObject({
-        code: "AUTH_FAILED",
       });
       await expect(sm.ensureSession()).rejects.toMatchObject({
         code: "AUTH_FAILED",
@@ -292,9 +246,7 @@ describe("SessionManager", () => {
         "CAMPassport PT",
       ],
     ])("sends %s", async (_name, overrides, expected) => {
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({ ok: true, setCookie: "TM1SessionId=tok; Path=/" }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("tok"));
       const sm = new SessionManager(makeTestConfig(overrides), mockLogger);
       await sm.authenticate();
 
@@ -365,9 +317,7 @@ describe("SessionManager", () => {
       // Two requests whose sessions expire at once both re-auth via the HTTP
       // 401 handler. They must share one login, not open two sessions and
       // clobber each other's cookie.
-      fetchSpy.mockResolvedValue(
-        mockFetchResponse({ ok: true, setCookie: "TM1SessionId=tok; Path=/" }),
-      );
+      fetchSpy.mockResolvedValue(login("tok"));
 
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       const [a, b] = await Promise.all([sm.authenticate(), sm.authenticate()]);
@@ -380,13 +330,9 @@ describe("SessionManager", () => {
   describe("re-auth and logout ordering (regression)", () => {
     it("re-auth with an existing cookie sends one tm1.Close then logs in (no self-await deadlock)", async () => {
       fetchSpy
-        .mockResolvedValueOnce(
-          mockFetchResponse({ ok: true, setCookie: "TM1SessionId=c1; Path=/" }),
-        )
+        .mockResolvedValueOnce(login("c1"))
         .mockResolvedValueOnce(mockFetchResponse({ ok: true })) // tm1.Close of c1
-        .mockResolvedValueOnce(
-          mockFetchResponse({ ok: true, setCookie: "TM1SessionId=c2; Path=/" }),
-        );
+        .mockResolvedValueOnce(login("c2"));
 
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       await sm.authenticate();
@@ -420,9 +366,7 @@ describe("SessionManager", () => {
       const authPromise = sm.authenticate();
       const logoutPromise = sm.logout();
 
-      resolveLogin(
-        mockFetchResponse({ ok: true, setCookie: "TM1SessionId=late; Path=/" }),
-      );
+      resolveLogin(login("late"));
       await Promise.all([authPromise, logoutPromise]);
 
       expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -442,20 +386,13 @@ describe("SessionManager", () => {
 
   describe("logout() outcome", () => {
     it("logs a warning and still clears the session when TM1 refuses tm1.Close", async () => {
-      fetchSpy
-        .mockResolvedValueOnce(
-          mockFetchResponse({
-            ok: true,
-            setCookie: "TM1SessionId=tok; Path=/",
-          }),
-        )
-        .mockResolvedValueOnce(
-          mockFetchResponse({
-            ok: false,
-            status: 400,
-            statusText: "Bad Request",
-          }),
-        );
+      fetchSpy.mockResolvedValueOnce(login("tok")).mockResolvedValueOnce(
+        mockFetchResponse({
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+        }),
+      );
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       await sm.authenticate();
       vi.mocked(mockLogger.warn).mockClear();
@@ -472,20 +409,13 @@ describe("SessionManager", () => {
     });
 
     it("stays silent when the session is already gone (401)", async () => {
-      fetchSpy
-        .mockResolvedValueOnce(
-          mockFetchResponse({
-            ok: true,
-            setCookie: "TM1SessionId=tok; Path=/",
-          }),
-        )
-        .mockResolvedValueOnce(
-          mockFetchResponse({
-            ok: false,
-            status: 401,
-            statusText: "Unauthorized",
-          }),
-        );
+      fetchSpy.mockResolvedValueOnce(login("tok")).mockResolvedValueOnce(
+        mockFetchResponse({
+          ok: false,
+          status: 401,
+          statusText: "Unauthorized",
+        }),
+      );
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       await sm.authenticate();
       vi.mocked(mockLogger.warn).mockClear();
@@ -502,12 +432,7 @@ describe("SessionManager", () => {
   describe("keepAlive()", () => {
     it("clears the session cookie on keep-alive timeout to force re-auth", async () => {
       // Initial auth succeeds.
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess1; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("sess1"));
       // Keep-alive hangs until its timeout aborts the request.
       fetchSpy.mockImplementationOnce(
         (_url: string, opts: { signal: AbortSignal }) =>
@@ -532,14 +457,8 @@ describe("SessionManager", () => {
 
     it("does not clear a rotated session cookie when a stale keep-alive times out", async () => {
       // Initial auth -> sess1.
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess1; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("sess1"));
 
-      let abortKeepAlive!: () => void;
       // Keep-alive with sess1 hangs until we trigger its timeout abort.
       fetchSpy.mockImplementationOnce(
         (_url: string, opts: { signal: AbortSignal }) =>
@@ -547,22 +466,13 @@ describe("SessionManager", () => {
             opts.signal.addEventListener("abort", () => {
               reject(new DOMException("The operation aborted.", "AbortError"));
             });
-            abortKeepAlive = () => {
-              /* resolved by withTimeout timer */
-            };
-            void abortKeepAlive;
           }),
       );
       // Concurrent re-auth: logout old session + login -> sess2.
       fetchSpy.mockResolvedValueOnce(
         mockFetchResponse({ ok: true, status: 204 }),
       );
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess2; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("sess2"));
 
       const sm = new SessionManager(
         makeTestConfig({ requestTimeoutMs: 50 }),
@@ -583,12 +493,7 @@ describe("SessionManager", () => {
 
     it("should GET /api/v1/ActiveSession with session cookie", async () => {
       // First authenticate
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess1; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("sess1"));
       // Then keep-alive
       fetchSpy.mockResolvedValueOnce(
         mockFetchResponse({ ok: true, status: 200 }),
@@ -607,12 +512,7 @@ describe("SessionManager", () => {
 
     it("should re-authenticate when keep-alive returns 401", async () => {
       // Initial auth
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=old; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("old"));
       // Keep-alive returns 401
       fetchSpy.mockResolvedValueOnce(
         mockFetchResponse({
@@ -629,12 +529,7 @@ describe("SessionManager", () => {
       fetchSpy.mockResolvedValueOnce(
         mockFetchResponse({ ok: true }), // logout tm1.Close
       );
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=new; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("new"));
 
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       await sm.authenticate();
@@ -645,12 +540,7 @@ describe("SessionManager", () => {
     });
 
     it("should authenticate if no session exists when keepAlive is called", async () => {
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=fresh; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("fresh"));
 
       const sm = new SessionManager(makeTestConfig(), mockLogger);
       await sm.keepAlive();
@@ -660,12 +550,7 @@ describe("SessionManager", () => {
     });
 
     it("should throw on non-401 error status", async () => {
-      fetchSpy.mockResolvedValueOnce(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess1; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValueOnce(login("sess1"));
       fetchSpy.mockResolvedValueOnce(
         mockFetchResponse({
           ok: false,
@@ -692,12 +577,7 @@ describe("SessionManager", () => {
     });
 
     it("runs keep-alive at the configured interval, once, and stops on stop", async () => {
-      fetchSpy.mockResolvedValue(
-        mockFetchResponse({
-          ok: true,
-          setCookie: "TM1SessionId=sess1; Path=/",
-        }),
-      );
+      fetchSpy.mockResolvedValue(login("sess1"));
       const sm = new SessionManager(
         makeTestConfig({ keepAliveIntervalMs: 1000 }),
         mockLogger,

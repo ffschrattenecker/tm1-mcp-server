@@ -5,7 +5,8 @@ import { TM1Error, TM1ErrorCode } from "../../src/types.js";
 import { captureParsedTool } from "../helpers/client-harness.js";
 
 interface FakeArgs {
-  productVersion: string;
+  /** Server version reported by getInfo. Defaults to "11.8". */
+  productVersion?: string;
   rules?: Array<{ cubeName: string; rulesText: string; skipCheck: boolean }>;
   /** Map of cubeName -> ordered dimension names. Missing entry => getDimensionNames throws. */
   dims?: Record<string, string[]>;
@@ -35,7 +36,9 @@ function makeAuditFeedersClientStub(args: FakeArgs) {
   const isControl = (n: string) => n.startsWith("}");
   return {
     version: args.version ?? 11,
-    server: { getInfo: async () => ({ productVersion: args.productVersion }) },
+    server: {
+      getInfo: async () => ({ productVersion: args.productVersion ?? "11.8" }),
+    },
     cubes: {
       getAllRules: async (
         arg:
@@ -120,7 +123,10 @@ async function audit(
   return JSON.parse(raw.content[0].text);
 }
 
-/** A feeder-bearing rules text with `skipcheck;` on the rule half. */
+/**
+ * A cube's rules text from its body lines. `skipcheck;` is prepended unless
+ * skipCheck is false (the DB() target cube, which must not skip).
+ */
 function cube(cubeName: string, body: string[], skipCheck = true) {
   return {
     cubeName,
@@ -133,14 +139,7 @@ describe("tm1_audit_feeders tool", () => {
   it("returns pass when no cubes have feeders", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
-        rules: [
-          {
-            cubeName: "Plain",
-            rulesText: "skipcheck;\n['A']=N:1;",
-            skipCheck: true,
-          },
-        ],
+        rules: [cube("Plain", ["['A']=N:1;"])],
       }),
     );
     expect(out.status).toBe("pass");
@@ -152,7 +151,6 @@ describe("tm1_audit_feeders tool", () => {
   it("every static rule reaches summary.byRule", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         dims: {
           Broad: ["D1", "D2", "D3", "D4", "D5"],
           Consol: ["Region"],
@@ -206,20 +204,14 @@ describe("tm1_audit_feeders tool", () => {
     // these (S5 already covers DB-skipcheck risk).
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         dims: { Source: ["D1", "D2", "D3"] },
         rules: [
-          {
-            cubeName: "Source",
-            rulesText: [
-              "skipcheck;",
-              "['Measure:Group'] = N: ['Measure:Local'] * 1;",
-              "feeders;",
-              "['Measure:Local'] => ['Measure:Group'];",
-              "['Measure:Local'] => DB('Target', !D1, !D2, 'Local');",
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("Source", [
+            "['Measure:Group'] = N: ['Measure:Local'] * 1;",
+            "feeders;",
+            "['Measure:Local'] => ['Measure:Group'];",
+            "['Measure:Local'] => DB('Target', !D1, !D2, 'Local');",
+          ]),
         ],
       }),
     );
@@ -229,19 +221,13 @@ describe("tm1_audit_feeders tool", () => {
   it("skips S1 for cross-cube DB-feeders (rule lives in target cube)", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         dims: { Source: ["D1", "D2", "D3", "D4", "D5", "D6", "D7"] },
         rules: [
-          {
-            cubeName: "Source",
-            rulesText: [
-              "skipcheck;",
-              "['Measure:Local'] = N: 1;",
-              "feeders;",
-              "['Measure:Local'] => DB('Target', !D1, !D2, !D3, !D4, !D5, !D6, 'Local');",
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("Source", [
+            "['Measure:Local'] = N: 1;",
+            "feeders;",
+            "['Measure:Local'] => DB('Target', !D1, !D2, !D3, !D4, !D5, !D6, 'Local');",
+          ]),
         ],
       }),
     );
@@ -250,18 +236,8 @@ describe("tm1_audit_feeders tool", () => {
 
   it("excludes control objects by default and includes them on opt-in", async () => {
     const tm1 = makeAuditFeedersClientStub({
-      productVersion: "11.8",
       rules: [
-        {
-          cubeName: "}Hidden",
-          rulesText: [
-            "skipcheck;",
-            "['A','B'] = N: 1;",
-            "feeders;",
-            "['A'] => ['B'];",
-          ].join("\n"),
-          skipCheck: true,
-        },
+        cube("}Hidden", ["['A','B'] = N: 1;", "feeders;", "['A'] => ['B'];"]),
       ],
     });
     expect((await audit(tm1, {})).scanned.cubes).toBe(0);
@@ -271,18 +247,9 @@ describe("tm1_audit_feeders tool", () => {
   it("respects the cubes whitelist filter", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: [
-          {
-            cubeName: "WantThis",
-            rulesText: "skipcheck;\n['A','B']=N:1;\nfeeders;\n['A']=>['B'];",
-            skipCheck: true,
-          },
-          {
-            cubeName: "SkipThis",
-            rulesText: "skipcheck;\n['A','B']=N:1;\nfeeders;\n[]=>['B'];",
-            skipCheck: true,
-          },
+          cube("WantThis", ["['A','B']=N:1;", "feeders;", "['A']=>['B'];"]),
+          cube("SkipThis", ["['A','B']=N:1;", "feeders;", "[]=>['B'];"]),
         ],
       }),
       { cubes: ["WantThis"] },
@@ -296,18 +263,12 @@ describe("tm1_audit_feeders tool", () => {
   it("honours topN cap and reports truncation", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: [
-          {
-            cubeName: "Big",
-            rulesText: [
-              "skipcheck;",
-              "['A','B','C','D'] = N: 1;",
-              "feeders;",
-              ...Array.from({ length: 6 }, () => "[] => ['D'];"),
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("Big", [
+            "['A','B','C','D'] = N: 1;",
+            "feeders;",
+            ...Array.from({ length: 6 }, () => "[] => ['D'];"),
+          ]),
         ],
       }),
       { topN: 3 },
@@ -322,19 +283,13 @@ describe("tm1_audit_feeders tool", () => {
     // with `=>`. The continuation must not be counted as a separate feeder.
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: [
-          {
-            cubeName: "MultiLine",
-            rulesText: [
-              "skipcheck;",
-              "['A','B','C'] = N: 1;",
-              "feeders;",
-              "[]",
-              "=> ['C'];",
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("MultiLine", [
+            "['A','B','C'] = N: 1;",
+            "feeders;",
+            "[]",
+            "=> ['C'];",
+          ]),
         ],
       }),
     );
@@ -345,18 +300,10 @@ describe("tm1_audit_feeders tool", () => {
   });
 
   const WILD_RULES = [
-    {
-      cubeName: "Wild",
-      rulesText: "skipcheck;\n['A','B']=N:1;\nfeeders;\n[]=>['B'];",
-      skipCheck: true,
-    },
+    cube("Wild", ["['A','B']=N:1;", "feeders;", "[]=>['B'];"]),
   ];
   const SPARSE_RULES = [
-    {
-      cubeName: "Sparse",
-      rulesText: "skipcheck;\n['A']=N:1;\nfeeders;\n['A']=>['B'];",
-      skipCheck: true,
-    },
+    cube("Sparse", ["['A']=N:1;", "feeders;", "['A']=>['B'];"]),
   ];
   // 20,000x fed/populated: definite overfeeding.
   const SPARSE_STATS = {
@@ -404,7 +351,6 @@ describe("tm1_audit_feeders tool", () => {
   ])("$label", async ({ args, rules, cubeStats, check }) => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules,
         ...(cubeStats ? { cubeStats } : {}),
       }),
@@ -416,18 +362,8 @@ describe("tm1_audit_feeders tool", () => {
   it("runtime mode skips static heuristics — emits only cube-level findings", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: [
-          {
-            cubeName: "Wild",
-            rulesText: [
-              "skipcheck;",
-              "['A','B'] = N: 1;",
-              "feeders;",
-              "[] => ['B'];",
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("Wild", ["['A','B'] = N: 1;", "feeders;", "[] => ['B'];"]),
         ],
         cubeStats: {
           Wild: {
@@ -477,8 +413,7 @@ describe("tm1_audit_feeders tool", () => {
   ])("runtime ratio: $label", async ({ populated, fed, severity }) => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
-        rules: SPARSE_RULES.map((r) => ({ ...r, cubeName: "Ratio" })),
+        rules: [cube("Ratio", ["['A']=N:1;", "feeders;", "['A']=>['B'];"])],
         cubeStats: {
           Ratio: {
             "Total Memory Used": 1_000_000,
@@ -504,14 +439,7 @@ describe("tm1_audit_feeders tool", () => {
   it("reports feederMemoryRatio as secondary signal without flagging", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
-        rules: [
-          {
-            cubeName: "MemRatio",
-            rulesText: "skipcheck;\n['A']=N:1;\nfeeders;\n['A']=>['B'];",
-            skipCheck: true,
-          },
-        ],
+        rules: [cube("MemRatio", ["['A']=N:1;", "feeders;", "['A']=>['B'];"])],
         cubeStats: {
           MemRatio: {
             "Total Memory Used": 1_000_000,
@@ -531,14 +459,7 @@ describe("tm1_audit_feeders tool", () => {
   it("runtime mode flags cube_high_memory above threshold", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
-        rules: [
-          {
-            cubeName: "Heavy",
-            rulesText: "skipcheck;\n['A']=N:1;\nfeeders;\n['A']=>['B'];",
-            skipCheck: true,
-          },
-        ],
+        rules: [cube("Heavy", ["['A']=N:1;", "feeders;", "['A']=>['B'];"])],
         cubeStats: {
           Heavy: {
             "Total Memory Used": 2 * 1024 * 1024 * 1024, // 2 GiB
@@ -556,18 +477,8 @@ describe("tm1_audit_feeders tool", () => {
   it("mode both escalates static findings on cubes with runtime evidence", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: [
-          {
-            cubeName: "Wild",
-            rulesText: [
-              "skipcheck;",
-              "['A','B'] = N: 1;",
-              "feeders;",
-              "[] => ['B'];",
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("Wild", ["['A','B'] = N: 1;", "feeders;", "[] => ['B'];"]),
         ],
         cubeStats: {
           Wild: {
@@ -590,15 +501,8 @@ describe("tm1_audit_feeders tool", () => {
   it("runtime mode degrades gracefully when }StatsByCube fetch fails", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
-        rules: [
-          {
-            cubeName: "NoStats",
-            rulesText: "skipcheck;\n['A']=N:1;\nfeeders;\n['A']=>['B'];",
-            skipCheck: true,
-          },
-        ],
         // cubeStats intentionally omitted → executeMdx throws.
+        rules: [cube("NoStats", ["['A']=N:1;", "feeders;", "['A']=>['B'];"])],
       }),
       { mode: "runtime" },
     );
@@ -611,18 +515,12 @@ describe("tm1_audit_feeders tool", () => {
   it("uses positional element bag for orphan detection (real feeder style)", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: [
-          {
-            cubeName: "Posi",
-            rulesText: [
-              "skipcheck;",
-              "['Wert','DS_000','Alpha'] = N: 1;",
-              "feeders;",
-              "['Alpha_Entry', 'Wert', 'DS_000'] => ['Alpha'];",
-            ].join("\n"),
-            skipCheck: true,
-          },
+          cube("Posi", [
+            "['Wert','DS_000','Alpha'] = N: 1;",
+            "feeders;",
+            "['Alpha_Entry', 'Wert', 'DS_000'] => ['Alpha'];",
+          ]),
         ],
       }),
     );
@@ -653,26 +551,8 @@ describe("tm1_audit_feeders when }StatsByCube is unavailable", () => {
   });
 
   const RULES = [
-    {
-      cubeName: "Wide",
-      rulesText: [
-        "skipcheck;",
-        "['A'] = N: 1;",
-        "feeders;",
-        "['A'] => ['B'];",
-      ].join("\n"),
-      skipCheck: true,
-    },
-    {
-      cubeName: "Wild",
-      rulesText: [
-        "skipcheck;",
-        "['A','B'] = N: 1;",
-        "feeders;",
-        "[] => ['B'];",
-      ].join("\n"),
-      skipCheck: true,
-    },
+    cube("Wide", ["['A'] = N: 1;", "feeders;", "['A'] => ['B'];"]),
+    cube("Wild", ["['A','B'] = N: 1;", "feeders;", "[] => ['B'];"]),
   ];
 
   it("mode=runtime says runtime evidence is absent rather than failing", async () => {
@@ -721,7 +601,6 @@ describe("tm1_audit_feeders when }StatsByCube is unavailable", () => {
   ])("does not pass when %s", async (_label, stats) => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         rules: RULES,
         ...stats,
       }),
@@ -738,7 +617,6 @@ describe("tm1_audit_feeders when }StatsByCube is unavailable", () => {
   it("a security denial reads as a denial, not as a missing feature", async () => {
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         version: 11,
         rules: RULES,
         statsFailure: DENIED,
@@ -753,26 +631,16 @@ describe("tm1_audit_feeders when }StatsByCube is unavailable", () => {
 
 describe("tm1_audit_feeders dimension resolution", () => {
   const TWO_CUBES = [
-    {
-      cubeName: "Sales",
-      rulesText: [
-        "skipcheck;",
-        "['A','B','C','D','E'] = N: 1;",
-        "feeders;",
-        "['A','B'] => ['E'];",
-      ].join("\n"),
-      skipCheck: true,
-    },
-    {
-      cubeName: "Costs",
-      rulesText: [
-        "skipcheck;",
-        "['A','B','C','D','E'] = N: 1;",
-        "feeders;",
-        "['A','B'] => ['E'];",
-      ].join("\n"),
-      skipCheck: true,
-    },
+    cube("Sales", [
+      "['A','B','C','D','E'] = N: 1;",
+      "feeders;",
+      "['A','B'] => ['E'];",
+    ]),
+    cube("Costs", [
+      "['A','B','C','D','E'] = N: 1;",
+      "feeders;",
+      "['A','B'] => ['E'];",
+    ]),
   ];
   const DIMS = {
     Sales: ["D1", "D2", "D3", "D4", "D5"],
@@ -783,7 +651,6 @@ describe("tm1_audit_feeders dimension resolution", () => {
     const dimCallLog: string[] = [];
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         dims: DIMS,
         dimCallLog,
         rules: TWO_CUBES,
@@ -801,7 +668,6 @@ describe("tm1_audit_feeders dimension resolution", () => {
     const dimCallLog: string[] = [];
     const out = await audit(
       makeAuditFeedersClientStub({
-        productVersion: "11.8",
         dims: DIMS,
         dimCallLog,
         expandOmitsDimensions: true,
