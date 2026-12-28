@@ -40,6 +40,8 @@ TM1_VERSION=11.8
 TM1_MODE=readonly
 ```
 
+`readonly` hides every write tool. For development, set `TM1_MODE=readwrite` on your dev connection ([modes](#modes--guardrails)).
+
 Restart your client and ask it something real — *"list my cubes"*, *"which TI processes write to Sales?"*, *"audit my model for v12 readiness"*.
 
 > Rather not store passwords in `.env`? Use `TM1_SECRETS=keychain` ([setup](docs/CONFIGURATION.md#secrets-in-the-os-keychain--tm1_secretskeychain)). Global CLI (`npm i -g @ffschrattenecker/tm1-mcp-server`) and source builds ([`mcp.json.example`](docs/examples/mcp.json.example)) work too.

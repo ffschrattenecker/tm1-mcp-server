@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Restricted modes say so**: in `readonly` and `sandbox` mode the server instructions now tell the model that write tools are hidden and what enables them, so it no longer reports them as missing.
+
 ## [12.1.0] - 2026-12-22
 
 ### Added

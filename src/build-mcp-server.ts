@@ -29,6 +29,7 @@ export function buildMcpServer(
     {
       instructions: serverInstructions(registry, {
         toolDiscovery: settings.toolDiscovery,
+        mode: surface.mode,
         hasWriteTools: surface.searchProjection?.hasWriteTools ?? false,
       }),
     },
