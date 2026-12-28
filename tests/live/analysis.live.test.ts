@@ -26,6 +26,7 @@ import {
 } from "../../src/lib/callgraph/tm1-adapter.js";
 
 const PROBE_PROC = `${SANDBOX}_ANALYSIS_PROBE`;
+const NO_RULE_CELL = "no cube with rules has a populated cell";
 
 /** Non-control cubes with their rules flag and dimension names (dim order). */
 async function cubesWithDimensions(
@@ -159,13 +160,11 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
     });
     expect(r.isError).toBe(false);
     expect(r.json).toMatchObject({ mode: "globalRanking" });
-    // Ranking returns an array of per-process entries under some key.
-    const arr = r.json.ranking ?? r.json.entries ?? r.json.processes;
-    expect(Array.isArray(arr)).toBe(true);
+    expect(r.json.ranking).toBeInstanceOf(Array);
   });
 
   it("tm1_analyze_callgraph refresh:true rebuilds the index and answers", async () => {
-    if (processNames.length === 0) return;
+    expect(processNames.length).toBeGreaterThan(0);
     const r = await h.ok("tm1_analyze_callgraph", {
       start: processNames[0],
       direction: "downstream",
@@ -264,11 +263,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
   });
 
   // ── check_feeders (v11 runtime, real cell) ──────────────────────────────
-  it("tm1_trace_feeders: real cell in a rule-bearing cube", async () => {
-    if (!sampleCube || !sampleElements) {
-      // No rule cube with a discoverable populated cell — skip gracefully.
-      return;
-    }
+  it("tm1_trace_feeders check: real cell in a rule-bearing cube", async (ctx) => {
+    if (!sampleCube || !sampleElements) return ctx.skip(NO_RULE_CELL);
     const r = await h.call("tm1_trace_feeders", {
       mode: "check",
       cubeName: sampleCube,
@@ -294,7 +290,7 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
   // made it skip its own body on a model without one (which is how it passed
   // against v12 while proving nothing). Needs only a cube one of whose
   // dimensions carries a second hierarchy.
-  it("tm1_trace_feeders: Hier:Elem addresses an alternate hierarchy", async () => {
+  it("tm1_trace_feeders: Hier:Elem addresses an alternate hierarchy", async (ctx) => {
     const dimList = await restGet<
       Array<{ Name: string; Hierarchies: Array<{ Name: string }> }>
     >(h, "Dimensions?$select=Name&$expand=Hierarchies($select=Name)");
@@ -345,7 +341,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
     }
 
     // A model with no alternate hierarchy anywhere cannot exercise this.
-    if (!probe) return;
+    if (!probe)
+      return ctx.skip("no cube has a dimension with a second hierarchy");
 
     const ok = await h.call("tm1_trace_feeders", {
       mode: "check",
@@ -368,8 +365,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
   });
 
   // ── trace_feeders (v11 runtime, real cell) ──────────────────────────────
-  it("tm1_trace_feeders: real cell in a rule-bearing cube", async () => {
-    if (!sampleCube || !sampleElements) return;
+  it("tm1_trace_feeders: real cell in a rule-bearing cube", async (ctx) => {
+    if (!sampleCube || !sampleElements) return ctx.skip(NO_RULE_CELL);
     const r = await h.call("tm1_trace_feeders", {
       cubeName: sampleCube,
       elements: sampleElements,
@@ -382,8 +379,8 @@ describe.skipIf(!LIVE_ENABLED)("live: analysis / audit domain", () => {
   });
 
   // ── trace_cell_calculation (v11 runtime, real cell) ─────────────────────
-  it("tm1_trace_cell_calculation: real cell component tree", async () => {
-    if (!sampleCube || !sampleElements) return;
+  it("tm1_trace_cell_calculation: real cell component tree", async (ctx) => {
+    if (!sampleCube || !sampleElements) return ctx.skip(NO_RULE_CELL);
     const r = await h.call("tm1_trace_cell_calculation", {
       cubeName: sampleCube,
       elements: sampleElements,

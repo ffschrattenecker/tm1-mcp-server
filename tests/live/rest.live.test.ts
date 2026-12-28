@@ -302,14 +302,15 @@ describe.skipIf(!LIVE_ENABLED)("live: REST tools", () => {
       expect(await storage()).toEqual([DIM, DIM2]);
     });
 
-    it("cancelling a non-existent thread returns a result without throwing", async (ctx) => {
+    it("answers an error envelope when the thread to cancel does not exist", async (ctx) => {
       if (h.client.version === 12) ctx.skip("v12 has Jobs, not Threads");
       // Never targets a real thread; 999999999 is effectively unassignable.
       const r = await h.call("tm1_rest_write", {
         method: "POST",
         path: "Threads(999999999)/tm1.CancelOperation",
       });
-      expect(typeof r.isError).toBe("boolean");
+      expect(r.isError).toBe(true);
+      expect(r.json.code).toBe("NOT_FOUND");
     });
   });
 });
